@@ -8,7 +8,9 @@ GAMMANET FOR WINDOWS (64-bit)
 You do not need to install Python or anything else.
 
 USB DRIVER: if "Connect USB" says that Windows found the Radiacode but cannot
-open it, the Radiacode needs the WinUSB driver. Install it once with Zadig
+open it, the Radiacode needs the WinUSB driver. GammaNet offers to install it:
+answer "Yes" and accept the administrator prompt of Windows. If that fails,
+install it once with Zadig
 (https://zadig.akeo.ie): connect the Radiacode, open Zadig, tick "List All
 Devices" in "Options", choose your RadiaCode (USB ID 0483 F123), choose
 "WinUSB" and press "Replace Driver" or "Install Driver". Then unplug the
@@ -35,5 +37,7 @@ may not modify or redistribute GammaNet. See LICENSE.txt.
 
 Third-party libraries keep their own licences: see the "licenses" folder.
 Qt and PySide6 are used under the LGPL 3 (source: https://download.qt.io) and
-libusb under the LGPL 2.1 (source: https://github.com/libusb/libusb). You can
-replace their files in "_internal" with your own versions.
+libusb under the LGPL 2.1 (source: https://github.com/libusb/libusb). The USB
+driver is installed with wdi-simple.exe, built from libwdi 1.5.1 under the
+LGPL 3 (source: https://github.com/pbatard/libwdi). You can replace their files
+in "_internal" with your own versions.

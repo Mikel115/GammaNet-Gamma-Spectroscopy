@@ -26,9 +26,13 @@ version = VSVersionInfo(
     ],
 )
 
+# Installs the WinUSB driver for the Radiacode (usb_driver.py). Build it with release/build_wdi.py
+WDI_SIMPLE = os.path.join(REPO, "build", "tools", "wdibuild", "wdi-simple.exe")
+
 a = Analysis(
     [os.path.join(REPO, "app-v20.py")],
     pathex=[REPO],
+    binaries=[(WDI_SIMPLE, ".")],
     datas=[
         (os.path.join(REPO, "docs", "logo-dark.svg"), "docs"),
         (os.path.join(REPO, "gamma_cnn.pt"), "."),

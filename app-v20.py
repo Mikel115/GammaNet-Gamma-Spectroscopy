@@ -665,12 +665,26 @@ def load_spectrum_file(path: str):
     raise ValueError(tr("Unsupported format. Choose a .csv or .xml file."))
 
 
+class UsbDriverInstall(QThread):
+    """Install the WinUSB driver in an elevated process, without blocking the window."""
+    done = Signal(object)  # result of usb_driver.request_install(), None if the administrator prompt was refused
+
+    def run(self):
+        import usb_driver
+        try:
+            code = usb_driver.request_install()
+        except Exception:
+            code = usb_driver.FAILED
+        self.done.emit(code)
+
+
 class RadiaCodeWorker(QThread):
     # energies, counts, duration_s (0.0 if unavailable)
     spectrum_updated = Signal(np.ndarray, np.ndarray, float)
     metrics_updated = Signal(float, float)  # cpm, dose_uSv_h
     status_changed = Signal(str)
     error_occurred = Signal(str)
+    driver_needed = Signal(str)  # Windows found the Radiacode, but it needs the WinUSB driver
     device_identified = Signal(str)  # serial number; empty in a simulation or if unknown
     reset_done = Signal()  # spectra emitted from here on belong to the new measurement
 
@@ -705,7 +719,22 @@ class RadiaCodeWorker(QThread):
             except Exception:
                 serial = ""
             self.device_identified.emit(serial)
+        except NotImplementedError as e:
+            if sys.platform == "win32":
+                self.driver_needed.emit(str(e))
+            else:
+                self.error_occurred.emit(usb_error_text(e))
+            return
         except Exception as e:
+            if DeviceNotFound is not None and isinstance(e, DeviceNotFound) and sys.platform == "win32":
+                import usb_driver
+                try:
+                    present = usb_driver.radiacode_present()
+                except Exception:
+                    present = False
+                if present:  # connected, but with no driver at all
+                    self.driver_needed.emit("Windows has no driver for it")
+                    return
             self.error_occurred.emit(usb_error_text(e))
             return
 
@@ -1079,6 +1108,7 @@ class GammaSpecApp(QMainWindow):
         self.setWindowTitle("GammaNet")
         self.resize(1400, 820)
         self.worker = None
+        self._driver_install = None
         self.settings = load_settings()
         self._last_cpm = None
         self.texts = Texts()
@@ -1899,6 +1929,7 @@ class GammaSpecApp(QMainWindow):
         self.worker.metrics_updated.connect(self.update_metrics)
         self.worker.status_changed.connect(self._update_status)
         self.worker.error_occurred.connect(self.handle_error)
+        self.worker.driver_needed.connect(self._offer_usb_driver)
         self.worker.start()
 
         self.btn_connect.setEnabled(False)
@@ -2277,6 +2308,45 @@ class GammaSpecApp(QMainWindow):
     def handle_error(self, msg):
         self.stop_acquisition()
         QMessageBox.critical(self, tr("Error"), msg)
+
+    def _offer_usb_driver(self, detail):
+        """Install the WinUSB driver for the Radiacode, after asking, and connect again."""
+        self.stop_acquisition()
+        answer = QMessageBox.question(
+            self, tr("USB driver"),
+            tr("Windows found the Radiacode, but GammaNet cannot open it: it needs the WinUSB driver.\n\n"
+               "Install it now? GammaNet installs it as Zadig does, and Windows will ask for administrator "
+               "permission. The driver changes for every program on this computer: the official Radiacode app may "
+               "stop seeing it over USB (Bluetooth keeps working) until you roll the driver back in Device "
+               "Manager."),
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes,
+        )
+        if answer != QMessageBox.Yes:
+            QMessageBox.information(self, tr("USB driver"), usb_error_text(NotImplementedError(detail)))
+            return
+        self._set_status("● Installing the USB driver…", "busy")
+        self.btn_connect.setEnabled(False)
+        self.btn_sim.setEnabled(False)
+        self._driver_install = UsbDriverInstall()
+        self._driver_install.done.connect(lambda code: self._on_usb_driver_installed(code, detail))
+        self._driver_install.start()
+
+    def _on_usb_driver_installed(self, code, detail):
+        import usb_driver
+        self._driver_install.wait()  # it has just emitted its result
+        self._driver_install = None
+        self.btn_connect.setEnabled(True)
+        self.btn_sim.setEnabled(True)
+        if code == usb_driver.OK:
+            self.start_acquisition(simulate=False)
+            return
+        self._set_status("● Stopped")
+        if code is None:
+            return  # the user refused the administrator prompt
+        problem = tr("The driver could not be installed (error {code}). What happened is in {log}.",
+                     code=code, log=usb_driver.LOG)
+        QMessageBox.warning(self, tr("USB driver"),
+                            problem + "\n\n" + usb_error_text(NotImplementedError(detail)))
 
     def _clear_peak_labels(self):
         for lbl in self.peak_labels:

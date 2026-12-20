@@ -9,7 +9,8 @@ No hace falta instalar Python ni nada más.
 
 CONTROLADOR USB: si al pulsar "Connect USB" la app dice que Windows ve el
 Radiacode pero no puede abrirlo, el Radiacode necesita el controlador WinUSB.
-Instálalo una sola vez con Zadig (https://zadig.akeo.ie): conecta el Radiacode,
+GammaNet se ofrece a instalarlo: responde "Sí" y acepta el aviso de
+administrador de Windows. Si falla, instálalo una sola vez con Zadig (https://zadig.akeo.ie): conecta el Radiacode,
 abre Zadig, marca "List All Devices" en "Options", elige tu RadiaCode (USB ID
 0483 F123), elige "WinUSB" y pulsa "Replace Driver" o "Install Driver". Después
 desconecta el Radiacode, vuelve a conectarlo y pulsa "Connect USB". Esto cambia
@@ -35,5 +36,7 @@ se puede modificar ni redistribuir GammaNet. Mira LICENSE.txt (en inglés).
 
 Las bibliotecas de terceros conservan sus propias licencias: mira la carpeta
 "licenses". Qt y PySide6 se usan con la LGPL 3 (código: https://download.qt.io)
-y libusb con la LGPL 2.1 (código: https://github.com/libusb/libusb). Puedes
-sustituir sus archivos en "_internal" por tus propias versiones.
+y libusb con la LGPL 2.1 (código: https://github.com/libusb/libusb). El
+controlador USB se instala con wdi-simple.exe, compilado de libwdi 1.5.1 con la
+LGPL 3 (código: https://github.com/pbatard/libwdi). Puedes sustituir sus
+archivos en "_internal" por tus propias versiones.

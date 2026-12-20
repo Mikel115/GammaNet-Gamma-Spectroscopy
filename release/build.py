@@ -41,6 +41,8 @@ def copy_licenses(target):
 def main():
     with open(os.path.join(REPO, "about.py"), encoding="utf-8") as f:
         version = re.search(r'APP_VERSION = "(.+)"', f.read())[1]
+    if not os.path.isfile(os.path.join(REPO, "build", "tools", "wdibuild", "wdi-simple.exe")):
+        sys.exit("wdi-simple.exe is missing: build it first with release/build_wdi.py.")
     if "+cu" in metadata.version("torch"):
         sys.exit("This PyTorch includes CUDA, which adds gigabytes. Use the clean environment with the CPU build.")
 
@@ -50,6 +52,10 @@ def main():
         check=True, env={**os.environ, "GAMMANET_VERSION": version},
     )
     copy_licenses(os.path.join(APP, "licenses"))
+    wdi = os.path.join(REPO, "build", "tools", "wdibuild")
+    os.makedirs(os.path.join(APP, "licenses", "libwdi"))
+    for name in ("libwdi-COPYING.txt", "libwdi-COPYING-LGPL.txt"):
+        shutil.copy(os.path.join(wdi, name), os.path.join(APP, "licenses", "libwdi", name[7:]))
     shutil.copy(os.path.join(REPO, "LICENSE"), os.path.join(APP, "LICENSE.txt"))
     for name in ("README.txt", "LEEME.txt"):
         shutil.copy(os.path.join(HERE, name), APP)

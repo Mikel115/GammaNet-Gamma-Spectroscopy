@@ -232,6 +232,16 @@ ES = {
     "Only {n} reliable Th-232 peak(s) found.\nAt least 2 are needed (ideally 3–4: 238.6, 583.2, 911.2 and 2614.5 keV).\nMake sure you have accumulated enough counts.":
         "Solo se encontró {n} pico(s) fiable(s) de Th-232.\nSe necesitan al menos 2 (idealmente 3–4: 238.6, 583.2, 911.2 y 2614.5 keV).\nAsegúrate de tener suficiente estadística acumulada.",
     "USB connection error: {e}": "Error de conexión USB: {e}",
+    "USB driver": "Controlador USB",
+    "Windows found the Radiacode, but GammaNet cannot open it: it needs the WinUSB driver.\n\nInstall it now? GammaNet installs it as Zadig does, and Windows will ask for administrator permission. The driver changes for every program on this computer: the official Radiacode app may stop seeing it over USB (Bluetooth keeps working) until you roll the driver back in Device Manager.":
+        "Windows ve el Radiacode, pero GammaNet no puede abrirlo: necesita el controlador WinUSB.\n\n¿Instalarlo "
+        "ahora? GammaNet lo instala igual que Zadig, y Windows pedirá permiso de administrador. El controlador "
+        "cambia para todos los programas de este ordenador: puede que la app oficial de Radiacode deje de verlo "
+        "por USB (por Bluetooth sigue funcionando) hasta que vuelvas al controlador anterior desde el "
+        "Administrador de dispositivos.",
+    "● Installing the USB driver…": "● Instalando el controlador USB…",
+    "The driver could not be installed (error {code}). What happened is in {log}.":
+        "No se pudo instalar el controlador (error {code}). Lo que pasó está en {log}.",
     "No Radiacode was found over USB. Check that it is switched on and connected with a data cable, then press \"Connect USB\" again.":
         "No se encontró ningún Radiacode por USB. Comprueba que está encendido y conectado con un cable de datos, y "
         "pulsa \"Conectar USB\" de nuevo.",

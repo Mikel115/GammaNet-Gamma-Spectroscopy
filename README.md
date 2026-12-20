@@ -36,7 +36,7 @@ Official builds are published only in the Releases of this repository, with thei
 
 ### USB driver on Windows
 
-GammaNet talks to the Radiacode through libusb, which on Windows can only open a device that uses the **WinUSB** driver. If **Connect USB** says that Windows found the Radiacode but cannot open it ("Operation not supported or unimplemented on this platform"), install WinUSB once with [Zadig](https://zadig.akeo.ie):
+GammaNet talks to the Radiacode through libusb, which on Windows can only open a device that uses the **WinUSB** driver. If **Connect USB** says that Windows found the Radiacode but cannot open it ("Operation not supported or unimplemented on this platform"), GammaNet offers to install WinUSB: answer **Yes** and accept the administrator prompt of Windows. It uses `wdi-simple.exe` from [libwdi](https://github.com/pbatard/libwdi), the library behind Zadig, which the Windows build ships (see `release/build_wdi.py`). If that fails, install WinUSB once with [Zadig](https://zadig.akeo.ie):
 
 1. Connect the Radiacode and open Zadig.
 2. In **Options**, tick **List All Devices**.
