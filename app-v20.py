@@ -216,9 +216,35 @@ except ImportError:
 
 try:
     from radiacode import RadiaCode
+    from radiacode.transports.usb import DeviceNotFound
     HAS_RADIACODE = True
 except ImportError:
     HAS_RADIACODE = False
+    DeviceNotFound = None
+
+
+def usb_error_text(e):
+    """What went wrong when connecting over USB, and what the user can do about it."""
+    if DeviceNotFound is not None and isinstance(e, DeviceNotFound):
+        return tr("No Radiacode was found over USB. Check that it is switched on and connected with a data "
+                  "cable, then press \"Connect USB\" again.")
+    # libusb found the Radiacode but cannot open it: on Windows it needs the WinUSB driver
+    if isinstance(e, NotImplementedError) and sys.platform == "win32":
+        return tr("Windows found the Radiacode, but GammaNet cannot open it: it needs the WinUSB driver, "
+                  "which you install once with Zadig (https://zadig.akeo.ie).\n\n"
+                  "1. Connect the Radiacode and open Zadig.\n"
+                  "2. In \"Options\", tick \"List All Devices\".\n"
+                  "3. Choose your RadiaCode in the list (USB ID 0483 F123).\n"
+                  "4. Choose \"WinUSB\" as the driver and press \"Replace Driver\" or \"Install Driver\".\n"
+                  "5. Unplug the Radiacode, plug it in again and press \"Connect USB\".\n\n"
+                  "Details: {e}", e=e)
+    if type(e).__name__ == "NoBackendError":
+        return tr("The USB library (libusb) could not be loaded. Extract the whole .zip again and keep "
+                  "GammaNet.exe next to its \"_internal\" folder.")
+    if getattr(e, "backend_error_code", None) in (-3, -6):  # LIBUSB_ERROR_ACCESS, LIBUSB_ERROR_BUSY
+        return tr("The Radiacode is in use by another program. Close it (for example the official Radiacode "
+                  "app) and press \"Connect USB\" again.\n\nDetails: {e}", e=e)
+    return tr("USB connection error: {e}", e=e)
 
 try:
     import torch
@@ -680,7 +706,7 @@ class RadiaCodeWorker(QThread):
                 serial = ""
             self.device_identified.emit(serial)
         except Exception as e:
-            self.error_occurred.emit(tr("USB connection error: {e}", e=e))
+            self.error_occurred.emit(usb_error_text(e))
             return
 
         last_metrics_time = 0.0

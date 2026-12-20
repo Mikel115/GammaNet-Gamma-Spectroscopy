@@ -7,6 +7,15 @@ GAMMANET FOR WINDOWS (64-bit)
 
 You do not need to install Python or anything else.
 
+USB DRIVER: if "Connect USB" says that Windows found the Radiacode but cannot
+open it, the Radiacode needs the WinUSB driver. Install it once with Zadig
+(https://zadig.akeo.ie): connect the Radiacode, open Zadig, tick "List All
+Devices" in "Options", choose your RadiaCode (USB ID 0483 F123), choose
+"WinUSB" and press "Replace Driver" or "Install Driver". Then unplug the
+Radiacode, plug it in again and press "Connect USB". This changes the driver for
+every program: if another one stops seeing the Radiacode over USB, roll the
+driver back in Device Manager.
+
 The first time, Windows may say that it protected your PC, because the program
 has no digital signature. If you downloaded it from the official page, choose
 "More info" and "Run anyway":

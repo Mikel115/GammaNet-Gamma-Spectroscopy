@@ -7,6 +7,15 @@
 
 No hace falta instalar Python ni nada más.
 
+CONTROLADOR USB: si al pulsar "Connect USB" la app dice que Windows ve el
+Radiacode pero no puede abrirlo, el Radiacode necesita el controlador WinUSB.
+Instálalo una sola vez con Zadig (https://zadig.akeo.ie): conecta el Radiacode,
+abre Zadig, marca "List All Devices" en "Options", elige tu RadiaCode (USB ID
+0483 F123), elige "WinUSB" y pulsa "Replace Driver" o "Install Driver". Después
+desconecta el Radiacode, vuelve a conectarlo y pulsa "Connect USB". Esto cambia
+el controlador para todos los programas: si otro deja de ver el Radiacode por
+USB, vuelve al controlador anterior desde el Administrador de dispositivos.
+
 La primera vez, Windows puede decir que protegió tu PC, porque el programa no
 tiene firma digital. Si lo descargaste de la página oficial, elige
 "Más información" y "Ejecutar de todas formas":

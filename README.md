@@ -34,6 +34,18 @@ Download the Windows `.zip` from [Releases](https://github.com/Mikel115/GammaNet
 
 Official builds are published only in the Releases of this repository, with their SHA-256 hash. Do not trust copies from other sites. If you prefer to run the code you have reviewed, follow the steps below.
 
+### USB driver on Windows
+
+GammaNet talks to the Radiacode through libusb, which on Windows can only open a device that uses the **WinUSB** driver. If **Connect USB** says that Windows found the Radiacode but cannot open it ("Operation not supported or unimplemented on this platform"), install WinUSB once with [Zadig](https://zadig.akeo.ie):
+
+1. Connect the Radiacode and open Zadig.
+2. In **Options**, tick **List All Devices**.
+3. Choose your RadiaCode in the list (USB ID `0483 F123`).
+4. Choose **WinUSB** as the driver and press **Replace Driver** (or **Install Driver**).
+5. Unplug the Radiacode, plug it in again and press **Connect USB**.
+
+This changes the driver of the Radiacode for every program on that computer. If another program stops seeing it over USB, go back to its previous driver in Device Manager (**Properties**, **Driver**, **Roll Back Driver**), or use that program over Bluetooth.
+
 ## Installation from the code
 
 You need Python 3.10 or later and, to take measurements, a Radiacode connected over USB. It is developed on Windows.

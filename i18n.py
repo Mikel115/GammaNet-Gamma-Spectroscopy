@@ -232,6 +232,30 @@ ES = {
     "Only {n} reliable Th-232 peak(s) found.\nAt least 2 are needed (ideally 3–4: 238.6, 583.2, 911.2 and 2614.5 keV).\nMake sure you have accumulated enough counts.":
         "Solo se encontró {n} pico(s) fiable(s) de Th-232.\nSe necesitan al menos 2 (idealmente 3–4: 238.6, 583.2, 911.2 y 2614.5 keV).\nAsegúrate de tener suficiente estadística acumulada.",
     "USB connection error: {e}": "Error de conexión USB: {e}",
+    "No Radiacode was found over USB. Check that it is switched on and connected with a data cable, then press \"Connect USB\" again.":
+        "No se encontró ningún Radiacode por USB. Comprueba que está encendido y conectado con un cable de datos, y "
+        "pulsa \"Conectar USB\" de nuevo.",
+    "Windows found the Radiacode, but GammaNet cannot open it: it needs the WinUSB driver, which you install once with Zadig (https://zadig.akeo.ie).\n\n"
+    "1. Connect the Radiacode and open Zadig.\n"
+    "2. In \"Options\", tick \"List All Devices\".\n"
+    "3. Choose your RadiaCode in the list (USB ID 0483 F123).\n"
+    "4. Choose \"WinUSB\" as the driver and press \"Replace Driver\" or \"Install Driver\".\n"
+    "5. Unplug the Radiacode, plug it in again and press \"Connect USB\".\n\n"
+    "Details: {e}":
+        "Windows ve el Radiacode, pero GammaNet no puede abrirlo: necesita el controlador WinUSB, que se instala "
+        "una sola vez con Zadig (https://zadig.akeo.ie).\n\n"
+        "1. Conecta el Radiacode y abre Zadig.\n"
+        "2. En \"Options\", marca \"List All Devices\".\n"
+        "3. Elige tu RadiaCode en la lista (USB ID 0483 F123).\n"
+        "4. Elige \"WinUSB\" como controlador y pulsa \"Replace Driver\" o \"Install Driver\".\n"
+        "5. Desconecta el Radiacode, vuelve a conectarlo y pulsa \"Conectar USB\".\n\n"
+        "Detalles: {e}",
+    "The USB library (libusb) could not be loaded. Extract the whole .zip again and keep GammaNet.exe next to its \"_internal\" folder.":
+        "No se pudo cargar la biblioteca USB (libusb). Vuelve a extraer todo el .zip y deja GammaNet.exe junto a "
+        "su carpeta \"_internal\".",
+    "The Radiacode is in use by another program. Close it (for example the official Radiacode app) and press \"Connect USB\" again.\n\nDetails: {e}":
+        "Otro programa está usando el Radiacode. Ciérralo (por ejemplo, la app oficial de Radiacode) y pulsa "
+        "\"Conectar USB\" de nuevo.\n\nDetalles: {e}",
     "Error reading the spectrum: {e}": "Error leyendo espectro: {e}",
     "Could not save settings.json: {e}": "No se pudo guardar settings.json: {e}",
     "Could not save calibration.json: {e}": "No se pudo guardar calibration.json: {e}",
