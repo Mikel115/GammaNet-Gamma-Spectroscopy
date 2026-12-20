@@ -19,10 +19,6 @@ GammaNet is a desktop application that reads the gamma spectrum of a detector ov
 > [!IMPORTANT]
 > GammaNet is **source-available, not open source**. Anyone can read the code and use the app free of charge for noncommercial purposes, but not modify or redistribute it. See [License](#license).
 
-## Download
-
-Official `.exe` builds for Windows are published only in the [Releases](https://github.com/Mikel115/GammaNet-Gamma-Spectroscopy/releases) of this repository. Do not trust copies from other sites. If there is no release yet, or you prefer to run the code you have reviewed, follow the [installation](#installation) steps.
-
 ## What it does
 
 - Shows the live spectrum, with the counts, the measurement time and the estimated dose.
@@ -32,7 +28,13 @@ Official `.exe` builds for Windows are published only in the [Releases](https://
 - Recalibrates the energy with a natural Th-232 sample.
 - Exports the spectrum to CSV.
 
-## Installation
+## Download for Windows
+
+Download `GammaNet-v20-windows-x64.zip` from [Releases](https://github.com/Mikel115/GammaNet-Gamma-Spectroscopy/releases), extract it and open `GammaNet.exe`. You do not need Python. The program has no digital signature, so Windows may show a warning the first time: choose **More info** and **Run anyway**.
+
+Official builds are published only in the Releases of this repository, with their SHA-256 hash. Do not trust copies from other sites. If you prefer to run the code you have reviewed, follow the steps below.
+
+## Installation from the code
 
 You need Python 3.10 or later and, to take measurements, a Radiacode connected over USB. It is developed on Windows.
 
@@ -63,7 +65,7 @@ python app-v20.py
 
 ### Settings
 
-The gear in the top right corner opens the settings: language, reading interval, count rate unit, confirmation before clearing, plot elements and minimum peak significance. Changes apply immediately and are saved in `settings.json`. The measurement does not stop while the page is open.
+The gear in the top right corner opens the settings: language, reading interval, count rate unit, confirmation before clearing, plot elements and minimum peak significance. Changes apply immediately and are saved in `settings.json` (next to the code or, in the `.exe` version, in `%APPDATA%\GammaNet`). The measurement does not stop while the page is open.
 
 ### Help
 
@@ -84,7 +86,7 @@ With a background, the plot and the rules use the subtracted spectrum. The CNN a
 
 ### Th-232 calibration
 
-With a natural Th-232 spectrum on screen, open **Calibration** and choose **Calibrate with Th-232…**. The app looks for the 238.6, 583.2, 911.2 and 2614.5 keV lines, and shows the error before and after so you can decide whether to apply it. It is saved in `calibration.json`; **Restore original calibration** removes it.
+With a natural Th-232 spectrum on screen, open **Calibration** and choose **Calibrate with Th-232…**. The app looks for the 238.6, 583.2, 911.2 and 2614.5 keV lines, and shows the error before and after so you can decide whether to apply it. It is saved in `calibration.json`, in the same folder as the settings; **Restore original calibration** removes it.
 
 Check it with another source: in our test it reduced the error with Th-232, but worsened three of the four lines measured in Ra-226.
 
@@ -114,6 +116,19 @@ Training simulates new spectra at every step from `isotopes.py`. It takes about 
 
 If you change `isotopes.py`, the rules are updated immediately, but the CNN does not change until you retrain it.
 
+## Building the .exe
+
+On Windows, with a separate environment that has the CPU build of PyTorch (the CUDA one adds gigabytes):
+
+```powershell
+python -m venv build\venv
+build\venv\Scripts\python.exe -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+build\venv\Scripts\python.exe -m pip install -r requirements.txt libusb-package pyinstaller
+build\venv\Scripts\python.exe release\build.py
+```
+
+The result is in `dist/`: the program folder and the `.zip` to publish. `GammaNet.exe` needs the `_internal` folder next to it.
+
 ## Files
 
 | File | Contents |
@@ -123,6 +138,7 @@ If you change `isotopes.py`, the rules are updated immediately, but the CNN does
 | `i18n.py` | Interface texts in English and Spanish |
 | `share.py` | File for sharing a spectrum |
 | `background.py` | Storage and use of the user's background, and peak detection |
+| `release/` | Packaging of the Windows version |
 | `tests/` | Tests: `python -m unittest discover tests` |
 | `isotopes.py` | Line library and identification rules |
 | `tools/ensdf_lines.py` | Calculation of the lines from ENSDF |

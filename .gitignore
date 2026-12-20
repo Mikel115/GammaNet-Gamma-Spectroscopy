@@ -6,3 +6,5 @@ bench/data/*.xml
 bench/data/*.csv
 gamma_train.ckpt*
 tools/cache/
+build/
+dist/

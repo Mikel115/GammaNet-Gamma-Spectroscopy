@@ -1,0 +1,30 @@
+﻿GAMMANET PARA WINDOWS (64 bits)
+
+1. Extrae todo el .zip en una carpeta. No abras el programa desde dentro del .zip.
+2. Abre GammaNet.exe. Déjalo en su carpeta, junto a "_internal".
+3. Pulsa "Connect USB" con tu Radiacode conectado, o "Simulation" para probarlo
+   sin detector.
+
+No hace falta instalar Python ni nada más.
+
+La primera vez, Windows puede decir que protegió tu PC, porque el programa no
+tiene firma digital. Si lo descargaste de la página oficial, elige
+"Más información" y "Ejecutar de todas formas":
+https://github.com/Mikel115/GammaNet-Gamma-Spectroscopy
+
+Idioma: la aplicación empieza en inglés. Para cambiarlo, abre los ajustes (el
+engranaje) y elige "Español" en "Language".
+
+Tus ajustes, la calibración y los fondos se guardan en %APPDATA%\GammaNet. Para
+desinstalar, borra la carpeta del programa y, si quieres, también esa.
+
+AVISO: proyecto experimental. No lo uses para decisiones de seguridad
+radiológica, médicas o legales.
+
+LICENCIA: gratis para uso no comercial con la licencia PolyForm Strict 1.0.0. No
+se puede modificar ni redistribuir GammaNet. Mira LICENSE.txt (en inglés).
+
+Las bibliotecas de terceros conservan sus propias licencias: mira la carpeta
+"licenses". Qt y PySide6 se usan con la LGPL 3 (código: https://download.qt.io)
+y libusb con la LGPL 2.1 (código: https://github.com/libusb/libusb). Puedes
+sustituir sus archivos en "_internal" por tus propias versiones.

@@ -28,7 +28,7 @@ import pyqtgraph as pg
 
 from about import APP_VERSION, DONATE_URL, FEEDBACK_URL, SPECTRUM_URL, AboutDialog, open_page
 from background import (
-    MAX_AGE_DAYS, MIN_BACKGROUND_S, Background, delete_background, detect_peaks, load_background,
+    MAX_AGE_DAYS, MIN_BACKGROUND_S, Background, config_dir, delete_background, detect_peaks, load_background,
     may_be_background, rebin, save_background,
 )
 from i18n import LANGUAGES, Texts, label_name, set_language, tr
@@ -846,7 +846,14 @@ def gear_icon(size: int = 18, dpr: float = 1.0) -> QIcon:
     return QIcon(pixmap)
 
 
-SETTINGS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.json")
+def user_data_dir() -> str:
+    """Folder of settings.json and calibration.json: next to the code or, in the .exe, the user's one."""
+    if getattr(sys, "frozen", False):
+        return config_dir()
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+SETTINGS_PATH = os.path.join(user_data_dir(), "settings.json")
 
 DEFAULT_SETTINGS = {
     "language": "en",
@@ -897,6 +904,7 @@ def load_settings() -> dict:
 
 
 def save_settings(settings: dict):
+    os.makedirs(os.path.dirname(SETTINGS_PATH), exist_ok=True)
     with open(SETTINGS_PATH, "w", encoding="utf-8") as f:
         json.dump(settings, f, indent=2)
 
@@ -1135,8 +1143,7 @@ class GammaSpecApp(QMainWindow):
         AboutDialog(logo_pixmap(72, self.devicePixelRatioF()), self).exec()
 
     def _cal_path(self) -> str:
-        base_dir = os.path.dirname(os.path.abspath(__file__))
-        return os.path.join(base_dir, "calibration.json")
+        return os.path.join(user_data_dir(), "calibration.json")
 
     def _load_custom_calibration(self):
         path = self._cal_path()
@@ -1212,6 +1219,7 @@ class GammaSpecApp(QMainWindow):
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.custom_cal_coeffs = (a0, a1, a2)
             try:
+                os.makedirs(user_data_dir(), exist_ok=True)
                 with open(self._cal_path(), "w", encoding="utf-8") as f:
                     json.dump(
                         {
