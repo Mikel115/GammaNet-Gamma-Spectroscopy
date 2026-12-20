@@ -13,9 +13,6 @@ GammaNet is a desktop application that reads the gamma spectrum of a detector ov
 
 *Screenshot of the simulation mode: not a real measurement.*
 
-> [!NOTE]
-> The app starts in English. To use it in Spanish, open the settings (the gear) and change **Language** to **Español**.
-
 > [!WARNING]
 > This is an experimental project. Do not use it for radiation safety, medical or legal decisions: it can give false positives and miss isotopes that are present.
 
