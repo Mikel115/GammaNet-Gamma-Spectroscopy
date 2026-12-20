@@ -1,5 +1,6 @@
 # PyInstaller recipe. Run it with release/build.py, which prepares what it needs.
 import os
+import re
 
 REPO = os.path.dirname(SPECPATH)
 VERSION = os.environ["GAMMANET_VERSION"]
@@ -9,7 +10,8 @@ from PyInstaller.utils.win32.versioninfo import (
     FixedFileInfo, StringFileInfo, StringStruct, StringTable, VarFileInfo, VarStruct, VSVersionInfo,
 )
 
-numbers = (int(VERSION), 0, 0, 0)
+# Windows only takes four numbers: "0.2.0-beta" is 0.2.0.0
+numbers = tuple(int(n) for n in re.match(r"(\d+)\.(\d+)\.(\d+)", VERSION).groups()) + (0,)
 strings = [
     ("ProductName", "GammaNet"), ("FileDescription", "GammaNet"), ("ProductVersion", VERSION),
     ("FileVersion", VERSION), ("CompanyName", "Miguel García Sanz"),

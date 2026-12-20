@@ -30,7 +30,7 @@ GammaNet is a desktop application that reads the gamma spectrum of a detector ov
 
 ## Download for Windows
 
-Download `GammaNet-v20-windows-x64.zip` from [Releases](https://github.com/Mikel115/GammaNet-Gamma-Spectroscopy/releases), extract it and open `GammaNet.exe`. You do not need Python. The program has no digital signature, so Windows may show a warning the first time: choose **More info** and **Run anyway**.
+Download the Windows `.zip` from [Releases](https://github.com/Mikel115/GammaNet-Gamma-Spectroscopy/releases), extract it and open `GammaNet.exe`. You do not need Python. The program has no digital signature, so Windows may show a warning the first time: choose **More info** and **Run anyway**.
 
 Official builds are published only in the Releases of this repository, with their SHA-256 hash. Do not trust copies from other sites. If you prefer to run the code you have reviewed, follow the steps below.
 
