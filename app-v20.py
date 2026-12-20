@@ -1,0 +1,2543 @@
+import os
+import sys
+import csv
+import html
+import json
+import math
+import time
+import re
+import xml.etree.ElementTree as ET
+from datetime import datetime
+from collections import deque
+import numpy as np
+from scipy.ndimage import gaussian_filter1d
+from scipy.optimize import curve_fit
+from PySide6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
+    QPushButton, QLabel, QTableWidget, QTableWidgetItem, QCheckBox,
+    QHeaderView, QMessageBox, QFrame, QFileDialog, QSlider, QDoubleSpinBox,
+    QDialog, QDialogButtonBox, QGridLayout, QMenu, QSplitter, QStackedWidget,
+    QStyledItemDelegate, QStyle, QSpinBox, QComboBox
+)
+from PySide6.QtCore import QLibraryInfo, QLocale, QPointF, QRectF, QSize, Qt, QThread, QTranslator, Signal
+from PySide6.QtGui import (
+    QColor, QFont, QIcon, QKeySequence, QPainter, QPainterPath, QPalette, QPixmap, QPolygonF, QShortcut
+)
+from PySide6.QtSvg import QSvgRenderer
+import pyqtgraph as pg
+
+from about import APP_VERSION, DONATE_URL, FEEDBACK_URL, SPECTRUM_URL, AboutDialog, open_page
+from background import (
+    MAX_AGE_DAYS, MIN_BACKGROUND_S, Background, delete_background, detect_peaks, load_background,
+    may_be_background, rebin, save_background,
+)
+from i18n import LANGUAGES, Texts, label_name, set_language, tr
+from isotopes import identify_peak, score_isotopes
+from share import save_shared_spectrum, shared_spectrum
+
+# Values of Background.source. They are stored in the user's files: do not translate or change them
+SOURCE_ASSISTANT = "Medir fondo"
+SOURCE_CURRENT = "Medida actual"
+SOURCE_SIMULATION = "Simulación"
+
+# Hierarchical grouping of decay chains (parent isotope -> daughters).
+# The names are those of gamma_labels.json; label_name() gives the one to show
+DECAY_CHAIN_MAP = {
+    "Serie Th-232": ["Ac-228", "Pb-212", "Bi-212", "Tl-208"],
+    "Serie U-238": ["Th-234", "U-235", "Ra-226", "Pb-214", "Bi-214", "Pb-210"],
+    "Serie Ra-226": ["Ra-226", "Pb-214", "Bi-214", "Pb-210"],
+}
+DAUGHTER_TO_CHAIN = {
+    "Ac-228": "Serie Th-232",
+    "Pb-212": "Serie Th-232",
+    "Bi-212": "Serie Th-232",
+    "Tl-208": "Serie Th-232",
+    "Th-234": "Serie U-238",
+    "Ra-226": "Serie Ra-226 / U-238",
+    "Pb-214": "Serie Ra-226 / U-238",
+    "Bi-214": "Serie Ra-226 / U-238",
+    "Pb-210": "Serie Ra-226 / U-238",
+}
+
+# Anchor lines for self-calibration with natural Th-232: (name, energy_keV, search_window_keV)
+TH232_CAL_LINES = [
+    ("Pb-212", 238.6, 22.0),
+    ("Tl-208", 583.2, 32.0),
+    ("Ac-228", 911.2, 36.0),
+    ("Tl-208", 2614.5, 65.0),
+]
+
+
+def _gauss_plus_line(x, amp, mu, sigma, m, b):
+    return amp * np.exp(-0.5 * ((x - mu) / np.maximum(sigma, 1e-3)) ** 2) + m * x + b
+
+
+def _refine_peak_channel(counts: np.ndarray, ch_idx: int, half_win: int) -> float:
+    """Refine the sub-channel position of a peak with a Gaussian + linear background (or a weighted centroid)."""
+    n = len(counts)
+    lo = max(0, ch_idx - half_win)
+    hi = min(n, ch_idx + half_win + 1)
+    if hi - lo < 6:
+        return float(ch_idx)
+
+    xs = np.arange(lo, hi, dtype=float)
+    ys = counts[lo:hi].astype(float)
+
+    b0 = float(0.5 * (ys[0] + ys[-1]))
+    amp0 = max(1.0, float(ys[ch_idx - lo]) - b0)
+    sigma0 = max(1.5, half_win * 0.35)
+
+    try:
+        popt, _ = curve_fit(
+            _gauss_plus_line,
+            xs,
+            ys,
+            p0=[amp0, float(ch_idx), sigma0, 0.0, b0],
+            bounds=(
+                [0.0, lo + 1.0, 0.5, -np.inf, -np.inf],
+                [np.inf, hi - 2.0, half_win * 1.5, np.inf, np.inf],
+            ),
+            maxfev=2000,
+        )
+        mu = float(popt[1])
+        if lo <= mu <= hi - 1:
+            return mu
+    except Exception:
+        pass
+
+    base = np.linspace(ys[0], ys[-1], len(ys))
+    net = np.clip(ys - base, 0.0, None)
+    s = float(np.sum(net))
+    if s > 0:
+        return float(np.sum(xs * net) / s)
+    return float(ch_idx)
+
+
+def compute_th232_calibration(energies: np.ndarray, counts: np.ndarray):
+    """
+    Find the main photopeaks of natural Th-232 starting from the current energies,
+    refine their sub-channel position and fit a quadratic polynomial (with >= 3 peaks)
+    or a linear one (with 2 peaks).
+    """
+    if len(counts) > 10:
+        e_work = energies[:-4]
+        c_work = counts[:-4]
+    else:
+        e_work = energies
+        c_work = counts
+
+    smoothed = gaussian_filter1d(c_work.astype(float), sigma=1.2, mode="nearest")
+    n = len(smoothed)
+    de_per_ch = max(0.5, float(np.median(np.abs(np.diff(e_work))))) if n > 1 else 3.0
+
+    found = []
+    for name, ref_e, win_kev in TH232_CAL_LINES:
+        mask = (e_work >= ref_e - win_kev) & (e_work <= ref_e + win_kev)
+        if not np.any(mask):
+            continue
+        idxs = np.where(mask)[0]
+        local_vals = smoothed[idxs]
+        local_max_pos = int(np.argmax(local_vals))
+        ch_peak = int(idxs[local_max_pos])
+        peak_val = float(smoothed[ch_peak])
+        base_est = float(0.5 * (local_vals[0] + local_vals[-1]))
+        net = peak_val - base_est
+        snr = net / np.sqrt(max(base_est, 1.0))
+
+        min_snr = 2.0 if ref_e > 2000 else 3.0
+        min_net = 4.0 if ref_e > 2000 else 10.0
+        if net < min_net or snr < min_snr:
+            continue
+
+        half_win = max(6, min(28, int(round(win_kev * 0.65 / de_per_ch))))
+        ch_sub = _refine_peak_channel(smoothed, ch_peak, half_win)
+        e_before = float(np.interp(ch_sub, np.arange(n, dtype=float), e_work))
+
+        found.append({
+            "name": name,
+            "ref_e": float(ref_e),
+            "ch": ch_sub,
+            "e_before": e_before,
+            "snr": snr,
+        })
+
+    if len(found) < 2:
+        raise ValueError(
+            tr("Only {n} reliable Th-232 peak(s) found.\n"
+               "At least 2 are needed (ideally 3–4: 238.6, 583.2, 911.2 and 2614.5 keV).\n"
+               "Make sure you have accumulated enough counts.", n=len(found))
+        )
+
+    chs = np.array([f["ch"] for f in found], dtype=float)
+    refs = np.array([f["ref_e"] for f in found], dtype=float)
+    befores = np.array([f["e_before"] for f in found], dtype=float)
+
+    degree = 2 if len(found) >= 3 else 1
+    poly = np.polyfit(chs, refs, deg=degree)
+    if degree == 2:
+        a2, a1, a0 = float(poly[0]), float(poly[1]), float(poly[2])
+    else:
+        a2, a1, a0 = 0.0, float(poly[0]), float(poly[1])
+
+    afters = a0 + a1 * chs + a2 * (chs ** 2)
+    rmse_before = float(np.sqrt(np.mean((befores - refs) ** 2)))
+    rmse_after = float(np.sqrt(np.mean((afters - refs) ** 2)))
+
+    rows = []
+    for f_item, e_after in zip(found, afters):
+        rows.append({
+            "name": f_item["name"],
+            "ref_e": f_item["ref_e"],
+            "ch": f_item["ch"],
+            "e_before": f_item["e_before"],
+            "e_after": float(e_after),
+            "err_before": f_item["e_before"] - f_item["ref_e"],
+            "err_after": float(e_after) - f_item["ref_e"],
+        })
+
+    return {
+        "coeffs": (a0, a1, a2),
+        "degree": degree,
+        "rows": rows,
+        "rmse_before": rmse_before,
+        "rmse_after": rmse_after,
+    }
+
+# Safely load the libusb backend on Windows
+try:
+    import usb.core
+    import usb.backend.libusb1
+    import libusb_package
+    _LIBUSB_BACKEND = usb.backend.libusb1.get_backend(
+        find_library=libusb_package.find_library
+    )
+except ImportError:
+    _LIBUSB_BACKEND = None
+
+try:
+    from radiacode import RadiaCode
+    HAS_RADIACODE = True
+except ImportError:
+    HAS_RADIACODE = False
+
+try:
+    import torch
+    import torch.nn as nn
+    HAS_TORCH = True
+except ImportError:
+    HAS_TORCH = False
+
+
+if HAS_TORCH:
+    class GammaCNN1D(nn.Module):
+        def __init__(self, num_classes: int):
+            super().__init__()
+            self.features = nn.Sequential(
+                nn.Conv1d(2, 24, kernel_size=11, padding=5),
+                nn.BatchNorm1d(24),
+                nn.ReLU(inplace=True),
+                nn.MaxPool1d(2),
+
+                nn.Conv1d(24, 48, kernel_size=9, padding=4),
+                nn.BatchNorm1d(48),
+                nn.ReLU(inplace=True),
+                nn.MaxPool1d(2),
+
+                nn.Conv1d(48, 96, kernel_size=7, padding=3),
+                nn.BatchNorm1d(96),
+                nn.ReLU(inplace=True),
+                nn.MaxPool1d(2),
+
+                nn.Conv1d(96, 128, kernel_size=5, padding=2),
+                nn.BatchNorm1d(128),
+                nn.ReLU(inplace=True),
+                nn.AdaptiveAvgPool1d(16),
+            )
+            self.classifier = nn.Sequential(
+                nn.Flatten(),
+                nn.Dropout(0.25),
+                nn.Linear(128 * 16, 256),
+                nn.ReLU(inplace=True),
+                nn.Dropout(0.2),
+                nn.Linear(256, num_classes),
+            )
+
+        def forward(self, x):
+            return self.classifier(self.features(x))
+
+
+# UI palette (the single place to change colours)
+C_BG = "#0e1116"
+C_SURFACE = "#161a21"
+C_RAISED = "#1f252e"
+C_BORDER = "#2b323d"
+C_TEXT = "#e8ebef"
+C_TEXT_DIM = "#9aa4b2"
+C_TEXT_OFF = "#566070"
+C_ACCENT = "#338ced"   # spectrum and main action
+C_PEAK = "#e76624"     # detected peaks
+C_BACKGROUND = "#8b949e"  # background curve
+
+DARK_STYLE = f"""
+QWidget {{
+    color: {C_TEXT};
+    font-family: "Segoe UI", sans-serif;
+    font-size: 13px;
+}}
+QMainWindow, QDialog {{ background-color: {C_BG}; }}
+QWidget:disabled {{ color: {C_TEXT_OFF}; }}
+QToolTip {{
+    background-color: {C_RAISED};
+    color: {C_TEXT};
+    border: 1px solid {C_BORDER};
+    padding: 4px;
+}}
+QFrame#card {{
+    background-color: {C_SURFACE};
+    border: 1px solid {C_BORDER};
+    border-radius: 8px;
+}}
+QFrame#separator {{ background-color: {C_BORDER}; }}
+QLabel#appTitle {{ font-size: 17px; font-weight: 600; }}
+QLabel#panelTitle {{ font-size: 13px; font-weight: 600; padding-top: 4px; }}
+QLabel#dim {{ color: {C_TEXT_DIM}; font-size: 12px; }}
+QLabel#emptyTitle {{ font-size: 18px; font-weight: 600; }}
+QLabel#metricTitle {{ color: {C_TEXT_DIM}; font-size: 12px; }}
+QLabel#metricValue {{ font-size: 21px; font-weight: 600; }}
+QLabel#statusBadge {{
+    background-color: {C_RAISED};
+    color: {C_TEXT_DIM};
+    border: 1px solid {C_BORDER};
+    border-radius: 12px;
+    padding: 3px 12px;
+    font-size: 12px;
+}}
+QLabel#statusBadge[state="ok"] {{
+    background-color: #14301f;
+    color: #5fd38a;
+    border-color: #246b40;
+}}
+QLabel#statusBadge[state="busy"] {{
+    background-color: #33270d;
+    color: #efbe55;
+    border-color: #6f5518;
+}}
+QFrame#bgStrip {{
+    background-color: {C_SURFACE};
+    border: 1px solid {C_BORDER};
+    border-radius: 8px;
+}}
+QFrame#bgStrip[state="warn"] {{ background-color: #2a2110; border-color: #6f5518; }}
+QFrame#bgStrip[state="busy"] {{ background-color: #12263d; border-color: #24558a; }}
+QPushButton {{
+    background-color: {C_RAISED};
+    border: 1px solid {C_BORDER};
+    border-radius: 6px;
+    padding: 6px 12px;
+}}
+QPushButton:hover {{ background-color: #2a323d; border-color: #46515f; }}
+QPushButton:pressed {{ background-color: {C_BORDER}; }}
+QPushButton:focus {{ border-color: {C_ACCENT}; }}
+QPushButton:disabled {{
+    background-color: transparent;
+    color: {C_TEXT_OFF};
+    border-color: {C_BORDER};
+}}
+QPushButton#btnPrimary:enabled {{
+    background-color: #1f6fc9;
+    border-color: #1f6fc9;
+    color: #ffffff;
+    font-weight: 600;
+}}
+QPushButton#btnPrimary:enabled:hover {{ background-color: #2a7cd8; }}
+QPushButton#btnDanger:enabled {{ color: #ff8a80; }}
+QPushButton#btnDanger:enabled:hover {{
+    background-color: #b3342e;
+    border-color: #b3342e;
+    color: #ffffff;
+}}
+QPushButton#btnLog:checked {{
+    background-color: #17365a;
+    border-color: {C_ACCENT};
+    color: #a9d0fa;
+}}
+QPushButton#btnGear {{ padding: 0; }}
+QPushButton#btnGear:checked {{ background-color: #17365a; border-color: {C_ACCENT}; }}
+QPushButton#btnHelp {{ padding: 0; font-size: 15px; font-weight: 600; }}
+QPushButton::menu-indicator {{ subcontrol-position: right center; right: 8px; }}
+QPushButton#btnHelp::menu-indicator {{ image: none; width: 0; }}
+QPushButton#btnMenu {{ padding-right: 24px; }}
+QMenu {{
+    background-color: {C_RAISED};
+    border: 1px solid {C_BORDER};
+    padding: 4px;
+}}
+QMenu::item {{ padding: 6px 20px; border-radius: 4px; }}
+QMenu::item:selected {{ background-color: #1f6fc9; color: #ffffff; }}
+QMenu::item:disabled {{ color: {C_TEXT_OFF}; background-color: transparent; }}
+QTableWidget {{
+    background-color: transparent;
+    alternate-background-color: #1a1f27;
+    border: none;
+    selection-background-color: #1d3d63;
+    selection-color: #ffffff;
+}}
+QTableWidget::item {{ padding: 0 6px; }}
+QHeaderView {{ background-color: transparent; }}
+QHeaderView::section {{
+    background-color: {C_SURFACE};
+    color: {C_TEXT_DIM};
+    padding: 4px 9px;
+    border: none;
+    border-bottom: 1px solid {C_BORDER};
+    font-size: 12px;
+}}
+QScrollBar:vertical {{ background: transparent; width: 8px; margin: 0; }}
+QScrollBar::handle:vertical {{
+    background: #3a4350;
+    border-radius: 4px;
+    min-height: 24px;
+}}
+QScrollBar::handle:vertical:hover {{ background: #566070; }}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
+QSplitter::handle {{ background: transparent; }}
+QSlider#smoothSlider {{ min-width: 80px; max-width: 100px; min-height: 20px; }}
+QSlider#smoothSlider::groove:horizontal {{
+    height: 4px;
+    background: {C_BORDER};
+    border-radius: 2px;
+}}
+QSlider#smoothSlider::sub-page:horizontal {{ background: {C_ACCENT}; border-radius: 2px; }}
+QSlider#smoothSlider::sub-page:horizontal:disabled {{ background: {C_BORDER}; }}
+QSlider#smoothSlider::handle:horizontal {{
+    background: {C_TEXT};
+    width: 14px;
+    height: 14px;
+    margin: -5px 0;
+    border-radius: 7px;
+}}
+QSlider#smoothSlider::handle:horizontal:disabled {{ background: {C_TEXT_OFF}; }}
+"""
+
+
+def apply_theme(app):
+    """Dark theme: Fusion + palette (for native controls) + style sheet."""
+    app.setStyle("Fusion")
+    pal = QPalette()
+    role = QPalette.ColorRole
+    for r, color in (
+        (role.Window, C_BG), (role.Base, C_BG), (role.AlternateBase, C_SURFACE),
+        (role.Button, C_RAISED), (role.WindowText, C_TEXT), (role.Text, C_TEXT),
+        (role.ButtonText, C_TEXT), (role.Highlight, C_ACCENT),
+        (role.HighlightedText, "#ffffff"), (role.PlaceholderText, C_TEXT_DIM),
+    ):
+        pal.setColor(r, QColor(color))
+    for r in (role.WindowText, role.Text, role.ButtonText):
+        pal.setColor(QPalette.ColorGroup.Disabled, r, QColor(C_TEXT_OFF))
+    app.setPalette(pal)
+    app.setStyleSheet(DARK_STYLE)
+
+
+def _format_duration(seconds) -> str:
+    if not seconds:
+        return "--"
+    h, rem = divmod(int(seconds), 3600)
+    m, sec = divmod(rem, 60)
+    return f"{h}:{m:02d}:{sec:02d}"
+
+
+def read_xml_origin(path: str):
+    """(serial number, end of the measurement as Unix time) of a Radiacode XML; None if missing."""
+    serial = when = None
+    if path.lower().endswith(".xml"):
+        for el in ET.parse(path).getroot().iter():
+            tag, txt = el.tag.split("}")[-1], (el.text or "").strip()
+            if tag == "SerialNumber" and txt and serial is None:
+                serial = txt
+            elif tag == "EndTime" and txt and when is None:
+                try:
+                    when = datetime.fromisoformat(txt).timestamp()
+                except (ValueError, OSError, OverflowError):
+                    pass
+    return serial, when
+
+
+class PercentBarDelegate(QStyledItemDelegate):
+    """Paint a percentage (0-100, in UserRole) as a bar with its value next to it."""
+
+    def paint(self, painter, option, index):
+        value = index.data(Qt.ItemDataRole.UserRole)
+        if value is None:
+            super().paint(painter, option, index)
+            return
+        painter.save()
+        painter.setRenderHint(painter.RenderHint.Antialiasing)
+        if option.state & QStyle.StateFlag.State_Selected:
+            painter.fillRect(option.rect, QColor("#1d3d63"))
+        r = QRectF(option.rect).adjusted(6, 0, -6, 0)
+        text_w = 48.0
+        track = QRectF(r.left(), r.center().y() - 3, r.width() - text_w, 6)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(C_BORDER))
+        painter.drawRoundedRect(track, 3, 3)
+        frac = max(0.0, min(1.0, float(value) / 100.0))
+        if frac * track.width() >= 1.0:
+            track.setWidth(max(6.0, frac * track.width()))
+            painter.setBrush(QColor(C_ACCENT))
+            painter.drawRoundedRect(track, 3, 3)
+        painter.setPen(QColor(C_TEXT))
+        painter.setFont(option.font)
+        painter.drawText(
+            r, int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter), index.data()
+        )
+        painter.restore()
+
+
+def _parse_duration_seconds(text: str):
+    """Convert numeric seconds, HH:MM:SS or ISO-8601 (PT1H2M3S) to float."""
+    s = text.strip()
+    try:
+        return float(s.replace(",", "."))
+    except ValueError:
+        pass
+    m = re.fullmatch(r"P?(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?", s, re.IGNORECASE)
+    if m and any(m.groups()):
+        days, hrs, mins, secs = m.groups()
+        return (
+            float(days or 0) * 86400.0
+            + float(hrs or 0) * 3600.0
+            + float(mins or 0) * 60.0
+            + float(secs or 0)
+        )
+    if ":" in s:
+        parts = s.split(":")
+        try:
+            parts_f = [float(p) for p in parts]
+            if len(parts_f) == 3:
+                return parts_f[0] * 3600.0 + parts_f[1] * 60.0 + parts_f[2]
+            if len(parts_f) == 2:
+                return parts_f[0] * 60.0 + parts_f[1]
+        except ValueError:
+            pass
+    return None
+
+
+def _duration_to_seconds(duration_obj):
+    """Convert spec.duration (float, int or datetime.timedelta) to seconds."""
+    if duration_obj is None:
+        return None
+    if hasattr(duration_obj, "total_seconds"):
+        return float(duration_obj.total_seconds())
+    try:
+        return float(duration_obj)
+    except (TypeError, ValueError):
+        return None
+
+
+def _xml_spectrum(root):
+    """First measured spectrum of a Radiacode XML; the file may also embed its own background."""
+    for el in root.iter():
+        if el.tag.split("}")[-1] == "EnergySpectrum":
+            return el
+    return root
+
+
+def load_spectrum_file(path: str):
+    """
+    Load a spectrum from a .csv or .xml file (Radiacode).
+    Returns: (energies_kev: np.ndarray, counts: np.ndarray, live_time_s: float | None)
+    """
+    ext = os.path.splitext(path)[1].lower()
+
+    if ext == ".xml":
+        tree = ET.parse(path)
+        root = _xml_spectrum(tree.getroot())
+
+        times = {}
+        counts_list = []
+        coeffs = []
+
+        for el in root.iter():
+            tag = el.tag.split("}")[-1]
+            if el.text is None or not el.text.strip():
+                continue
+            txt = el.text.strip()
+            if tag in ("LiveTime", "MeasurementTime", "RealTime", "Duration"):
+                times.setdefault(tag, _parse_duration_seconds(txt))
+            elif tag == "DataPoint":
+                try:
+                    counts_list.append(float(txt.replace(",", ".")))
+                except ValueError:
+                    pass
+            elif tag == "Coefficient":
+                try:
+                    coeffs.append(float(txt.replace(",", ".")))
+                except ValueError:
+                    pass
+
+        if not counts_list:
+            raise ValueError(tr("The XML file has no <DataPoint> elements."))
+
+        live_time = next((times[t] for t in ("LiveTime", "MeasurementTime", "RealTime", "Duration") if times.get(t)), None)
+        counts = np.array(counts_list, dtype=float)
+        channels = np.arange(len(counts), dtype=float)
+        if len(coeffs) >= 2:
+            energies = sum(c * (channels ** i) for i, c in enumerate(coeffs))
+        else:
+            energies = channels
+        return energies, counts, live_time
+
+    elif ext == ".csv":
+        with open(path, mode="r", encoding="utf-8-sig", newline="") as f:
+            sample = f.read(2048)
+            f.seek(0)
+            delimiter = ";" if sample.count(";") > sample.count(",") else ","
+            reader = csv.reader(f, delimiter=delimiter)
+            rows = [r for r in reader if r and any(cell.strip() for cell in r)]
+
+        if not rows:
+            raise ValueError(tr("The CSV file is empty."))
+
+        start_idx = 0
+        e_col, c_col = 0, 1
+        header = [h.strip().lower() for h in rows[0]]
+        has_header = any(re.search(r"[a-zA-Z]", h) for h in header)
+        if has_header:
+            start_idx = 1
+            for i, h in enumerate(header):
+                if "energ" in h or "kev" in h:
+                    e_col = i
+                elif "count" in h or "cuenta" in h or "cps" in h:
+                    c_col = i
+            if e_col == c_col:
+                if len(header) >= 3:
+                    e_col, c_col = 1, 2
+                else:
+                    e_col, c_col = 0, 1
+        elif len(rows[0]) >= 3:
+            e_col, c_col = 1, 2
+
+        energies_list = []
+        counts_list = []
+        for r in rows[start_idx:]:
+            if len(r) <= max(e_col, c_col):
+                continue
+            try:
+                e_val = float(r[e_col].strip().replace(",", "."))
+                c_val = float(r[c_col].strip().replace(",", "."))
+                energies_list.append(e_val)
+                counts_list.append(c_val)
+            except ValueError:
+                continue
+
+        if not energies_list:
+            raise ValueError(tr("Could not read numeric energy and counts columns from the CSV file."))
+
+        return np.array(energies_list, dtype=float), np.array(counts_list, dtype=float), None
+
+    raise ValueError(tr("Unsupported format. Choose a .csv or .xml file."))
+
+
+class RadiaCodeWorker(QThread):
+    # energies, counts, duration_s (0.0 if unavailable)
+    spectrum_updated = Signal(np.ndarray, np.ndarray, float)
+    metrics_updated = Signal(float, float)  # cpm, dose_uSv_h
+    status_changed = Signal(str)
+    error_occurred = Signal(str)
+    device_identified = Signal(str)  # serial number; empty in a simulation or if unknown
+    reset_done = Signal()  # spectra emitted from here on belong to the new measurement
+
+    def __init__(self, simulate=False, interval_ms=200):
+        super().__init__()
+        self.simulate = simulate
+        self.interval_ms = interval_ms
+        self.running = True
+        self._reset_requested = False
+        self.rc = None
+
+    def request_reset(self):
+        self._reset_requested = True
+
+    def run(self):
+        if self.simulate:
+            self.status_changed.emit("● Simulation (Cs-137 + K-40)")
+            self.device_identified.emit("")
+            self._run_simulation()
+            return
+
+        if not HAS_RADIACODE:
+            self.error_occurred.emit(tr("The 'radiacode' library is not installed."))
+            return
+
+        try:
+            self.status_changed.emit("● Connecting over USB…")
+            self.rc = RadiaCode()
+            self.status_changed.emit("● Connected over USB")
+            try:
+                serial = str(self.rc.serial_number()).strip("\x00 \r\n")
+            except Exception:
+                serial = ""
+            self.device_identified.emit(serial)
+        except Exception as e:
+            self.error_occurred.emit(tr("USB connection error: {e}", e=e))
+            return
+
+        last_metrics_time = 0.0
+        cpm_history = deque(maxlen=25)
+        dose_history = deque(maxlen=25)
+        smooth_cpm = None
+        smooth_dose = None
+
+        while self.running:
+            try:
+                if self._reset_requested:
+                    self._reset_requested = False
+                    self.rc.spectrum_reset()
+                    self.reset_done.emit()
+
+                spec = self.rc.spectrum()
+                counts = np.array(spec.counts, dtype=float)
+                channels = np.arange(len(counts))
+                a0, a1, a2 = spec.a0, spec.a1, spec.a2
+                energies = a0 + a1 * channels + a2 * (channels ** 2)
+                dur_s = _duration_to_seconds(getattr(spec, "duration", None)) or 0.0
+                self.spectrum_updated.emit(energies, counts, dur_s)
+
+                now = time.monotonic()
+                if now - last_metrics_time >= 0.5:
+                    last_metrics_time = now
+                    try:
+                        data_buf = self.rc.data_buf()
+                        if data_buf:
+                            for record in data_buf:
+                                if hasattr(record, "count_rate") and hasattr(record, "dose_rate"):
+                                    raw_cpm = float(record.count_rate) * 60.0
+                                    raw_dose = float(record.dose_rate) * 10000.0
+                                    if smooth_dose is not None and smooth_dose > 0.05:
+                                        if raw_dose > smooth_dose * 3.5 or raw_dose < smooth_dose * 0.25:
+                                            cpm_history.clear()
+                                            dose_history.clear()
+                                    cpm_history.append(raw_cpm)
+                                    dose_history.append(raw_dose)
+                                    smooth_cpm = sum(cpm_history) / len(cpm_history)
+                                    smooth_dose = sum(dose_history) / len(dose_history)
+                    except Exception:
+                        pass
+                    if smooth_cpm is not None and smooth_dose is not None:
+                        self.metrics_updated.emit(smooth_cpm, smooth_dose)
+            except Exception as e:
+                self.error_occurred.emit(tr("Error reading the spectrum: {e}", e=e))
+                break
+            self.msleep(self.interval_ms)
+
+    def _run_simulation(self):
+        energies = np.linspace(0, 3000, 1024)
+        counts = np.zeros_like(energies)
+        last_metrics_time = 0.0
+        sim_start = time.monotonic()
+        cpm_history = deque(maxlen=25)
+        dose_history = deque(maxlen=25)
+        while self.running:
+            if self._reset_requested:
+                self._reset_requested = False
+                counts[:] = 0.0
+                sim_start = time.monotonic()
+                self.reset_done.emit()
+
+            bg = 1.0 * np.exp(-energies / 400.0)
+            cs137 = 5.0 * np.exp(-0.5 * ((energies - 661.7) / 18.0) ** 2)
+            k40 = 1.6 * np.exp(-0.5 * ((energies - 1460.8) / 28.0) ** 2)
+            # Intensities are defined for 200 ms, so the rate does not depend on the interval
+            interval_ms = self.interval_ms
+            sample = np.random.poisson((bg + cs137 + k40) * interval_ms / 200.0)
+            counts += sample
+            elapsed = max(0.0, time.monotonic() - sim_start)
+            self.spectrum_updated.emit(energies, counts.copy(), elapsed)
+
+            now = time.monotonic()
+            if now - last_metrics_time >= 0.5:
+                last_metrics_time = now
+                cps_sim = float(np.sum(sample)) / (interval_ms / 1000.0)
+                cpm_sim = cps_sim * 60.0
+                dose_sim = cpm_sim * 0.0012
+                cpm_history.append(cpm_sim)
+                dose_history.append(dose_sim)
+                self.metrics_updated.emit(
+                    sum(cpm_history) / len(cpm_history),
+                    sum(dose_history) / len(dose_history),
+                )
+
+            self.msleep(interval_ms)
+
+    def stop(self):
+        self.running = False
+        self.wait()
+
+
+LOGO_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs", "logo-dark.svg")
+
+
+def logo_pixmap(height: int, dpr: float = 1.0) -> QPixmap:
+    """Logo with a transparent background; null if the file is missing."""
+    renderer = QSvgRenderer(LOGO_PATH)
+    if not renderer.isValid():
+        return QPixmap()
+    box = renderer.viewBoxF()
+    h = round(height * dpr)
+    pixmap = QPixmap(round(h * box.width() / box.height()), h)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    renderer.render(painter)
+    painter.end()
+    pixmap.setDevicePixelRatio(dpr)
+    return pixmap
+
+
+def logo_icon() -> QIcon:
+    """Square icon: the logo on a dark background, so it is also visible in light themes."""
+    icon = QIcon()
+    renderer = QSvgRenderer(LOGO_PATH)
+    if not renderer.isValid():
+        return icon
+    box = renderer.viewBoxF()
+    for size in (16, 20, 24, 32, 40, 48, 64, 128, 256):
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(C_BG))
+        painter.drawRoundedRect(QRectF(0, 0, size, size), size * 0.18, size * 0.18)
+        w = size * 0.92
+        h = w * box.height() / box.width()
+        renderer.render(painter, QRectF((size - w) / 2, (size - h) / 2, w, h))
+        painter.end()
+        icon.addPixmap(pixmap)
+    return icon
+
+
+def gear_icon(size: int = 18, dpr: float = 1.0) -> QIcon:
+    """Eight-tooth gear with a hollow centre."""
+    teeth = 8
+    step = 2 * math.pi / teeth
+    points = []
+    for i in range(teeth):
+        # Each tooth: wide base (radius 0.72) and a slightly narrower tip (radius 1)
+        for offset, radius in ((-0.29, 0.72), (-0.17, 1.0), (0.17, 1.0), (0.29, 0.72)):
+            angle = (i + offset) * step
+            points.append(QPointF(radius * math.cos(angle), radius * math.sin(angle)))
+    path = QPainterPath()
+    path.addPolygon(QPolygonF(points))
+    path.closeSubpath()
+    path.addEllipse(QPointF(0, 0), 0.34, 0.34)
+
+    px = round(size * dpr)
+    pixmap = QPixmap(px, px)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.translate(px / 2, px / 2)
+    painter.scale(px / 2, px / 2)
+    painter.fillPath(path, QColor(C_TEXT))
+    painter.end()
+    pixmap.setDevicePixelRatio(dpr)
+    return QIcon(pixmap)
+
+
+SETTINGS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.json")
+
+DEFAULT_SETTINGS = {
+    "language": "en",
+    "interval_ms": 200,
+    "rate_unit": "cpm",
+    "confirm_reset": False,
+    "show_peak_labels": True,
+    "show_ref_lines": True,
+    "show_grid": True,
+    "remember_view": False,
+    "min_snr": 3.5,
+    # Last view used; only applied with remember_view
+    "view_smooth": 1,
+    "view_log": False,
+    "view_log_mult": 1,
+}
+SETTINGS_CHOICES = {"language": tuple(LANGUAGES), "rate_unit": ("cpm", "cps")}
+SETTINGS_RANGES = {
+    "interval_ms": (100, 5000),
+    "min_snr": (2.0, 10.0),
+    "view_smooth": (1, 5),
+    "view_log_mult": (1, 5),
+}
+
+
+def load_settings() -> dict:
+    """Read settings.json; any missing or invalid value keeps its default."""
+    settings = dict(DEFAULT_SETTINGS)
+    try:
+        with open(SETTINGS_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return settings
+    if not isinstance(data, dict):
+        return settings
+    for key, default in DEFAULT_SETTINGS.items():
+        value = data.get(key)
+        if isinstance(default, bool):
+            valid = isinstance(value, bool)
+        elif key in SETTINGS_RANGES:
+            lo, hi = SETTINGS_RANGES[key]
+            valid = type(value) in (int, float) and lo <= value <= hi
+        else:
+            valid = value in SETTINGS_CHOICES[key]
+        if valid:
+            settings[key] = type(default)(value)
+    return settings
+
+
+def save_settings(settings: dict):
+    with open(SETTINGS_PATH, "w", encoding="utf-8") as f:
+        json.dump(settings, f, indent=2)
+
+
+class SettingsPage(QWidget):
+    """Settings page: every change is emitted immediately, with no save button."""
+    changed = Signal(str, object)  # key, value
+    closed = Signal()
+
+    def __init__(self, settings: dict):
+        super().__init__()
+        self._setters = {}
+        self.texts = Texts()
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        column = QWidget()
+        column.setMaximumWidth(760)
+        outer.addStretch(1)
+        outer.addWidget(column, 100)
+        outer.addStretch(1)
+        layout = QVBoxLayout(column)
+        layout.setContentsMargins(0, 4, 0, 0)
+        layout.setSpacing(10)
+
+        top = QHBoxLayout()
+        title = self.texts.label(QLabel(), "Settings")
+        title.setObjectName("emptyTitle")
+        btn_defaults = self.texts.label(QPushButton(), "Restore defaults")
+        self.texts.bind(btn_defaults.setToolTip, "Goes back to the default settings. Does not change the calibration "
+                                                 "or the language.")
+        btn_defaults.clicked.connect(self.restore_defaults)
+        btn_back = self.texts.label(QPushButton(), "Back")
+        btn_back.clicked.connect(self.closed)
+        top.addWidget(title)
+        top.addStretch()
+        for btn in (btn_defaults, btn_back):
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            top.addWidget(btn)
+        layout.addLayout(top)
+
+        self._add_section(layout, "General", (
+            ("Language", "", self._combo("language", [(name, code) for code, name in LANGUAGES.items()])),
+        ))
+        self._add_section(layout, "Measurement", (
+            ("Reading interval", "Time between spectrum readings.",
+             self._spin("interval_ms", QSpinBox(), 100, " ms")),
+            ("Count rate", "Unit of the rate in the side panel.",
+             self._combo("rate_unit", (("Per minute (CPM)", "cpm"), ("Per second (CPS)", "cps")))),
+            ("Confirm before clearing", "Clearing also erases the spectrum accumulated in the Radiacode.",
+             self._check("confirm_reset")),
+        ))
+        self._add_section(layout, "Plot", (
+            ("Peak labels", "Isotope name and energy above each peak.",
+             self._check("show_peak_labels")),
+            ("Reference lines", "Vertical line at the theoretical energy of each identified peak.",
+             self._check("show_ref_lines")),
+            ("Grid", "", self._check("show_grid")),
+            ("Remember the view", "When the app opens, restores the smoothing, the log scale and the boost.",
+             self._check("remember_view")),
+        ))
+        self._add_section(layout, "Peak detection", (
+            ("Minimum significance",
+             "Higher: fewer false positives, but weak peaks are missed. Does not affect the neural network.",
+             self._spin("min_snr", QDoubleSpinBox(), 0.5, " σ")),
+        ))
+        layout.addStretch()
+
+        self.set_values(settings)
+        esc = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
+        esc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        esc.activated.connect(self.closed)
+
+    def _add_section(self, layout, title, rows):
+        title_lbl = self.texts.label(QLabel(), title)
+        title_lbl.setObjectName("panelTitle")
+        layout.addWidget(title_lbl)
+        card = QFrame()
+        card.setObjectName("card")
+        grid = QGridLayout(card)
+        grid.setContentsMargins(14, 12, 14, 12)
+        grid.setHorizontalSpacing(24)
+        grid.setVerticalSpacing(12)
+        grid.setColumnStretch(0, 1)
+        for row, (name, description, control) in enumerate(rows):
+            text = QVBoxLayout()
+            text.setSpacing(1)
+            text.addWidget(self.texts.label(QLabel(), name))
+            if description:
+                desc_lbl = self.texts.label(QLabel(), description)
+                desc_lbl.setObjectName("dim")
+                desc_lbl.setWordWrap(True)
+                text.addWidget(desc_lbl)
+            self.texts.bind(control.setAccessibleName, name)
+            grid.addLayout(text, row, 0)
+            grid.addWidget(control, row, 1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        layout.addWidget(card)
+
+    def _check(self, key):
+        box = QCheckBox()
+        box.setCursor(Qt.CursorShape.PointingHandCursor)
+        # On the card, an empty checkbox would not stand out with the theme's base colour
+        pal = box.palette()
+        pal.setColor(QPalette.ColorRole.Base, QColor("#3a4350"))
+        box.setPalette(pal)
+        box.toggled.connect(lambda value: self.changed.emit(key, value))
+        self._setters[key] = box.setChecked
+        return box
+
+    def _spin(self, key, spin, step, suffix):
+        spin.setRange(*SETTINGS_RANGES[key])
+        spin.setSingleStep(step)
+        spin.setSuffix(suffix)
+        if isinstance(spin, QDoubleSpinBox):
+            spin.setDecimals(1)
+        spin.setKeyboardTracking(False)
+        spin.setFixedWidth(170)
+        spin.valueChanged.connect(lambda value: self.changed.emit(key, value))
+        self._setters[key] = spin.setValue
+        return spin
+
+    def _combo(self, key, options):
+        combo = QComboBox()
+        for i, (text, value) in enumerate(options):
+            combo.addItem(text, value)
+            self.texts.bind(lambda shown, i=i: combo.setItemText(i, shown), text)
+        combo.setFixedWidth(170)
+        combo.currentIndexChanged.connect(lambda _: self.changed.emit(key, combo.currentData()))
+        self._setters[key] = lambda value: combo.setCurrentIndex(combo.findData(value))
+        return combo
+
+    def set_values(self, settings):
+        for key, setter in self._setters.items():
+            if key in settings:
+                setter(settings[key])
+
+    def restore_defaults(self):
+        """Every setting except the language, so that nobody ends up in one they do not read."""
+        self.set_values({key: value for key, value in DEFAULT_SETTINGS.items() if key != "language"})
+
+
+class GammaSpecApp(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("GammaNet")
+        self.resize(1400, 820)
+        self.worker = None
+        self.settings = load_settings()
+        self._last_cpm = None
+        self.texts = Texts()
+        self._qt_translator = QTranslator(self)
+        set_language(self.settings["language"])
+
+        self.last_energies = None
+        self.last_counts = None
+        self.last_duration_s = None
+        self.device_energies = None    # energies with the device's own calibration
+        self.device_serial = ""        # connected device; empty if there is none
+        self.spectrum_origin = ("", False)  # (serial, simulated) of the last spectrum; survives disconnecting
+        self.background = None         # active Background, with the device's calibration
+        self.background_saved = False  # whether it is stored for its device
+        self.bg_run = None             # "Measure background" in progress: {"target_s", "started"}
+        self.peak_labels = []
+        self.peak_lines = []
+        self._frame_count = 0
+        self._base_status = "● Disconnected"  # in English; translated when shown
+        self._label_font = QFont("Segoe UI", 9)
+        self.cnn_model = None
+        self.cnn_labels = []
+        self.cnn_device = None
+        self.custom_cal_coeffs = None  # (a0, a1, a2) if a Th-232 calibration is active
+        self._load_cnn_model()
+        self._load_custom_calibration()
+
+        self._build_ui()
+        self._apply_language()
+        self._apply_settings()
+        if self.settings["remember_view"]:
+            self.slider_smooth.setValue(self.settings["view_smooth"])
+            self.slider_log_mult.setValue(self.settings["view_log_mult"])
+            self.chk_log.setChecked(self.settings["view_log"])
+
+    def _apply_language(self):
+        """Show the window in the chosen language. Results on screen are redone by refresh_display."""
+        lang = self.settings["language"]
+        set_language(lang)
+        # Swiss English also uses the decimal point, but not the comma for thousands: with the US one,
+        # Qt reads a typed "2,5" as 25 instead of rejecting it
+        locale = (QLocale(QLocale.Language.Spanish) if lang == "es"
+                  else QLocale(QLocale.Language.English, QLocale.Country.Switzerland))
+        # Decimal separator of the number boxes: those of this window and those of later dialogs
+        self.setLocale(locale)
+        QLocale.setDefault(locale)
+        # Qt's own texts, such as the Yes and No buttons
+        app = QApplication.instance()
+        app.removeTranslator(self._qt_translator)
+        if self._qt_translator.load(locale, "qtbase", "_", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
+            app.installTranslator(self._qt_translator)
+        self.texts.refresh()
+        self.settings_page.texts.refresh()
+        self.lbl_status.setText(tr(self._base_status))
+        self._update_legend(show_bg=False)
+        self._update_bg_strip()
+
+    def _apply_settings(self):
+        s = self.settings
+        if self.worker:
+            self.worker.interval_ms = s["interval_ms"]
+        self.lbl_rate_title.setText(
+            tr("Counts per second") if s["rate_unit"] == "cps" else tr("Counts per minute")
+        )
+        self._show_rate()
+        self.plot_widget.showGrid(x=s["show_grid"], y=s["show_grid"], alpha=0.10)
+        self.refresh_display(force_peaks=True)
+
+    def _on_setting_changed(self, key, value):
+        self.settings[key] = value
+        if key == "language":
+            self._apply_language()
+        self._apply_settings()
+        self._save_settings()
+
+    def _save_settings(self):
+        try:
+            save_settings(self.settings)
+        except OSError as e:
+            QMessageBox.warning(self, tr("Settings"), tr("Could not save settings.json: {e}", e=e))
+
+    def _toggle_settings(self, show):
+        self.pages.setCurrentWidget(self.settings_page if show else self.main_page)
+        if show:
+            self.settings_page.setFocus()
+
+    def show_about(self):
+        AboutDialog(logo_pixmap(72, self.devicePixelRatioF()), self).exec()
+
+    def _cal_path(self) -> str:
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        return os.path.join(base_dir, "calibration.json")
+
+    def _load_custom_calibration(self):
+        path = self._cal_path()
+        if not os.path.exists(path):
+            return
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            a0 = float(data["a0"])
+            a1 = float(data["a1"])
+            a2 = float(data.get("a2", 0.0))
+            self.custom_cal_coeffs = (a0, a1, a2)
+        except Exception:
+            self.custom_cal_coeffs = None
+
+    def _apply_custom_calibration(self, energies: np.ndarray) -> np.ndarray:
+        if self.custom_cal_coeffs is None:
+            return energies
+        a0, a1, a2 = self.custom_cal_coeffs
+        ch = np.arange(len(energies), dtype=float)
+        return a0 + a1 * ch + a2 * (ch ** 2)
+
+    def calibrate_th232(self):
+        if self.last_energies is None or self.last_counts is None:
+            QMessageBox.information(self, tr("Th-232 calibration"), tr("There is no spectrum to calibrate."))
+            return
+
+        counts = self._get_effective_counts()
+        try:
+            res = compute_th232_calibration(self.last_energies, counts)
+        except Exception as e:
+            QMessageBox.warning(self, tr("Th-232 calibration"), str(e))
+            return
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle(tr("Check the Th-232 self-calibration"))
+        dlg.resize(740, 320)
+        layout = QVBoxLayout(dlg)
+
+        a0, a1, a2 = res["coeffs"]
+        lbl = QLabel(
+            tr("Polynomial fit of degree {degree} with {n} Th-232 peaks.", degree=res["degree"], n=len(res["rows"]))
+            + f"\nRMSE: {res['rmse_before']:.2f} keV  →  {res['rmse_after']:.2f} keV\n"
+            f"a0 = {a0:.4f} | a1 = {a1:.6f} | a2 = {a2:.8e}"
+        )
+        layout.addWidget(lbl)
+
+        tbl = QTableWidget(len(res["rows"]), 6)
+        tbl.setHorizontalHeaderLabels([
+            tr("Isotope"), tr("Reference"), tr("Channel"), tr("Before"), tr("After"), tr("Residual"),
+        ])
+        tbl.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        tbl.verticalHeader().setVisible(False)
+        tbl.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        for i, row in enumerate(res["rows"]):
+            tbl.setItem(i, 0, QTableWidgetItem(row["name"]))
+            tbl.setItem(i, 1, QTableWidgetItem(f"{row['ref_e']:.1f}"))
+            tbl.setItem(i, 2, QTableWidgetItem(f"{row['ch']:.2f}"))
+            tbl.setItem(i, 3, QTableWidgetItem(f"{row['e_before']:.1f} ({row['err_before']:+.1f})"))
+            tbl.setItem(i, 4, QTableWidgetItem(f"{row['e_after']:.1f}"))
+            tbl.setItem(i, 5, QTableWidgetItem(f"{row['err_after']:+.2f}"))
+        layout.addWidget(tbl)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("Apply and save"))
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("Cancel"))
+        buttons.accepted.connect(dlg.accept)
+        buttons.rejected.connect(dlg.reject)
+        layout.addWidget(buttons)
+
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.custom_cal_coeffs = (a0, a1, a2)
+            try:
+                with open(self._cal_path(), "w", encoding="utf-8") as f:
+                    json.dump(
+                        {
+                            "a0": a0,
+                            "a1": a1,
+                            "a2": a2,
+                            "degree": res["degree"],
+                            "rmse_after_kev": res["rmse_after"],
+                            "source": "Th-232 natural",
+                        },
+                        f,
+                        indent=2,
+                    )
+            except Exception as e:
+                QMessageBox.warning(self, tr("Warning"), tr("Could not save calibration.json: {e}", e=e))
+
+            self.last_energies = self._apply_custom_calibration(self.last_energies)
+            self.btn_reset_cal.setEnabled(True)
+            self.refresh_display(force_peaks=True)
+
+    def reset_calibration(self):
+        self.custom_cal_coeffs = None
+        path = self._cal_path()
+        if os.path.exists(path):
+            try:
+                os.remove(path)
+            except Exception:
+                pass
+        self.btn_reset_cal.setEnabled(False)
+        QMessageBox.information(
+            self,
+            tr("Calibration restored"),
+            tr("calibration.json has been deleted. The next reading will use the original calibration of the device.")
+        )
+
+    def _load_cnn_model(self):
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        model_path = os.path.join(base_dir, "gamma_cnn.pt")
+        labels_path = os.path.join(base_dir, "gamma_labels.json")
+        if not (HAS_TORCH and os.path.exists(model_path) and os.path.exists(labels_path)):
+            return
+        try:
+            with open(labels_path, "r", encoding="utf-8") as f:
+                self.cnn_labels = json.load(f)
+            self.cnn_device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+            model = GammaCNN1D(len(self.cnn_labels))
+            state = torch.load(model_path, map_location=self.cnn_device, weights_only=True)
+            model.load_state_dict(state)
+            model.to(self.cnn_device)
+            model.eval()
+            self.cnn_model = model
+        except Exception:
+            self.cnn_model = None
+            self.cnn_labels = []
+
+    def _predict_cnn(self, energies, counts):
+        if self.cnn_model is None or not self.cnn_labels:
+            return []
+        try:
+            clean_counts = counts.copy()
+            if len(clean_counts) > 6:
+                clean_counts[-4:] = 0.0
+            grid_e = np.linspace(0.0, 3000.0, 1024, dtype=np.float32)
+            interp_c = np.interp(grid_e, energies, clean_counts, left=0.0, right=0.0).astype(np.float32)
+            x0 = np.log1p(np.clip(interp_c, 0.0, None)).astype(np.float32)
+            max0 = float(np.max(x0))
+            if max0 <= 0.0:
+                return []
+            x0 /= max0
+            kernel_size = 41
+            kernel = np.ones(kernel_size, dtype=np.float32) / float(kernel_size)
+            baseline = np.convolve(np.pad(x0, kernel_size // 2, mode="edge"), kernel, mode="valid")
+            x1 = x0 - baseline
+            max1 = float(np.max(np.abs(x1)))
+            if max1 > 1e-6:
+                x1 /= max1
+            x = np.stack([x0, x1], axis=0).astype(np.float32)
+            tensor_x = torch.from_numpy(x[np.newaxis, :, :]).to(self.cnn_device)
+            with torch.no_grad():
+                logits = self.cnn_model(tensor_x)[0]
+                probs = torch.sigmoid(logits).cpu().numpy()
+
+            has_chain_labels = any(lbl in DECAY_CHAIN_MAP for lbl in self.cnn_labels)
+            if has_chain_labels:
+                ranked = sorted(
+                    zip(self.cnn_labels, probs.tolist()),
+                    key=lambda item: item[1],
+                    reverse=True,
+                )
+                return [(iso, p * 100.0, "") for iso, p in ranked[:5]]
+
+            grouped = {}
+            daughters_found = {}
+            for lbl, p in zip(self.cnn_labels, probs.tolist()):
+                parent = DAUGHTER_TO_CHAIN.get(lbl, lbl)
+                if parent not in grouped:
+                    grouped[parent] = []
+                    daughters_found[parent] = []
+                grouped[parent].append(p)
+                if parent != lbl and p >= 0.25:
+                    daughters_found[parent].append(lbl)
+
+            combined = []
+            for parent, ps in grouped.items():
+                p_comb = 1.0
+                for p in ps:
+                    p_comb *= (1.0 - p)
+                p_comb = 1.0 - p_comb
+                ev = ", ".join(daughters_found[parent])
+                combined.append((parent, p_comb * 100.0, ev))
+
+            combined.sort(key=lambda item: item[1], reverse=True)
+            return combined[:5]
+        except Exception:
+            return []
+
+    def _build_ui(self):
+        central = QWidget()
+        self.setCentralWidget(central)
+        root_layout = QVBoxLayout(central)
+        root_layout.setContentsMargins(14, 14, 14, 14)
+        root_layout.setSpacing(12)
+
+        self.btn_connect = self.texts.label(QPushButton(), "Connect USB")
+        self.btn_connect.setObjectName("btnPrimary")
+        self.btn_connect.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_connect.clicked.connect(lambda: self.start_acquisition(simulate=False))
+
+        self.btn_sim = self.texts.label(QPushButton(), "Simulation")
+        self.btn_sim.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_sim.clicked.connect(lambda: self.start_acquisition(simulate=True))
+
+        self.btn_stop = self.texts.label(QPushButton(), "Stop")
+        self.btn_stop.setObjectName("btnDanger")
+        self.btn_stop.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_stop.setEnabled(False)
+        self.btn_stop.clicked.connect(self.stop_acquisition)
+
+        self.btn_reset = self.texts.label(QPushButton(), "Clear")
+        self.btn_reset.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_reset.setEnabled(False)
+        self.btn_reset.clicked.connect(self.reset_spectrum)
+
+        self.btn_measure_bg = self.texts.label(QPushButton(), "Measure background…")
+        self.btn_measure_bg.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.texts.bind(self.btn_measure_bg.setToolTip, "Measures the background for the time you choose and saves it "
+                                                        "for this Radiacode")
+        self.btn_measure_bg.clicked.connect(self.measure_background)
+
+        self.btn_finish_bg = self.texts.label(QPushButton(), "Finish now")
+        self.btn_finish_bg.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_finish_bg.clicked.connect(self._finish_bg_run)
+
+        self.btn_cancel_bg = self.texts.label(QPushButton(), "Cancel")
+        self.btn_cancel_bg.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_cancel_bg.clicked.connect(self._cancel_bg_run)
+
+        self.btn_forget_bg = self.texts.label(QPushButton(), "Remove")
+        self.btn_forget_bg.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.texts.bind(self.btn_forget_bg.setToolTip, "Stops using this background and deletes the saved one")
+        self.btn_forget_bg.clicked.connect(self.forget_background)
+
+        self.btn_set_bg = self.texts.label(QPushButton(), "Use current")
+        self.texts.bind(self.btn_set_bg.setToolTip, "Uses the spectrum being measured as the background")
+        self.btn_set_bg.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_set_bg.clicked.connect(self.set_background)
+
+        self.btn_load_bg = self.texts.label(QPushButton(), "Load file")
+        self.btn_load_bg.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.texts.bind(self.btn_load_bg.setToolTip, "Load a background spectrum from a .csv or .xml file (Radiacode)")
+        self.btn_load_bg.clicked.connect(self.load_background_file)
+
+        self.chk_sub_bg = self.texts.label(QCheckBox(), "Subtract")
+        self.chk_sub_bg.setEnabled(False)
+        self.chk_sub_bg.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.chk_sub_bg.stateChanged.connect(lambda: self.refresh_display(force_peaks=True))
+
+        self.chk_show_bg = self.texts.label(QCheckBox(), "Show")
+        self.chk_show_bg.setEnabled(False)
+        self.chk_show_bg.setChecked(True)
+        self.chk_show_bg.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.chk_show_bg.stateChanged.connect(lambda: self.refresh_display(force_peaks=False))
+
+        self.chk_auto_scale = self.texts.label(QCheckBox(), "Auto scale")
+        self.chk_auto_scale.setEnabled(False)
+        self.chk_auto_scale.setChecked(True)
+        self.chk_auto_scale.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.texts.bind(
+            self.chk_auto_scale.setToolTip,
+            "Computes the scale factor (t_sample / t_background) from spec.duration of the Radiacode"
+        )
+        self.chk_auto_scale.stateChanged.connect(self._on_auto_scale_toggled)
+
+        self.spin_bg_scale = QDoubleSpinBox()
+        self.spin_bg_scale.setRange(0.0, 1000.0)
+        self.spin_bg_scale.setSingleStep(0.1)
+        self.spin_bg_scale.setDecimals(4)  # a long background gives very small factors
+        self.spin_bg_scale.setValue(1.0)
+        self.spin_bg_scale.setPrefix("x")
+        self.spin_bg_scale.setEnabled(False)
+        self.texts.bind(self.spin_bg_scale.setToolTip, "Scale factor of the background (t_sample / t_background)")
+        self.spin_bg_scale.valueChanged.connect(lambda: self.refresh_display(force_peaks=True))
+
+        self.chk_log = self.texts.label(QPushButton(), "Log scale")
+        self.chk_log.setObjectName("btnLog")
+        self.chk_log.setCheckable(True)
+        self.chk_log.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.chk_log.toggled.connect(self.toggle_log_scale)
+
+        self.lbl_log_mult_title = self.texts.label(QLabel(), "Boost")
+        self.lbl_log_mult_title.setObjectName("dim")
+
+        self.slider_log_mult = QSlider(Qt.Orientation.Horizontal)
+        self.slider_log_mult.setObjectName("smoothSlider")
+        self.slider_log_mult.setMinimum(1)
+        self.slider_log_mult.setMaximum(5)
+        self.slider_log_mult.setSingleStep(1)
+        self.slider_log_mult.setPageStep(1)
+        self.slider_log_mult.setValue(1)
+        self.slider_log_mult.setEnabled(False)
+        self.slider_log_mult.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.texts.bind(
+            self.slider_log_mult.setToolTip,
+            "Visual only, in log mode: multiplies by energy to highlight weak and high-energy peaks (K-40, Bi-214, Tl-208)"
+        )
+        self.slider_log_mult.valueChanged.connect(self.on_log_mult_changed)
+
+        self.lbl_log_mult_val = QLabel("x1")
+        self.lbl_log_mult_val.setObjectName("dim")
+
+        self.btn_export = self.texts.label(QPushButton(), "Export CSV")
+        self.btn_export.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_export.clicked.connect(self.export_csv)
+
+        self.btn_cal = self.texts.label(QPushButton(), "Calibration")
+        self.btn_cal.setObjectName("btnMenu")
+        self.btn_cal.setCursor(Qt.CursorShape.PointingHandCursor)
+        cal_menu = QMenu(self.btn_cal)
+        cal_menu.setToolTipsVisible(True)
+        self.btn_cal_th = self.texts.label(cal_menu.addAction(""), "Calibrate with Th-232…")
+        self.texts.bind(self.btn_cal_th.setToolTip, "Adjusts the energy calibration using the peaks of natural Th-232 "
+                                                    "(238.6, 583.2, 911.2, 2614.5 keV)")
+        self.btn_cal_th.triggered.connect(self.calibrate_th232)
+        self.btn_reset_cal = self.texts.label(cal_menu.addAction(""), "Restore original calibration")
+        self.texts.bind(self.btn_reset_cal.setToolTip, "Deletes calibration.json and goes back to the original "
+                                                       "calibration of the Radiacode")
+        self.btn_reset_cal.setEnabled(self.custom_cal_coeffs is not None)
+        self.btn_reset_cal.triggered.connect(self.reset_calibration)
+        self.btn_cal.setMenu(cal_menu)
+
+        self.btn_recenter = self.texts.label(QPushButton(), "Recentre")
+        self.btn_recenter.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.texts.bind(self.btn_recenter.setToolTip, "Resets the zoom and centres the spectrum in the view")
+        self.btn_recenter.clicked.connect(self.recenter_plot)
+
+        self.lbl_status = QLabel()
+        self.lbl_status.setObjectName("statusBadge")
+
+        self.lbl_smooth_title = self.texts.label(QLabel(), "Smoothing")
+        self.lbl_smooth_title.setObjectName("dim")
+
+        self.slider_smooth = QSlider(Qt.Orientation.Horizontal)
+        self.slider_smooth.setObjectName("smoothSlider")
+        self.slider_smooth.setMinimum(1)
+        self.slider_smooth.setMaximum(5)
+        self.slider_smooth.setSingleStep(1)
+        self.slider_smooth.setPageStep(1)
+        self.slider_smooth.setValue(1)
+        self.slider_smooth.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.texts.bind(self.slider_smooth.setToolTip, "x1: original histogram | x2–x5: increasingly smoothed line")
+        self.slider_smooth.valueChanged.connect(self.on_smooth_changed)
+
+        self.lbl_smooth_val = QLabel("x1")
+        self.lbl_smooth_val.setObjectName("dim")
+
+        self.btn_settings = QPushButton()
+        self.btn_settings.setObjectName("btnGear")
+        self.btn_settings.setIcon(gear_icon(18, self.devicePixelRatioF()))
+        self.btn_settings.setIconSize(QSize(18, 18))
+        self.btn_settings.setFixedSize(32, 32)
+        self.btn_settings.setCheckable(True)
+        self.btn_settings.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.texts.bind(self.btn_settings.setToolTip, "Settings")
+        self.texts.bind(self.btn_settings.setAccessibleName, "Settings")
+        self.btn_settings.toggled.connect(self._toggle_settings)
+
+        self.btn_help = QPushButton("?")
+        self.btn_help.setObjectName("btnHelp")
+        self.btn_help.setFixedSize(32, 32)
+        self.btn_help.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.texts.bind(self.btn_help.setToolTip, "Help")
+        self.texts.bind(self.btn_help.setAccessibleName, "Help")
+        help_menu = QMenu(self.btn_help)
+        self.act_feedback = self.texts.label(help_menu.addAction(""), "Send feedback")
+        self.act_feedback.setVisible(bool(FEEDBACK_URL))
+        self.act_feedback.triggered.connect(lambda: open_page(FEEDBACK_URL, self))
+        self.act_share = self.texts.label(help_menu.addAction(""), "Share a spectrum…")
+        self.act_share.setVisible(bool(SPECTRUM_URL))
+        self.act_share.triggered.connect(self.share_spectrum)
+        self.act_donate = self.texts.label(help_menu.addAction(""), "☕ Support GammaNet")
+        self.act_donate.setVisible(bool(DONATE_URL))
+        self.act_donate.triggered.connect(lambda: open_page(DONATE_URL, self))
+        self.act_about = self.texts.label(help_menu.addAction(""), "About GammaNet")
+        self.act_about.triggered.connect(self.show_about)
+        self.btn_help.setMenu(help_menu)
+
+        # Header: title, status and acquisition actions
+        header = QHBoxLayout()
+        header.setSpacing(8)
+        app_logo = QLabel()
+        app_logo.setPixmap(logo_pixmap(30, self.devicePixelRatioF()))
+        header.addWidget(app_logo)
+        app_title = QLabel("GammaNet")
+        app_title.setObjectName("appTitle")
+        header.addWidget(app_title)
+        header.addSpacing(8)
+        header.addWidget(self.lbl_status)
+        header.addStretch()
+        for widget in (self.btn_connect, self.btn_sim, self.btn_stop, self.btn_reset):
+            header.addWidget(widget)
+        header.addWidget(self._separator())
+        for widget in (self.btn_cal, self.btn_export, self.btn_settings, self.btn_help):
+            header.addWidget(widget)
+        root_layout.addLayout(header)
+
+        # Below the header, the main view and the settings page alternate
+        self.main_page = QWidget()
+        main_layout = QVBoxLayout(self.main_page)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(12)
+        self.settings_page = SettingsPage(self.settings)
+        self.settings_page.changed.connect(self._on_setting_changed)
+        self.settings_page.closed.connect(lambda: self.btn_settings.setChecked(False))
+        self.pages = QStackedWidget()
+        self.pages.addWidget(self.main_page)
+        self.pages.addWidget(self.settings_page)
+        root_layout.addWidget(self.pages, stretch=1)
+
+        # Controls: background on the left, view on the right
+        controls = QFrame()
+        controls.setObjectName("card")
+        ctl_layout = QHBoxLayout(controls)
+        ctl_layout.setContentsMargins(12, 8, 12, 8)
+        ctl_layout.setSpacing(8)
+        lbl_bg = self.texts.label(QLabel(), "Background")
+        lbl_bg.setObjectName("dim")
+        for widget in (
+            lbl_bg, self.btn_set_bg, self.btn_load_bg,
+            self.chk_sub_bg, self.chk_show_bg, self.chk_auto_scale, self.spin_bg_scale,
+        ):
+            ctl_layout.addWidget(widget)
+        ctl_layout.addStretch()
+        for widget in (
+            self.lbl_smooth_title, self.slider_smooth, self.lbl_smooth_val, self._separator(),
+            self.chk_log, self.lbl_log_mult_title, self.slider_log_mult, self.lbl_log_mult_val,
+            self._separator(), self.btn_recenter,
+        ):
+            ctl_layout.addWidget(widget)
+        main_layout.addWidget(controls)
+
+        # Background strip: which one is in use, and what to do if there is none or it is outdated
+        self.bg_strip = QFrame()
+        self.bg_strip.setObjectName("bgStrip")
+        strip_layout = QHBoxLayout(self.bg_strip)
+        strip_layout.setContentsMargins(12, 6, 8, 6)
+        strip_layout.setSpacing(8)
+        self.lbl_bg_info = QLabel()
+        self.lbl_bg_info.setWordWrap(True)
+        strip_layout.addWidget(self.lbl_bg_info, stretch=1)
+        for widget in (self.btn_finish_bg, self.btn_cancel_bg, self.btn_forget_bg, self.btn_measure_bg):
+            strip_layout.addWidget(widget)
+        main_layout.addWidget(self.bg_strip)
+        self._update_bg_strip()
+
+        # Main content
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setHandleWidth(12)
+        splitter.setChildrenCollapsible(False)
+
+        pg.setConfigOptions(antialias=True)
+        self.plot_widget = pg.PlotWidget()
+        self.plot_widget.setBackground(C_SURFACE)
+        self.texts.bind(lambda text: self.plot_widget.setLabel("bottom", text, color=C_TEXT_DIM), "Energy (keV)")
+        self.plot_widget.getAxis("bottom").enableAutoSIPrefix(False)
+        self.texts.bind(lambda text: self.plot_widget.setLabel("left", text, color=C_TEXT_DIM), "Counts")
+        for axis_name in ("bottom", "left"):
+            axis = self.plot_widget.getAxis(axis_name)
+            axis.setPen(pg.mkPen(color=C_BORDER))
+            axis.setTextPen(pg.mkPen(color=C_TEXT_DIM))
+        self.plot_widget.getAxis("left").setWidth(64)
+
+        # Overlaid background curve (semi-transparent grey)
+        self.bg_curve = self.plot_widget.plot(
+            pen=pg.mkPen(color=self._alpha(C_BACKGROUND, 150), width=1.1),
+            fillLevel=0,
+            brush=pg.mkBrush(self._alpha(C_BACKGROUND, 25)),
+        )
+        self.bg_curve.setZValue(1)
+
+        self.curve = self.plot_widget.plot(
+            pen=pg.mkPen(color=C_ACCENT, width=1.5),
+            stepMode="center",
+            fillLevel=0,
+            brush=pg.mkBrush(self._alpha(C_ACCENT, 45)),
+        )
+        self.curve.setZValue(2)
+
+        self.peak_scatter = pg.ScatterPlotItem(
+            size=9,
+            brush=pg.mkBrush(C_PEAK),
+            pen=pg.mkPen(C_SURFACE, width=1.5),
+        )
+        self.peak_scatter.setZValue(3)
+        self.plot_widget.addItem(self.peak_scatter)
+
+        # Invisible point: reserves room above the maximum for the peak labels
+        self.headroom = pg.ScatterPlotItem(size=1, pen=None, brush=pg.mkBrush(0, 0, 0, 0))
+        self.plot_widget.addItem(self.headroom)
+
+        self.v_line = pg.InfiniteLine(
+            angle=90, movable=False,
+            pen=pg.mkPen(self._alpha(C_TEXT_DIM, 120), width=1)
+        )
+        self.h_line = pg.InfiniteLine(
+            angle=0, movable=False,
+            pen=pg.mkPen(self._alpha(C_TEXT_DIM, 120), width=1)
+        )
+        self.plot_widget.addItem(self.v_line, ignoreBounds=True)
+        self.plot_widget.addItem(self.h_line, ignoreBounds=True)
+
+        self.cursor_label = pg.TextItem(
+            text="", color=C_TEXT, anchor=(1, 0),
+            fill=pg.mkBrush(self._alpha(C_RAISED, 235)),
+            border=pg.mkPen(C_BORDER, width=1),
+        )
+        self.cursor_label.setFont(self._label_font)
+        self.plot_widget.addItem(self.cursor_label, ignoreBounds=True)
+        self.cursor_label.setZValue(10)
+        for item in (self.v_line, self.h_line, self.cursor_label):
+            item.hide()
+        self.plot_widget.getPlotItem().getViewBox().sigRangeChanged.connect(
+            lambda *_: self._declutter_labels()
+        )
+
+        self.proxy = pg.SignalProxy(
+            self.plot_widget.scene().sigMouseMoved, rateLimit=60, slot=self.on_mouse_moved
+        )
+
+        # Plot card: title + legend, and a notice while there is no data
+        plot_card = QFrame()
+        plot_card.setObjectName("card")
+        plot_layout = QVBoxLayout(plot_card)
+        plot_layout.setContentsMargins(12, 10, 12, 8)
+        plot_layout.setSpacing(6)
+        plot_header = QHBoxLayout()
+        plot_title = self.texts.label(QLabel(), "Gamma spectrum")
+        plot_title.setObjectName("panelTitle")
+        self.lbl_legend = QLabel()
+        self.lbl_legend.setObjectName("dim")
+        self._update_legend(show_bg=False)
+        plot_header.addWidget(plot_title)
+        plot_header.addStretch()
+        plot_header.addWidget(self.lbl_legend)
+        plot_layout.addLayout(plot_header)
+
+        empty_page = QWidget()
+        empty_layout = QVBoxLayout(empty_page)
+        empty_title = self.texts.label(QLabel(), "No spectrum yet")
+        empty_title.setObjectName("emptyTitle")
+        empty_text = self.texts.label(QLabel(), "Connect the Radiacode over USB or start a simulation to begin measuring.")
+        empty_text.setObjectName("dim")
+        empty_layout.addStretch()
+        for lbl in (empty_title, empty_text):
+            lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            empty_layout.addWidget(lbl)
+        empty_layout.addStretch()
+
+        self.plot_stack = QStackedWidget()
+        self.plot_stack.addWidget(empty_page)
+        self.plot_stack.addWidget(self.plot_widget)
+        plot_layout.addWidget(self.plot_stack, stretch=1)
+        splitter.addWidget(plot_card)
+
+        # Side panel: metrics + tables
+        side_panel = QFrame()
+        side_panel.setObjectName("card")
+        side_panel.setMinimumWidth(370)
+        side_layout = QVBoxLayout(side_panel)
+        side_layout.setContentsMargins(14, 12, 14, 12)
+        side_layout.setSpacing(6)
+
+        metrics_layout = QGridLayout()
+        metrics_layout.setHorizontalSpacing(16)
+        metrics_layout.setVerticalSpacing(0)
+        self.lbl_rate_title = QLabel()
+        self.lbl_cpm_value = QLabel("--")
+        self.lbl_dose_value = QLabel("-- µSv/h")
+        self.lbl_total_value = QLabel("--")
+        self.lbl_time_value = QLabel("--")
+        for i, (name_lbl, value_lbl) in enumerate((
+            (self.lbl_rate_title, self.lbl_cpm_value),
+            (self.texts.label(QLabel(), "Estimated dose"), self.lbl_dose_value),
+            (self.texts.label(QLabel(), "Total counts"), self.lbl_total_value),
+            (self.texts.label(QLabel(), "Measurement time"), self.lbl_time_value),
+        )):
+            row, col = divmod(i, 2)
+            name_lbl.setObjectName("metricTitle")
+            value_lbl.setObjectName("metricValue")
+            metrics_layout.addWidget(name_lbl, row * 3, col)
+            metrics_layout.addWidget(value_lbl, row * 3 + 1, col)
+        metrics_layout.setRowMinimumHeight(2, 6)
+        metrics_layout.setColumnStretch(0, 1)
+        metrics_layout.setColumnStretch(1, 1)
+        side_layout.addLayout(metrics_layout)
+        side_layout.addSpacing(6)
+
+        self.lbl_ai_title = self.texts.label(
+            QLabel(),
+            "Source or chain (neural network)"
+            if self.cnn_model is not None
+            else "Source or chain (neural network not loaded)"
+        )
+        self.ai_table = self._make_table(["Source", "Probability", "Evidence"], {1: 120, 2: 110}, bar_col=1, rows=5)
+        self.cand_table = self._make_table(["Isotope", "Confidence", "Lines"], {1: 120, 2: 56}, bar_col=1, rows=5)
+        self.table = self._make_table(["Energy (keV)", "Counts", "Isotope", "ΔE"], {0: 96, 1: 78, 3: 56})
+        cand_title = self.texts.label(QLabel(), "Evidence per isotope")
+        peaks_title = self.texts.label(QLabel(), "Detected peaks")
+        for title_lbl, tbl, stretch in (
+            (self.lbl_ai_title, self.ai_table, 0),
+            (cand_title, self.cand_table, 0),
+            (peaks_title, self.table, 1),
+        ):
+            title_lbl.setObjectName("panelTitle")
+            side_layout.addWidget(title_lbl)
+            side_layout.addWidget(tbl, stretch)
+
+        splitter.addWidget(side_panel)
+        splitter.setStretchFactor(0, 1)
+        splitter.setStretchFactor(1, 0)
+        splitter.setSizes([980, 400])
+        main_layout.addWidget(splitter, stretch=1)
+
+    @staticmethod
+    def _alpha(color, alpha):
+        c = QColor(color)
+        c.setAlpha(alpha)
+        return c
+
+    @staticmethod
+    def _separator():
+        line = QFrame()
+        line.setObjectName("separator")
+        line.setFixedSize(1, 22)
+        return line
+
+    def _make_table(self, headers, widths, bar_col=None, rows=None):
+        """Read-only table; `widths` fixes columns and the rest take up the free space."""
+        tbl = QTableWidget(0, len(headers))
+        tbl.setHorizontalHeaderLabels(headers)
+        for col, text in enumerate(headers):
+            self.texts.bind(tbl.horizontalHeaderItem(col).setText, text)
+        header = tbl.horizontalHeader()
+        header.setHighlightSections(False)
+        header.setFixedHeight(28)
+        for col in range(len(headers)):
+            if col in widths:
+                header.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
+                tbl.setColumnWidth(col, widths[col])
+            else:
+                header.setSectionResizeMode(col, QHeaderView.ResizeMode.Stretch)
+            tbl.horizontalHeaderItem(col).setTextAlignment(
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+            )
+        tbl.verticalHeader().setVisible(False)
+        tbl.verticalHeader().setMinimumSectionSize(20)
+        tbl.verticalHeader().setDefaultSectionSize(25)
+        tbl.setShowGrid(False)
+        tbl.setAlternatingRowColors(True)
+        tbl.setWordWrap(False)
+        tbl.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        tbl.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        tbl.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        tbl.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        if bar_col is not None:
+            tbl.setItemDelegateForColumn(bar_col, PercentBarDelegate(tbl))
+        if rows:
+            tbl.setFixedHeight(rows * 25 + 30)
+        else:
+            tbl.setMinimumHeight(105)
+        return tbl
+
+    @staticmethod
+    def _set_cell(tbl, row, col, text, percent=None):
+        item = QTableWidgetItem(text)
+        item.setToolTip(text)
+        if percent is not None:
+            item.setData(Qt.ItemDataRole.UserRole, float(percent))
+        tbl.setItem(row, col, item)
+
+    def _update_legend(self, show_bg):
+        entries = [(C_ACCENT, "━", tr("Spectrum"))]
+        if show_bg:
+            entries.append((C_BACKGROUND, "━", tr("Background")))
+        entries += [(C_PEAK, "●", tr("Identified peak")), (C_PEAK, "○", tr("Unidentified"))]
+        self.lbl_legend.setText("&nbsp;&nbsp;&nbsp;&nbsp;".join(
+            f'<span style="color:{color}">{mark}</span> {name}' for color, mark, name in entries
+        ))
+
+    def _declutter_labels(self):
+        """Hide labels that would overlap, giving priority to the most relevant peaks."""
+        if not self.peak_labels:
+            return
+        if not self.settings["show_peak_labels"]:
+            for lbl in self.peak_labels:
+                lbl.hide()
+            return
+        px_w, px_h = self.plot_widget.getPlotItem().getViewBox().viewPixelSize()
+        if px_w <= 0 or px_h <= 0:
+            return
+        # Markers count too: no label may cover a neighbouring peak
+        placed = [
+            QRectF(lbl.pos().x() / px_w - 5, -lbl.pos().y() / px_h - 5, 10, 10)
+            for lbl in self.peak_labels
+        ]
+        for lbl in self.peak_labels:  # already sorted by priority
+            size = lbl.boundingRect()
+            rect = QRectF(
+                lbl.pos().x() / px_w - size.width() / 2, -lbl.pos().y() / px_h - 1.25 * size.height(),
+                size.width(), size.height(),
+            )
+            free = not any(rect.intersects(other) for other in placed)
+            lbl.setVisible(free)
+            if free:
+                placed.append(rect)
+
+    def _set_status(self, text, state=""):
+        self._base_status = text
+        self.lbl_status.setText(tr(text))
+        self.lbl_status.setProperty("state", state)
+        self.lbl_status.style().unpolish(self.lbl_status)
+        self.lbl_status.style().polish(self.lbl_status)
+
+    def start_acquisition(self, simulate=False):
+        if self.worker:
+            self.stop_acquisition()
+
+        self.worker = RadiaCodeWorker(simulate=simulate, interval_ms=self.settings["interval_ms"])
+        self.worker.device_identified.connect(self._on_device_identified)
+        self.worker.reset_done.connect(self._on_reset_done)
+        self.worker.spectrum_updated.connect(self.on_new_spectrum)
+        self.worker.metrics_updated.connect(self.update_metrics)
+        self.worker.status_changed.connect(self._update_status)
+        self.worker.error_occurred.connect(self.handle_error)
+        self.worker.start()
+
+        self.btn_connect.setEnabled(False)
+        self.btn_sim.setEnabled(False)
+        self.btn_stop.setEnabled(True)
+        self.btn_reset.setEnabled(True)
+
+    def _update_status(self, text):
+        if "Connected" in text or "Simulation" in text:
+            self._set_status(text, "ok")
+        else:
+            self._set_status(text, "busy")
+
+    def stop_acquisition(self):
+        if self.worker:
+            self.worker.stop()
+            self.worker = None
+        self.device_serial = ""
+        self._end_bg_run()
+        self.btn_connect.setEnabled(True)
+        self.btn_sim.setEnabled(True)
+        self.btn_stop.setEnabled(False)
+        self.btn_reset.setEnabled(False)
+        self._set_status("● Stopped")
+
+    def reset_spectrum(self):
+        if self.settings["confirm_reset"]:
+            answer = QMessageBox.question(
+                self, tr("Clear"),
+                tr("Erase the spectrum? The one accumulated in the Radiacode is erased too."),
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        if self.worker:
+            self.worker.request_reset()
+            self._clear_peak_labels()
+            self.peak_scatter.setData([], [])
+            self.table.setRowCount(0)
+            self.cand_table.setRowCount(0)
+            self.ai_table.setRowCount(0)
+
+    def _on_auto_scale_toggled(self):
+        has_bg = self.background is not None
+        self.spin_bg_scale.setEnabled(has_bg and not self.chk_auto_scale.isChecked())
+        self.refresh_display(force_peaks=True)
+
+    def _compute_auto_bg_scale(self):
+        """Return (t_sample / t_background) if both times exist and are valid."""
+        if (
+            self.last_duration_s is not None and self.last_duration_s > 0
+            and self.background is not None and self.background.live_time_s
+        ):
+            return float(self.last_duration_s) / float(self.background.live_time_s)
+        return None
+
+    def _enable_bg_controls(self, auto_possible: bool):
+        self.chk_sub_bg.setEnabled(True)
+        self.chk_sub_bg.setChecked(True)
+        self.chk_show_bg.setEnabled(True)
+        self.chk_auto_scale.setEnabled(auto_possible)
+        if auto_possible:
+            self.chk_auto_scale.setChecked(True)
+            self.spin_bg_scale.setEnabled(False)
+        else:
+            self.chk_auto_scale.setChecked(False)
+            self.spin_bg_scale.setEnabled(True)
+            self.spin_bg_scale.setValue(1.0)
+
+    def _use_background(self, bg, store=True):
+        """Make `bg` the active background (None removes it) and store it for its device."""
+        self.background = bg
+        self.background_saved = False
+        if bg is None:
+            for chk in (self.chk_sub_bg, self.chk_show_bg, self.chk_auto_scale):
+                chk.setEnabled(False)
+            self.spin_bg_scale.setEnabled(False)
+        else:
+            if store and bg.serial:
+                try:
+                    save_background(bg)
+                    self.background_saved = True
+                except OSError as e:
+                    QMessageBox.warning(self, tr("Background"), tr("The background will be used now, but it could not be saved: {e}", e=e))
+            self._enable_bg_controls(auto_possible=bg.live_time_s is not None)
+        self._update_bg_strip()
+        self.refresh_display(force_peaks=True)
+
+    def _on_device_identified(self, serial):
+        """Load the background of the device that has just been connected."""
+        self.device_serial = serial
+        stored = load_background(serial) if serial else None
+        current = self.background
+        # A file without a serial number, loaded by hand, stays for this session
+        keep = current is not None and current.serial is None and current.source != SOURCE_SIMULATION
+        if not keep:
+            self._use_background(stored, store=False)
+            self.background_saved = stored is not None
+        self._update_bg_strip()
+
+    def set_background(self):
+        if self.last_counts is None or self.last_energies is None:
+            QMessageBox.information(self, tr("Background"), tr("There is no spectrum yet to use as the background."))
+            return
+        serial, simulated = self.spectrum_origin
+        self._use_background(Background(
+            self.device_energies.copy(), self.last_counts.copy(), self.last_duration_s,
+            serial=serial or None, measured_at=time.time(),
+            source=SOURCE_SIMULATION if simulated else SOURCE_CURRENT,
+        ))
+
+    def load_background_file(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            tr("Load background spectrum"),
+            "",
+            tr("Spectra (*.csv *.xml);;CSV (*.csv);;XML (*.xml);;All files (*.*)"),
+        )
+        if not path:
+            return
+        try:
+            bg_e, bg_c, bg_time = load_spectrum_file(path)
+            serial, when = read_xml_origin(path)
+        except Exception as e:
+            QMessageBox.critical(self, tr("Error loading the background"), str(e))
+            return
+
+        other_device = bool(serial and self.device_serial and serial != self.device_serial)
+        self._use_background(
+            Background(bg_e, bg_c, bg_time if (bg_time and bg_time > 0) else None,
+                       serial=serial or self.device_serial or None, measured_at=when,
+                       source=os.path.basename(path)),
+            store=not other_device,
+        )
+        if other_device:
+            QMessageBox.warning(
+                self, tr("Background from another device"),
+                tr("This background was measured with another Radiacode. It will be used now, but not saved. It is "
+                   "best to measure the background with the connected device."),
+            )
+        elif self.background.live_time_s is None:
+            QMessageBox.information(
+                self, tr("Background loaded"),
+                tr("The file does not say how long the measurement took. Set the x factor by hand: sample time divided "
+                   "by background time."),
+            )
+
+    def forget_background(self):
+        bg = self.background
+        if bg is None:
+            return
+        if self.background_saved:
+            answer = QMessageBox.question(
+                self, tr("Remove background"), tr("Remove this background and delete the one saved for this Radiacode?"),
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+            try:
+                delete_background(bg.serial)
+            except OSError as e:
+                QMessageBox.warning(self, tr("Remove background"), tr("Could not delete the saved background: {e}", e=e))
+                return
+        self._use_background(None)
+
+    # --- "Measure background" assistant ---
+    def measure_background(self):
+        if self.worker is None or not self.device_serial:
+            QMessageBox.information(self, tr("Measure background"), tr("Connect the Radiacode over USB first."))
+            return
+        dlg = QDialog(self)
+        dlg.setWindowTitle(tr("Measure background"))
+        dlg.setMinimumWidth(460)
+        layout = QVBoxLayout(dlg)
+        layout.setSpacing(12)
+        text = QLabel(
+            tr("1. Leave the Radiacode in the place where you measure samples.<br>2. Move any source at least 2 metres "
+               "away.<br>3. Choose the time. Several hours are recommended: the longer, the less "
+               "noise.<br><br><b>Starting erases the spectrum accumulated in the Radiacode.</b>")
+        )
+        text.setWordWrap(True)
+        layout.addWidget(text)
+        row = QHBoxLayout()
+        row.addWidget(QLabel(tr("Measurement time")))
+        row.addStretch()
+        hours = QDoubleSpinBox()
+        hours.setRange(0.5, 72.0)
+        hours.setSingleStep(0.5)
+        hours.setDecimals(1)
+        hours.setValue(8.0)
+        hours.setSuffix(tr(" hours"))
+        hours.setFixedWidth(140)
+        row.addWidget(hours)
+        layout.addLayout(row)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("Erase and start"))
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("Cancel"))
+        buttons.accepted.connect(dlg.accept)
+        buttons.rejected.connect(dlg.reject)
+        layout.addWidget(buttons)
+        # The device may have been disconnected while the dialog was open
+        if dlg.exec() == QDialog.DialogCode.Accepted and self.worker is not None and self.device_serial:
+            self._start_bg_run(hours.value() * 3600.0)
+
+    def _start_bg_run(self, target_s):
+        self.bg_run = {"target_s": float(target_s), "started": False}
+        self.worker.request_reset()
+        self._update_bg_strip()
+
+    def _on_reset_done(self):
+        if self.bg_run is not None:
+            self.bg_run["started"] = True
+        self._update_bg_strip()
+
+    def _finish_bg_run(self):
+        """Store what has been measured so far as the background."""
+        if self.bg_run is None:
+            return
+        if not self.bg_run["started"] or (self.last_duration_s or 0) < MIN_BACKGROUND_S:
+            QMessageBox.information(
+                self, tr("Measure background"),
+                tr("At least {n} minutes are needed for the background to be useful.", n=MIN_BACKGROUND_S // 60),
+            )
+            return
+        self.bg_run = None
+        self._use_background(Background(
+            self.device_energies.copy(), self.last_counts.copy(), self.last_duration_s,
+            serial=self.device_serial, measured_at=time.time(), source=SOURCE_ASSISTANT,
+        ))
+        self.lbl_bg_info.setText(
+            self.lbl_bg_info.text() + tr("<br><b>Background ready.</b> Press Clear before measuring a sample.")
+        )
+
+    def _cancel_bg_run(self):
+        self._end_bg_run()
+        self.refresh_display(force_peaks=True)
+
+    def _end_bg_run(self):
+        interrupted, self.bg_run = self.bg_run is not None, None
+        self._update_bg_strip()
+        if interrupted:
+            self.lbl_bg_info.setText(
+                self.lbl_bg_info.text() + tr("<br>Background measurement interrupted. The Radiacode keeps "
+                                             "accumulating: if you do not clear it or bring sources near, you can "
+                                             "press <b>Use current</b> later.")
+            )
+
+    def _update_bg_strip(self):
+        """Describe the active background, or the measurement in progress, and suggest the next step."""
+        bg, run = self.background, self.bg_run
+        state = ""
+        if run is not None:
+            done = (self.last_duration_s or 0.0) if run["started"] else 0.0
+            state = "busy"
+            text = tr(
+                "<b>Measuring the background:</b> {done} of {target}. Keep all sources away.",
+                done=_format_duration(done) if done else "0:00:00", target=_format_duration(run["target_s"]),
+            )
+        elif bg is None:
+            state = "warn"
+            text = (
+                tr("<b>No background.</b> Measure your own for a few hours, in the place where you use the Radiacode "
+                   "and with any source at least 2 metres away.")
+            )
+        else:
+            parts = [
+                tr("measured on {date:%Y-%m-%d}", date=datetime.fromtimestamp(bg.measured_at)) if bg.measured_at else tr("unknown date"),
+                tr("duration {time}", time=_format_duration(bg.live_time_s)) if bg.live_time_s else tr("unknown duration"),
+                tr("{n} counts", n=f"{int(np.sum(bg.counts)):,}".replace(",", "." if self.settings["language"] == "es" else ",")),
+            ]
+            if bg.source == SOURCE_SIMULATION:
+                parts.append(tr("Simulation"))
+            elif bg.source not in (SOURCE_ASSISTANT, SOURCE_CURRENT, ""):
+                parts.append(html.escape(bg.source))
+            parts.append(tr("saved for this device") if self.background_saved else tr("this session only"))
+            text = tr("<b>Active background:</b> ") + " · ".join(parts)
+            warnings = []
+            if bg.is_old():
+                warnings.append(tr("It is more than {n} days old: it is best to measure it again.", n=MAX_AGE_DAYS))
+            if self.device_serial and self.device_energies is not None and not bg.same_calibration(self.device_energies):
+                warnings.append(tr("The calibration of the Radiacode has changed since then: it is best to measure it "
+                                   "again."))
+            if warnings:
+                state = "warn"
+                text += "<br>" + " ".join(warnings)
+        self.lbl_bg_info.setText(text)
+        for btn in (self.btn_finish_bg, self.btn_cancel_bg):
+            btn.setVisible(run is not None)
+        self.btn_measure_bg.setVisible(run is None)
+        self.btn_forget_bg.setVisible(run is None and bg is not None)
+        for btn in (self.btn_set_bg, self.btn_load_bg):
+            btn.setEnabled(run is None)
+        if self.worker is not None:
+            self.btn_reset.setEnabled(run is None)
+        if self.bg_strip.property("state") != state:
+            self.bg_strip.setProperty("state", state)
+            self.bg_strip.style().unpolish(self.bg_strip)
+            self.bg_strip.style().polish(self.bg_strip)
+
+    def export_csv(self):
+        if self.last_energies is None or self.last_counts is None:
+            QMessageBox.information(self, tr("Export CSV"), tr("There is no spectrum to export."))
+            return
+
+        path, _ = QFileDialog.getSaveFileName(
+            self, tr("Save spectrum as CSV"), tr("radiacode_spectrum.csv"), "CSV (*.csv)"
+        )
+        if not path:
+            return
+
+        counts_to_save = self._get_effective_counts()
+        try:
+            with open(path, mode="w", newline="", encoding="utf-8") as f:
+                writer = csv.writer(f)
+                writer.writerow([tr("channel"), tr("energy_keV"), tr("counts")])
+                for ch, (e, c) in enumerate(zip(self.last_energies, counts_to_save)):
+                    writer.writerow([ch, f"{e:.2f}", f"{c:.2f}"])
+        except Exception as e:
+            QMessageBox.critical(self, tr("Error exporting"), str(e))
+
+    def share_spectrum(self):
+        """Save the spectrum for the form and open it. Nothing is sent from here."""
+        title = tr("Share a spectrum")
+        if self.last_counts is None or self.device_energies is None:
+            QMessageBox.information(self, title, tr("There is no spectrum to share."))
+            return
+        if self.spectrum_origin[1]:
+            QMessageBox.information(self, title, tr("This spectrum is simulated. Only real measurements are useful."))
+            return
+        box = QMessageBox(QMessageBox.Icon.Information, title, tr(
+            "GammaNet will save a file and open a form in the browser. You attach the file there and say what you "
+            "measured. Nothing is sent until you submit the form.\n\n"
+            "The file has the spectrum, the calibration, the measurement time, the detector model and your background if "
+            "you have one. "
+            "It does not have the serial number or the date."), QMessageBox.StandardButton.Cancel, self)
+        btn_save = box.addButton(tr("Save and open the form"), QMessageBox.ButtonRole.AcceptRole)
+        box.button(QMessageBox.StandardButton.Cancel).setText(tr("Cancel"))
+        # The measurement goes on while the dialogs are open: what is saved is the spectrum of this moment
+        data = shared_spectrum(self.device_energies, self.last_counts, self.last_duration_s, self.background,
+                               self.custom_cal_coeffs, APP_VERSION, self.spectrum_origin[0])
+        box.exec()
+        if box.clickedButton() is not btn_save:
+            return
+        path, _ = QFileDialog.getSaveFileName(self, title, "gammanet_spectrum.json", "JSON (*.json)")
+        if not path:
+            return
+        try:
+            save_shared_spectrum(path, data)
+        except OSError as e:
+            QMessageBox.critical(self, tr("Error exporting"), str(e))
+            return
+        open_page(SPECTRUM_URL, self)
+
+    def toggle_log_scale(self, checked):
+        is_log = bool(checked)
+        self.slider_log_mult.setEnabled(is_log)
+        self.plot_widget.setLogMode(x=False, y=is_log)
+        # In log scale the fill starts at 10^-1, the lowest value drawn
+        self.curve.setFillLevel(-1 if is_log else 0)
+        self.bg_curve.setFillLevel(-1 if is_log else 0)
+        self.refresh_display(force_peaks=True)
+
+    def on_log_mult_changed(self, value):
+        self.lbl_log_mult_val.setText(f"x{value}")
+        self.refresh_display(force_peaks=True)
+
+    def on_smooth_changed(self, value):
+        self.lbl_smooth_val.setText(f"x{value}")
+        self.refresh_display(force_peaks=False)
+
+    def recenter_plot(self):
+        vb = self.plot_widget.getPlotItem().getViewBox()
+        vb.autoRange()
+        vb.enableAutoRange(axis="xy", enable=True)
+
+    def handle_error(self, msg):
+        self.stop_acquisition()
+        QMessageBox.critical(self, tr("Error"), msg)
+
+    def _clear_peak_labels(self):
+        for lbl in self.peak_labels:
+            self.plot_widget.removeItem(lbl)
+        self.peak_labels.clear()
+        for line in self.peak_lines:
+            self.plot_widget.removeItem(line)
+        self.peak_lines.clear()
+
+    def _get_scaled_background(self):
+        """
+        Return the background aligned in energy and scaled, or None if there is no background.
+        The factor applied stays in the scale box. While a new background is being measured the old one is not used.
+        """
+        if self.background is None or self.last_counts is None or self.bg_run is not None:
+            return None
+        bg = self.background
+        # With the same device calibration, the custom Th-232 one is valid for the background too
+        same_cal = bg.same_calibration(self.device_energies)
+        bg_energies = self._apply_custom_calibration(bg.energies) if same_cal else bg.energies
+        bg_aligned = rebin(self.last_energies, bg_energies, bg.counts)
+
+        if self.chk_auto_scale.isChecked():
+            auto_s = self._compute_auto_bg_scale()
+            if auto_s is not None:
+                scale = auto_s
+                self.spin_bg_scale.blockSignals(True)
+                self.spin_bg_scale.setValue(scale)
+                self.spin_bg_scale.blockSignals(False)
+            else:
+                scale = float(self.spin_bg_scale.value())
+        else:
+            scale = float(self.spin_bg_scale.value())
+
+        return bg_aligned * scale
+
+    def _get_effective_counts(self):
+        if self.last_counts is None:
+            return None
+        if self.chk_sub_bg.isChecked() and self.background is not None:
+            scaled_bg = self._get_scaled_background()
+            if scaled_bg is not None:
+                return np.clip(self.last_counts - scaled_bg, 0.0, None)
+        return self.last_counts
+
+    def update_metrics(self, cpm, dose_usv_h):
+        self._last_cpm = cpm
+        self._show_rate()
+        self.lbl_dose_value.setText(f"{dose_usv_h:.3f} µSv/h")
+
+    def _show_rate(self):
+        if self._last_cpm is None:
+            return
+        if self.settings["rate_unit"] == "cps":
+            self.lbl_cpm_value.setText(f"{self._last_cpm / 60.0:,.1f}")
+        else:
+            self.lbl_cpm_value.setText(f"{self._last_cpm:,.0f}")
+
+    def on_new_spectrum(self, energies, counts, duration_s=0.0):
+        new_calibration = self.device_energies is None or not np.array_equal(energies, self.device_energies)
+        self.device_energies = energies
+        self.spectrum_origin = (self.device_serial, self.worker is not None and self.worker.simulate)
+        self.last_energies = self._apply_custom_calibration(energies)
+        self.last_counts = counts
+        self.last_duration_s = duration_s if duration_s > 0 else None
+        self.lbl_total_value.setText(f"{int(np.sum(counts)):,}")
+        self.lbl_time_value.setText(_format_duration(self.last_duration_s))
+        self.plot_stack.setCurrentWidget(self.plot_widget)
+        if self.bg_run is not None:
+            if self.bg_run["started"] and (self.last_duration_s or 0.0) >= self.bg_run["target_s"]:
+                self._finish_bg_run()
+            else:
+                self._update_bg_strip()
+        elif new_calibration:
+            self._update_bg_strip()
+        self.refresh_display()
+
+    def refresh_display(self, force_peaks=False):
+        if self.last_energies is None or self.last_counts is None:
+            return
+
+        # Trim the last 4 channels (overflow) when drawing and analysing
+        if len(self.last_energies) > 10:
+            energies = self.last_energies[:-4]
+            raw_bg = self._get_scaled_background()
+            scaled_bg = raw_bg[:-4] if raw_bg is not None else None
+            raw_counts = self.last_counts[:-4]
+            counts = self._get_effective_counts()[:-4]
+        else:
+            energies = self.last_energies
+            scaled_bg = self._get_scaled_background()
+            raw_counts = self.last_counts
+            counts = self._get_effective_counts()
+        is_log = self.chk_log.isChecked()
+        log_mult = self.slider_log_mult.value() if is_log else 1
+
+        if is_log and log_mult > 1:
+            weight = np.power(1.0 + (log_mult - 1) * (np.clip(energies, 0, None) / 500.0), 0.75 * (log_mult - 1))
+            vis_counts = counts * weight
+            vis_bg = (scaled_bg * weight) if scaled_bg is not None else None
+        else:
+            vis_counts = counts
+            vis_bg = scaled_bg
+
+        display_counts = np.clip(vis_counts, 0.1, None) if is_log else vis_counts
+        smooth_level = self.slider_smooth.value()
+        sigma_map = {2: 1.0, 3: 2.0, 4: 3.5, 5: 5.5}
+
+        if self.chk_show_bg.isChecked() and vis_bg is not None:
+            if smooth_level > 1:
+                bg_for_plot = gaussian_filter1d(vis_bg, sigma=sigma_map[smooth_level], mode="nearest")
+            else:
+                bg_for_plot = vis_bg
+            bg_display = np.clip(bg_for_plot, 0.1, None) if is_log else bg_for_plot
+            self.bg_curve.setData(energies, bg_display)
+            self.bg_curve.show()
+            self._update_legend(show_bg=True)
+        else:
+            self.bg_curve.setData([], [])
+            self.bg_curve.hide()
+            self._update_legend(show_bg=False)
+
+        if smooth_level == 1:
+            self.curve.setPen(pg.mkPen(color=C_ACCENT, width=1.5))
+            self.curve.setBrush(pg.mkBrush(self._alpha(C_ACCENT, 45)))
+            if len(energies) > 1:
+                de = np.diff(energies)
+                edges = np.concatenate(([energies[0] - de[0] / 2], energies[:-1] + de / 2, [energies[-1] + de[-1] / 2]))
+                self.curve.setData(edges, display_counts, stepMode="center")
+            else:
+                self.curve.setData(energies, display_counts, stepMode=None)
+        else:
+            width_map = {2: 1.6, 3: 1.8, 4: 2.0, 5: 2.2}
+            smooth_counts = gaussian_filter1d(vis_counts, sigma=sigma_map[smooth_level], mode="nearest")
+            smooth_display = np.clip(smooth_counts, 0.1, None) if is_log else smooth_counts
+            self.curve.setPen(pg.mkPen(color=C_ACCENT, width=width_map[smooth_level]))
+            self.curve.setBrush(pg.mkBrush(self._alpha(C_ACCENT, 45)))
+            self.curve.setData(energies, smooth_display, stepMode=None)
+
+        top = max(float(np.max(display_counts)), 1.0)
+        top_y = np.log10(top) + 0.6 if is_log else top * 1.14
+        self.headroom.setData([float(energies[len(energies) // 2])], [top_y])
+
+        self._frame_count += 1
+        if not force_peaks and (self._frame_count % 3 != 0) and self.peak_labels:
+            return
+
+        self._clear_peak_labels()
+
+        if np.max(raw_counts) < 10:
+            self.peak_scatter.setData([], [])
+            self.table.setRowCount(0)
+            self.cand_table.setRowCount(0)
+            self.ai_table.setRowCount(0)
+            return
+
+        bg_scale = float(self.spin_bg_scale.value())
+        subtracted = scaled_bg is not None and self.chk_sub_bg.isChecked()
+        peaks, net_peak_c = detect_peaks(
+            energies, counts, min_snr=self.settings["min_snr"],
+            scaled_bg=scaled_bg if subtracted else None, bg_scale=bg_scale,
+        )
+
+        peak_e = energies[peaks]
+        peak_c = np.log10(display_counts[peaks]) if is_log else display_counts[peaks]
+
+        raw_peak_e = energies[peaks]
+        candidates = score_isotopes(raw_peak_e, net_peak_c) if len(peaks) else []
+        candidate_scores = {c["isotope"]: c["confidence"] for c in candidates}
+
+        matched_iso_names = {c["isotope"] for c in candidates if c["confidence"] >= 20}
+        chain_evidence = {}
+        for chain_name, daughters in DECAY_CHAIN_MAP.items():
+            hits = [d for d in daughters if d in matched_iso_names]
+            if hits:
+                chain_evidence[chain_name] = ", ".join(hits)
+
+        # The network was trained with background included: it always gets the raw spectrum
+        ai_preds = self._predict_cnn(energies, raw_counts)
+        self.ai_table.setRowCount(len(ai_preds))
+        for r, (label, prob_pct, ev_fallback) in enumerate(ai_preds):
+            ev_text = chain_evidence.get(label, ev_fallback) or (tr("peak") if label in matched_iso_names else "-")
+            self._set_cell(self.ai_table, r, 0, label_name(label))
+            self._set_cell(self.ai_table, r, 1, f"{prob_pct:.1f}%", percent=prob_pct)
+            if (
+                scaled_bg is not None and prob_pct >= 50.0
+                and may_be_background(label, energies, raw_counts, scaled_bg, bg_scale)
+            ):
+                self._set_cell(self.ai_table, r, 2, tr("background?"))
+                self.ai_table.item(r, 2).setToolTip(
+                    tr("Possibly natural background: its peaks do not clearly exceed those of your background.")
+                )
+            else:
+                self._set_cell(self.ai_table, r, 2, ev_text)
+
+        top_candidates = candidates[:5]
+        self.cand_table.setRowCount(len(top_candidates))
+        for r, cand in enumerate(top_candidates):
+            iso_name = cand["isotope"]
+            parent = DAUGHTER_TO_CHAIN.get(iso_name)
+            display_name = f"{label_name(iso_name)} ({label_name(parent)})" if parent else label_name(iso_name)
+            self._set_cell(self.cand_table, r, 0, display_name)
+            self._set_cell(self.cand_table, r, 1, f'{cand["confidence"]:.0f}%', percent=cand["confidence"])
+            self._set_cell(self.cand_table, r, 2, f'{len(cand["matched_lines"])}/{cand["total_lines"]}')
+
+        new_labels = []  # (identified, net counts, label)
+        peak_brushes = []
+        self.table.setRowCount(len(peaks))
+        for row, idx in enumerate(peaks):
+            e_val = energies[idx]
+            c_val = int(counts[idx])
+            y_pos = np.log10(display_counts[idx]) if is_log else display_counts[idx]
+            match = identify_peak(e_val, candidate_scores=candidate_scores)
+
+            self._set_cell(self.table, row, 0, f"{e_val:.1f}")
+            self._set_cell(self.table, row, 1, f"{c_val:,}")
+            if match:
+                iso, line_e, _, diff = match
+                iso = label_name(iso)
+                self._set_cell(self.table, row, 2, f"{iso} ({line_e:.0f})")
+                self._set_cell(self.table, row, 3, f"±{diff:.1f}")
+                tag_html = f'<b>{iso}</b><br><span style="color:{C_TEXT_DIM}">{e_val:.0f} keV</span>'
+            else:
+                self._set_cell(self.table, row, 2, tr("Unknown"))
+                self._set_cell(self.table, row, 3, "-")
+                tag_html = f'<span style="color:{C_TEXT_DIM}">{e_val:.0f} keV</span>'
+            peak_brushes.append(pg.mkBrush(C_PEAK if match else C_SURFACE))
+
+            text_item = pg.TextItem(
+                html=f'<div style="text-align:center; color:{C_TEXT}">{tag_html}</div>',
+                anchor=(0.5, 1.25),
+                fill=pg.mkBrush(self._alpha(C_SURFACE, 215)),
+            )
+            text_item.setFont(self._label_font)
+            text_item.setPos(e_val, y_pos)
+            text_item.setZValue(2.5)
+            self.plot_widget.addItem(text_item, ignoreBounds=True)
+            new_labels.append((match is not None, net_peak_c[row], text_item))
+
+            if match and self.settings["show_ref_lines"]:
+                ref_line = pg.InfiniteLine(
+                    pos=line_e,
+                    angle=90,
+                    movable=False,
+                    pen=pg.mkPen(color=self._alpha(C_PEAK, 90), width=1),
+                )
+                self.plot_widget.addItem(ref_line)
+                self.peak_lines.append(ref_line)
+
+        self.peak_scatter.setData(
+            peak_e, peak_c, brush=peak_brushes,
+            pen=[pg.mkPen(C_PEAK, width=1.5)] * len(peaks),
+        )
+        new_labels.sort(key=lambda item: item[:2], reverse=True)
+        self.peak_labels = [item[2] for item in new_labels]
+        self._declutter_labels()
+
+    def on_mouse_moved(self, evt):
+        pos = evt[0]
+        if self.plot_widget.sceneBoundingRect().contains(pos):
+            mouse_point = self.plot_widget.plotItem.vb.mapSceneToView(pos)
+            x, y = mouse_point.x(), mouse_point.y()
+            self.v_line.setPos(x)
+            self.h_line.setPos(y)
+            y_real = (10 ** y) if self.chk_log.isChecked() else y
+            counts_text = tr("{n} counts", n=f"{y_real:,.1f}")
+            self.cursor_label.setText(f" {x:.1f} keV   {counts_text} ")
+            view_range = self.plot_widget.viewRange()
+            self.cursor_label.setPos(view_range[0][1], view_range[1][1])
+            self.v_line.show()
+            self.h_line.show()
+            self.cursor_label.show()
+        else:
+            self.v_line.hide()
+            self.h_line.hide()
+            self.cursor_label.hide()
+
+    def closeEvent(self, event):
+        self.stop_acquisition()
+        if self.settings["remember_view"]:
+            self.settings["view_smooth"] = self.slider_smooth.value()
+            self.settings["view_log"] = self.chk_log.isChecked()
+            self.settings["view_log_mult"] = self.slider_log_mult.value()
+            self._save_settings()
+        event.accept()
+
+
+if __name__ == "__main__":
+    if sys.platform == "win32":
+        # Without its own ID, the taskbar shows the Python icon
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GammaNet")
+    app = QApplication(sys.argv)
+    app.setWindowIcon(logo_icon())
+    apply_theme(app)
+    window = GammaSpecApp()
+    window.show()
+    sys.exit(app.exec())

@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+calibration.json
+settings.json
+bench/data/*.xml
+bench/data/*.csv
+gamma_train.ckpt*
+tools/cache/

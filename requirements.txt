@@ -1,0 +1,5 @@
+radiacode
+PySide6-Essentials
+pyqtgraph
+numpy
+scipy

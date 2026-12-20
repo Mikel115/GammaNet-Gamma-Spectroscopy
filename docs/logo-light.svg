@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="100 360 1730 1210" role="img" aria-label="Gamma with a spectrum peak">
+  <g fill="#24292f">
+    <path d="M135 1123H612L627 1175H135Z"/>
+    <path d="M833 772H937L737 1175L707 1240L677 1175Z"/>
+  </g>
+  <path fill="none" stroke="#24292f" stroke-width="52" stroke-linejoin="round" d="M460 925C460 845 490 799 538 799C598 799 628 868 652 955L707 1175C733 1275 747 1350 747 1420C747 1475 722 1503 686 1503C650 1503 626 1475 626 1420C626 1345 660 1262 707 1170"/>
+  <path fill="#0f8b8d" d="M820 1123H862V1175H795Z"/>
+  <path fill="none" stroke="#0f8b8d" stroke-width="52" d="M860 1149H920C1060 1149 1076 930 1112 740C1142 575 1160 428 1198 428C1236 428 1256 575 1288 740C1326 930 1344 1149 1482 1149H1795"/>
+</svg>

@@ -1,0 +1,279 @@
+"""
+Languages of the interface. No Qt here.
+
+The English text in the code is also the key: `tr("Clear")` returns it as it is, or its Spanish version
+from ES. To add a text, write it in English in the app and add its translation here; the tests fail if
+one is missing.
+"""
+
+LANGUAGES = {"en": "English", "es": "Español"}
+_language = "en"
+
+
+def set_language(code: str):
+    global _language
+    _language = code if code in LANGUAGES else "en"
+
+
+def tr(text: str, **values) -> str:
+    """`text` in the current language, with its {placeholders} filled in from `values`."""
+    if _language == "es":
+        text = ES.get(text, text)
+    return text.format(**values) if values else text
+
+
+def label_name(label: str) -> str:
+    """Name to show for a class or isotope. Internally they keep the Spanish names of gamma_labels.json."""
+    return label if _language == "es" else LABELS_EN.get(label, label)
+
+
+class Texts:
+    """Fixed texts of a window, so they can be set again when the language changes."""
+
+    def __init__(self):
+        self._bound = []
+
+    def bind(self, setter, text: str):
+        """Call `setter` with the translated text, now and on every refresh."""
+        self._bound.append((setter, text))
+        setter(tr(text))
+
+    def label(self, widget, text: str):
+        """`bind` for widget.setText; returns the widget."""
+        self.bind(widget.setText, text)
+        return widget
+
+    def refresh(self):
+        for setter, text in self._bound:
+            setter(tr(text))
+
+
+# Classes of the neural network and names of the library that are not just an isotope
+LABELS_EN = {
+    "Serie Th-232": "Th-232 series",
+    "Serie U-238": "U-238 series",
+    "Serie Ra-226": "Ra-226 series",
+    "Serie Ra-226 / U-238": "Ra-226 / U-238 series",
+    "Activación / Material fisible": "Activation / Fissile material",
+    "Fallout (Fisión persistente)": "Fallout (long-lived fission)",
+    "Fallout (Fisión reciente)": "Fallout (recent fission)",
+    "Uranio purificado (sin Ra)": "Purified uranium (no Ra)",
+    "Aniq. e+e-": "e+e- annih.",
+}
+
+ES = {
+    "The XML file has no <DataPoint> elements.": "El archivo XML no contiene elementos <DataPoint>.",
+    "The CSV file is empty.": "El archivo CSV está vacío.",
+    "Could not read numeric energy and counts columns from the CSV file.":
+        "No se pudieron leer columnas numéricas de energía y cuentas en el CSV.",
+    "Unsupported format. Choose a .csv or .xml file.": "Formato no soportado. Selecciona un archivo .csv o .xml.",
+    "The 'radiacode' library is not installed.": "La librería 'radiacode' no está instalada.",
+    "Settings": "Ajustes",
+    "Restore defaults": "Restaurar valores",
+    "Goes back to the default settings. Does not change the calibration or the language.":
+        "Vuelve a los ajustes predeterminados. No cambia la calibración ni el idioma.",
+    "Back": "Volver",
+    "Measurement": "Medida",
+    "Reading interval": "Intervalo de lectura",
+    "Time between spectrum readings.": "Tiempo entre lecturas del espectro.",
+    "Count rate": "Tasa de cuentas",
+    "Unit of the rate in the side panel.": "Unidad de la tasa en el panel lateral.",
+    "Per minute (CPM)": "Por minuto (CPM)",
+    "Per second (CPS)": "Por segundo (CPS)",
+    "Confirm before clearing": "Confirmar antes de limpiar",
+    "Clearing also erases the spectrum accumulated in the Radiacode.":
+        "Limpiar también borra el espectro acumulado en el Radiacode.",
+    "Plot": "Gráfico",
+    "Peak labels": "Etiquetas de los picos",
+    "Isotope name and energy above each peak.": "Nombre del isótopo y energía sobre cada pico.",
+    "Reference lines": "Líneas de referencia",
+    "Vertical line at the theoretical energy of each identified peak.":
+        "Línea vertical en la energía teórica de cada pico identificado.",
+    "Grid": "Cuadrícula",
+    "Remember the view": "Recordar la vista",
+    "When the app opens, restores the smoothing, the log scale and the boost.":
+        "Al abrir la app, recupera el suavizado, la escala log y el realce.",
+    "Peak detection": "Detección de picos",
+    "Minimum significance": "Significancia mínima",
+    "Higher: fewer false positives, but weak peaks are missed. Does not affect the neural network.":
+        "Más alta: menos falsos positivos, pero se pierden picos débiles. No afecta a la red neuronal.",
+    "● Disconnected": "● Desconectado",
+    "● Stopped": "● Detenido",
+    "● Simulation (Cs-137 + K-40)": "● Simulación (Cs-137 + K-40)",
+    "● Connecting over USB…": "● Conectando por USB...",
+    "● Connected over USB": "● Conectado por USB",
+    "Counts per second": "Cuentas por segundo",
+    "Counts per minute": "Cuentas por minuto",
+    "Th-232 calibration": "Calibración Th-232",
+    "There is no spectrum to calibrate.": "No hay ningún espectro cargado para calibrar.",
+    "Check the Th-232 self-calibration": "Verificar autocalibración Th-232",
+    "Isotope": "Isótopo",
+    "Reference": "Teórica",
+    "Channel": "Canal",
+    "Before": "Antes",
+    "After": "Después",
+    "Residual": "Residuo",
+    "Apply and save": "Aplicar y guardar",
+    "Cancel": "Cancelar",
+    "Warning": "Aviso",
+    "Calibration restored": "Calibración restaurada",
+    "calibration.json has been deleted. The next reading will use the original calibration of the device.":
+        "Se ha eliminado calibration.json. En la próxima lectura se usará la calibración original del dispositivo.",
+    "Connect USB": "Conectar USB",
+    "Simulation": "Simulación",
+    "Stop": "Detener",
+    "Clear": "Limpiar",
+    "Measure background…": "Medir fondo…",
+    "Measures the background for the time you choose and saves it for this Radiacode":
+        "Mide el fondo durante el tiempo que elijas y lo guarda para este Radiacode",
+    "Finish now": "Terminar ahora",
+    "Remove": "Quitar",
+    "Stops using this background and deletes the saved one": "Deja de usar este fondo y borra el guardado",
+    "Use current": "Fijar actual",
+    "Uses the spectrum being measured as the background": "Usa el espectro que se está midiendo como fondo",
+    "Load file": "Cargar archivo",
+    "Load a background spectrum from a .csv or .xml file (Radiacode)":
+        "Cargar un espectro de fondo desde archivo .csv o .xml (Radiacode)",
+    "Subtract": "Restar",
+    "Show": "Mostrar",
+    "Auto scale": "Auto-escala",
+    "Computes the scale factor (t_sample / t_background) from spec.duration of the Radiacode":
+        "Calcula automáticamente el factor de escala (t_muestra / t_fondo) usando spec.duration del Radiacode",
+    "Scale factor of the background (t_sample / t_background)": "Factor de escala del fondo (t_muestra / t_fondo)",
+    "Log scale": "Escala log",
+    "Boost": "Realce",
+    "Visual only, in log mode: multiplies by energy to highlight weak and high-energy peaks (K-40, Bi-214, Tl-208)":
+        "Solo visual en modo Log: multiplica por energía para resaltar picos débiles y de alta energía (K-40, Bi-214, Tl-208)",
+    "Export CSV": "Exportar CSV",
+    "Calibration": "Calibración",
+    "Calibrate with Th-232…": "Calibrar con Th-232…",
+    "Adjusts the energy calibration using the peaks of natural Th-232 (238.6, 583.2, 911.2, 2614.5 keV)":
+        "Ajusta la calibración energética usando los picos de Th-232 natural (238.6, 583.2, 911.2, 2614.5 keV)",
+    "Restore original calibration": "Restaurar calibración original",
+    "Deletes calibration.json and goes back to the original calibration of the Radiacode":
+        "Elimina calibration.json y vuelve a la calibración original del Radiacode",
+    "Recentre": "Centrar",
+    "Resets the zoom and centres the spectrum in the view": "Restablece el zoom y centra el espectro en la vista",
+    "Smoothing": "Suavizado",
+    "x1: original histogram | x2–x5: increasingly smoothed line":
+        "x1: histograma original | x2–x5: línea suavizada progresiva",
+    "Background": "Fondo",
+    "Energy (keV)": "Energía (keV)",
+    "Counts": "Cuentas",
+    "Gamma spectrum": "Espectro gamma",
+    "No spectrum yet": "Todavía no hay ningún espectro",
+    "Connect the Radiacode over USB or start a simulation to begin measuring.":
+        "Conecta el Radiacode por USB o inicia una simulación para empezar a medir.",
+    "Estimated dose": "Dosis estimada",
+    "Total counts": "Cuentas totales",
+    "Measurement time": "Tiempo de medida",
+    "Source or chain (neural network)": "Fuente o cadena (red neuronal)",
+    "Source or chain (neural network not loaded)": "Fuente o cadena (red neuronal no cargada)",
+    "Source": "Fuente",
+    "Probability": "Probabilidad",
+    "Evidence": "Evidencia",
+    "ΔE": "ΔE",
+    "Confidence": "Confianza",
+    "Lines": "Líneas",
+    "Evidence per isotope": "Evidencia por isótopo",
+    "Detected peaks": "Picos detectados",
+    "Spectrum": "Espectro",
+    "Identified peak": "Pico identificado",
+    "Unidentified": "Sin identificar",
+    "Erase the spectrum? The one accumulated in the Radiacode is erased too.":
+        "¿Borrar el espectro? También se borra el acumulado en el Radiacode.",
+    "There is no spectrum yet to use as the background.":
+        "Todavía no hay datos de espectro para fijar como fondo.",
+    "Load background spectrum": "Cargar espectro de fondo",
+    "Spectra (*.csv *.xml);;CSV (*.csv);;XML (*.xml);;All files (*.*)":
+        "Espectros (*.csv *.xml);;CSV (*.csv);;XML (*.xml);;Todos (*.*)",
+    "Error loading the background": "Error al cargar fondo",
+    "Background from another device": "Fondo de otro equipo",
+    "This background was measured with another Radiacode. It will be used now, but not saved. It is best to measure the background with the connected device.":
+        "Este fondo se midió con otro Radiacode. Se usará ahora, pero no se guardará. Lo mejor es medir el fondo con el equipo conectado.",
+    "Background loaded": "Fondo cargado",
+    "The file does not say how long the measurement took. Set the x factor by hand: sample time divided by background time.":
+        "El archivo no indica cuánto duró la medida. Ajusta el factor x a mano: tiempo de la muestra dividido entre tiempo del fondo.",
+    "Remove background": "Quitar fondo",
+    "Remove this background and delete the one saved for this Radiacode?":
+        "¿Quitar este fondo y borrar el guardado para este Radiacode?",
+    "Measure background": "Medir fondo",
+    "Connect the Radiacode over USB first.": "Conecta primero el Radiacode por USB.",
+    "1. Leave the Radiacode in the place where you measure samples.<br>2. Move any source at least 2 metres away.<br>3. Choose the time. Several hours are recommended: the longer, the less noise.<br><br><b>Starting erases the spectrum accumulated in the Radiacode.</b>":
+        "1. Deja el Radiacode en el sitio donde mides las muestras.<br>2. Aleja cualquier fuente a 2 metros o más.<br>3. Elige el tiempo. Se recomiendan varias horas: cuanto más largo, menos ruido.<br><br><b>Al empezar se borra el espectro acumulado en el Radiacode.</b>",
+    " hours": " horas",
+    "Erase and start": "Borrar y empezar",
+    "<br><b>Background ready.</b> Press Clear before measuring a sample.":
+        "<br><b>Fondo listo.</b> Pulsa Limpiar antes de medir una muestra.",
+    "<br>Background measurement interrupted. The Radiacode keeps accumulating: if you do not clear it or bring sources near, you can press <b>Use current</b> later.":
+        "<br>Medida del fondo interrumpida. El Radiacode sigue acumulando: si no lo limpias ni acercas fuentes, puedes usar <b>Fijar actual</b> más tarde.",
+    "<b>No background.</b> Measure your own for a few hours, in the place where you use the Radiacode and with any source at least 2 metres away.":
+        "<b>Sin fondo.</b> Mide el tuyo durante unas horas, en el sitio donde usas el Radiacode y con las fuentes a 2 metros o más.",
+    "unknown date": "fecha desconocida",
+    "unknown duration": "duración desconocida",
+    "saved for this device": "guardado para este equipo",
+    "this session only": "solo para esta sesión",
+    "<b>Active background:</b> ": "<b>Fondo activo:</b> ",
+    "The calibration of the Radiacode has changed since then: it is best to measure it again.":
+        "La calibración del Radiacode ha cambiado desde entonces: conviene repetirlo.",
+    "There is no spectrum to export.": "No hay espectro cargado para exportar.",
+    "Save spectrum as CSV": "Guardar espectro como CSV",
+    "radiacode_spectrum.csv": "espectro_radiacode.csv",
+    "channel": "canal",
+    "energy_keV": "energia_keV",
+    "counts": "cuentas",
+    "Error exporting": "Error al exportar",
+    "Error": "Error",
+    "peak": "pico",
+    "background?": "posible fondo",
+    "Possibly natural background: its peaks do not clearly exceed those of your background.":
+        "Posible fondo natural: sus picos no superan de forma clara a los de tu fondo.",
+    "Unknown": "Desconocido",
+    "Only {n} reliable Th-232 peak(s) found.\nAt least 2 are needed (ideally 3–4: 238.6, 583.2, 911.2 and 2614.5 keV).\nMake sure you have accumulated enough counts.":
+        "Solo se encontró {n} pico(s) fiable(s) de Th-232.\nSe necesitan al menos 2 (idealmente 3–4: 238.6, 583.2, 911.2 y 2614.5 keV).\nAsegúrate de tener suficiente estadística acumulada.",
+    "USB connection error: {e}": "Error de conexión USB: {e}",
+    "Error reading the spectrum: {e}": "Error leyendo espectro: {e}",
+    "Could not save settings.json: {e}": "No se pudo guardar settings.json: {e}",
+    "Could not save calibration.json: {e}": "No se pudo guardar calibration.json: {e}",
+    "The background will be used now, but it could not be saved: {e}":
+        "El fondo se usará ahora, pero no se pudo guardar: {e}",
+    "Could not delete the saved background: {e}": "No se pudo borrar el fondo guardado: {e}",
+    "Polynomial fit of degree {degree} with {n} Th-232 peaks.":
+        "Ajuste polinómico de grado {degree} con {n} picos de Th-232.",
+    "At least {n} minutes are needed for the background to be useful.":
+        "Hacen falta al menos {n} minutos para que el fondo sirva.",
+    "<b>Measuring the background:</b> {done} of {target}. Keep all sources away.":
+        "<b>Midiendo el fondo:</b> {done} de {target}. No acerques ninguna fuente.",
+    "measured on {date:%Y-%m-%d}": "medido el {date:%d/%m/%Y}",
+    "duration {time}": "duración {time}",
+    "{n} counts": "{n} cuentas",
+    "It is more than {n} days old: it is best to measure it again.": "Tiene más de {n} días: conviene repetirlo.",
+    "General": "General",
+    "Language": "Idioma",
+    "English": "English",
+    "Español": "Español",
+    "Help": "Ayuda",
+    "About GammaNet": "Acerca de GammaNet",
+    "☕ Support GammaNet": "☕ Apoyar GammaNet",
+    "Could not open the browser. The page is:\n{url}": "No se pudo abrir el navegador. La página es:\n{url}",
+    "Version {v}": "Versión {v}",
+    "Isotope identification from gamma spectra.": "Identificación de isótopos a partir de espectros gamma.",
+    "© 2026 {author}. Free for noncommercial use under the PolyForm Strict License 1.0.0.":
+        "© 2026 {author}. Gratis para uso no comercial con la licencia PolyForm Strict 1.0.0.",
+    "Unofficial project, not affiliated with or endorsed by Radiacode. “Radiacode” is a trademark of its owner.":
+        "Proyecto no oficial, sin relación con Radiacode ni respaldado por Radiacode. "
+        "«Radiacode» es una marca de su propietario.",
+    "Close": "Cerrar",
+    "Send feedback": "Enviar sugerencias",
+    "Share a spectrum…": "Compartir espectro…",
+    "Share a spectrum": "Compartir un espectro",
+    "There is no spectrum to share.": "No hay ningún espectro para compartir.",
+    "This spectrum is simulated. Only real measurements are useful.":
+        "Este espectro es simulado. Solo sirven las medidas reales.",
+    "GammaNet will save a file and open a form in the browser. You attach the file there and say what you measured. Nothing is sent until you submit the form.\n\nThe file has the spectrum, the calibration, the measurement time, the detector model and your background if you have one. It does not have the serial number or the date.":
+        "GammaNet guardará un archivo y abrirá un formulario en el navegador. Allí adjuntas el archivo y dices qué "
+        "has medido. No se envía nada hasta que envíes el formulario.\n\n"
+        "El archivo lleva el espectro, la calibración, el tiempo de medida, el modelo del detector y tu fondo si lo tienes. "
+        "No lleva el número de serie ni la fecha.",
+    "Save and open the form": "Guardar y abrir el formulario",
+}

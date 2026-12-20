@@ -1,1 +1,161 @@
-# GammaNet-Gamma-Spectroscopy
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+    <img src="docs/logo-light.svg" alt="Logo: a gamma letter that turns into a spectrum peak" width="260">
+  </picture>
+</p>
+
+<h1 align="center">GammaNet</h1>
+
+GammaNet is a desktop application that reads the gamma spectrum of a detector over USB and identifies isotopes in real time. It combines a neural network (CNN), which recognises the whole spectrum, with rules that compare the peaks against a library of gamma lines.
+
+![The application in simulation mode, with Cs-137 and K-40](docs/screenshot.png)
+
+*Screenshot of the simulation mode: not a real measurement.*
+
+> [!NOTE]
+> The app starts in English. To use it in Spanish, open the settings (the gear) and change **Language** to **Español**.
+
+> [!WARNING]
+> This is an experimental project. Do not use it for radiation safety, medical or legal decisions: it can give false positives and miss isotopes that are present.
+
+> [!IMPORTANT]
+> GammaNet is **source-available, not open source**. Anyone can read the code and use the app free of charge for noncommercial purposes, but not modify or redistribute it. See [License](#license).
+
+## Download
+
+Official `.exe` builds for Windows are published only in the [Releases](https://github.com/Mikel115/GammaNet-Gamma-Spectroscopy/releases) of this repository. Do not trust copies from other sites. If there is no release yet, or you prefer to run the code you have reviewed, follow the [installation](#installation) steps.
+
+## What it does
+
+- Shows the live spectrum, with the counts, the measurement time and the estimated dose.
+- Gives the five most likely sources according to the CNN, which distinguishes 30 classes: single isotopes, natural series (Th-232, U-238, Ra-226), purified uranium, and fission or activation mixtures.
+- Detects peaks and compares them with 196 gamma and X-ray lines from 51 labels (isotopes and artefacts).
+- Remembers your own background for each Radiacode and subtracts it, scaled by time. It can be measured in the app or loaded from an `.xml` or `.csv` file.
+- Recalibrates the energy with a natural Th-232 sample.
+- Exports the spectrum to CSV.
+
+## Installation
+
+You need Python 3.10 or later and, to take measurements, a Radiacode connected over USB. It is developed on Windows.
+
+```powershell
+git clone https://github.com/Mikel115/GammaNet-Gamma-Spectroscopy.git
+cd GammaNet-Gamma-Spectroscopy
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+pip install torch libusb-package
+```
+
+- `torch` is required for the CNN. Without it, the app works with the rules only.
+- `libusb-package` provides the USB library on Windows.
+
+## Usage
+
+```powershell
+python app-v20.py
+```
+
+1. Press **Connect USB**, or **Simulation** to try the app without a detector.
+2. Measure your own background the first time (see [below](#your-own-background)). The app loads it by itself whenever you connect that Radiacode.
+3. Place the sample and let counts accumulate. Below about 10,000 counts, the results are unreliable.
+4. Compare the tables on the right. A result is more solid when the CNN and the peaks agree.
+
+**Clear** also erases the spectrum accumulated in the Radiacode. Export it first if you want to keep it.
+
+### Settings
+
+The gear in the top right corner opens the settings: language, reading interval, count rate unit, confirmation before clearing, plot elements and minimum peak significance. Changes apply immediately and are saved in `settings.json`. The measurement does not stop while the page is open.
+
+### Help
+
+The **?** button, next to the gear, opens **About GammaNet**: version, author and license. The menu also has a link to support the project, **☕ Support GammaNet**, which opens [Ko-fi](https://ko-fi.com/gammanet). The address is `DONATE_URL` in `about.py`; if it is empty, the link is hidden.
+
+Two more entries open forms (`FEEDBACK_URL` and `SPECTRUM_URL` in `about.py`):
+
+- **Send feedback** opens the [feedback form](https://tally.so/r/aOxWOy).
+- **Share a spectrum…** saves a `.json` file and opens the [form](https://tally.so/r/rDKXOp) to attach it. The app sends nothing by itself. The file has the raw spectrum, the calibration, the measurement time, the detector model and your background, without the serial number or the dates.
+
+### Your own background
+
+The background depends on the place and on the detector, so nobody else's is valid for you. With the Radiacode connected, press **Measure background…**, move any source at least 2 metres away and choose a time; several hours are recommended. Starting **erases the spectrum accumulated in the Radiacode**. You can also use the current spectrum (**Use current**) or a file (**Load file**).
+
+It is stored for that serial number in your user configuration folder (`%APPDATA%\GammaNet` on Windows), outside the repository. The app tells you when there is no background, when it is more than 30 days old and when the calibration of the device has changed.
+
+With a background, the plot and the rules use the subtracted spectrum. The CNN always gets the raw one, because subtracting gave more false positives in most of our short measurements. If it detects K-40 or a natural series whose peaks do not clearly exceed your background, the table says **background?**. In measurements under about a minute this also happens with real sources.
+
+### Th-232 calibration
+
+With a natural Th-232 spectrum on screen, open **Calibration** and choose **Calibrate with Th-232…**. The app looks for the 238.6, 583.2, 911.2 and 2614.5 keV lines, and shows the error before and after so you can decide whether to apply it. It is saved in `calibration.json`; **Restore original calibration** removes it.
+
+Check it with another source: in our test it reduced the error with Th-232, but worsened three of the four lines measured in Ra-226.
+
+## Results
+
+| Test | Result |
+|---|---|
+| 40,000 simulated spectra | F1 of 0.937 (precision 0.968; recall 0.908) |
+| Real Th-232, from 10,000 counts | Detected in 100% of the repetitions |
+| Real Ra-226, from 10,000 counts | Detected in 100% of the repetitions |
+| Real Ra-226, with 1,000–3,000 counts | Detected in 62–80% |
+| Real background, from 10,000 counts | No artificial class detected by the CNN |
+
+The real tests are subsamples of only three spectra: Th-232, Ra-226 and one background. The other classes have only been evaluated with simulated data. The rules give many more false positives than the CNN.
+
+Details: [real spectra](bench/results/report.md), [synthetic test](bench/results/synthetic_test.md) and [how to repeat the tests](bench/README.md).
+
+## Training the CNN
+
+This section documents how the model was made. The [license](#license) does not allow modified versions of the code or the model.
+
+```powershell
+python train_cnn_gpu_chains_3.py
+```
+
+Training simulates new spectra at every step from `isotopes.py`. It takes about 24 minutes on an RTX 3080 and needs a [PyTorch build with CUDA](https://pytorch.org/get-started/locally/) to use the GPU. When it finishes, it overwrites `gamma_cnn.pt` and `gamma_labels.json`: keep a copy if you want to compare models.
+
+If you change `isotopes.py`, the rules are updated immediately, but the CNN does not change until you retrain it.
+
+## Files
+
+| File | Contents |
+|---|---|
+| `app-v20.py` | Desktop application |
+| `about.py` | "About" dialog, version and donations link |
+| `i18n.py` | Interface texts in English and Spanish |
+| `share.py` | File for sharing a spectrum |
+| `background.py` | Storage and use of the user's background, and peak detection |
+| `tests/` | Tests: `python -m unittest discover tests` |
+| `isotopes.py` | Line library and identification rules |
+| `tools/ensdf_lines.py` | Calculation of the lines from ENSDF |
+| `train_cnn_gpu_chains_3.py` | Simulator and CNN training |
+| `gamma_cnn.pt`, `gamma_labels.json` | Trained model and its classes |
+| `bench/` | Benchmark and results |
+
+## Data and privacy
+
+The gamma lines come from ENSDF: *From ENSDF database as of December 20, 2026. Version available at http://www.nndc.bnl.gov/ensarchivals/*. They are downloaded through the IAEA LiveChart API and recalculated with `python tools/ensdf_lines.py`.
+
+Radiacode `.xml` files include the serial number of the device. Those you copy into `bench/data/` are kept out of Git; check any others before sharing them.
+
+## Support and feedback
+
+- Support the project on [Ko-fi](https://ko-fi.com/gammanet).
+- Send suggestions and questions with the [feedback form](https://tally.so/r/aOxWOy).
+- Share a measured spectrum with the [spectrum form](https://tally.so/r/rDKXOp) (see [Help](#help)).
+
+Please use the forms instead of pull requests: the license does not allow modified versions.
+
+## License
+
+© 2026 Miguel García Sanz. The code, the trained model and the documentation are licensed under the [PolyForm Strict License 1.0.0](LICENSE). In short (the license text is what counts):
+
+- **You can** read and review the code, and use the app free of charge for noncommercial purposes, such as personal, educational or research use.
+- **You cannot** modify it, make new works based on it, redistribute it or use it commercially.
+
+For any other use, ask for permission through the [feedback form](https://tally.so/r/aOxWOy).
+
+The third-party libraries used by the application (including PySide6, pyqtgraph, NumPy, SciPy, PyTorch and radiacode) are not covered by this license and keep their own.
+
+Unofficial project, not affiliated with or endorsed by Radiacode. "Radiacode" is a trademark of its respective owner.
