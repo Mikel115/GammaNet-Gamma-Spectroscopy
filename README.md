@@ -65,11 +65,10 @@ cd GammaNet-Gamma-Spectroscopy
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-pip install torch libusb-package
+pip install libusb-package
 ```
 
-- `torch` is required for the CNN. Without it, the app works with the rules only.
-- `libusb-package` provides the USB library on Windows.
+`libusb-package` provides the USB library on Windows. PyTorch is only needed to train the CNN: the app runs it with NumPy.
 
 ## Usage
 
@@ -153,17 +152,16 @@ This section documents how the model was made. The [license](#license) does not 
 python train_cnn_gpu_chains_3.py
 ```
 
-Training simulates new spectra at every step from `isotopes.py`. It takes about 24 minutes on an RTX 3080 and needs a [PyTorch build with CUDA](https://pytorch.org/get-started/locally/) to use the GPU. When it finishes, it overwrites `gamma_cnn.pt` and `gamma_labels.json`: keep a copy if you want to compare models.
+Training simulates new spectra at every step from `isotopes.py`. It takes about 24 minutes on an RTX 3080 and needs a [PyTorch build with CUDA](https://pytorch.org/get-started/locally/) to use the GPU. When it finishes, it overwrites `gamma_cnn.pt`, `gamma_cnn.npz` (the same weights, in the form the app reads) and `gamma_labels.json`: keep a copy if you want to compare models.
 
 If you change `isotopes.py`, the rules are updated immediately, but the CNN does not change until you retrain it.
 
 ## Building the .exe
 
-On Windows, with a separate environment that has the CPU build of PyTorch (the CUDA one adds gigabytes):
+On Windows, with a separate environment without PyTorch:
 
 ```powershell
 python -m venv build\venv
-build\venv\Scripts\python.exe -m pip install torch --index-url https://download.pytorch.org/whl/cpu
 build\venv\Scripts\python.exe -m pip install -r requirements.txt libusb-package pyinstaller
 build\venv\Scripts\python.exe release\build.py
 ```
@@ -186,7 +184,10 @@ The result is in `dist/`: the program folder and the `.zip` to publish. `GammaNe
 | `isotopes.py` | Line library and identification rules |
 | `tools/ensdf_lines.py` | Calculation of the lines from ENSDF |
 | `train_cnn_gpu_chains_3.py` | Simulator and CNN training |
-| `gamma_cnn.pt`, `gamma_labels.json` | Trained model and its classes |
+| `cnn.py` | Runs the CNN with NumPy |
+| `splash.py` | Loading screen |
+| `gamma_cnn.pt`, `gamma_cnn.npz`, `gamma_labels.json` | Trained model, in PyTorch and in the form the app reads, and its classes |
+| `tools/export_cnn.py` | Writes `gamma_cnn.npz` from `gamma_cnn.pt` |
 | `bench/` | Benchmark and results |
 
 ## Data and privacy
@@ -214,6 +215,6 @@ Please use the forms instead of pull requests: the license does not allow modifi
 
 For any other use, ask for permission through the [feedback form](https://tally.so/r/aOxWOy).
 
-The third-party libraries used by the application (including PySide6, pyqtgraph, NumPy, SciPy, PyTorch and radiacode) are not covered by this license and keep their own.
+The third-party libraries used by the application (including PySide6, pyqtgraph, NumPy, SciPy and radiacode) are not covered by this license and keep their own.
 
 Unofficial project, not affiliated with or endorsed by Radiacode. "Radiacode" is a trademark of its respective owner.

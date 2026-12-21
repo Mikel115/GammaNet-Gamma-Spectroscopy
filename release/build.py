@@ -1,7 +1,7 @@
 """
 Build the Windows version: dist/GammaNet/GammaNet.exe and the .zip to publish.
 
-Run from a clean environment, with the CPU build of PyTorch (see README.md):
+Run from a clean environment, without PyTorch (see README.md):
     build\\venv\\Scripts\\python.exe release\\build.py
 """
 import hashlib
@@ -43,8 +43,8 @@ def main():
         version = re.search(r'APP_VERSION = "(.+)"', f.read())[1]
     if not os.path.isfile(os.path.join(REPO, "build", "tools", "wdibuild", "wdi-simple.exe")):
         sys.exit("wdi-simple.exe is missing: build it first with release/build_wdi.py.")
-    if "+cu" in metadata.version("torch"):
-        sys.exit("This PyTorch includes CUDA, which adds gigabytes. Use the clean environment with the CPU build.")
+    if any(dist.metadata["Name"].lower() == "torch" for dist in metadata.distributions()):
+        sys.exit("The app does not use PyTorch, and its licences would be shipped. Use the clean environment.")
 
     subprocess.run(
         [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--distpath", DIST,

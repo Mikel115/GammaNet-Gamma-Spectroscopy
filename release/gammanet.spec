@@ -35,10 +35,10 @@ a = Analysis(
     binaries=[(WDI_SIMPLE, ".")],
     datas=[
         (os.path.join(REPO, "docs", "logo-dark.svg"), "docs"),
-        (os.path.join(REPO, "gamma_cnn.pt"), "."),
+        (os.path.join(REPO, "gamma_cnn.npz"), "."),
         (os.path.join(REPO, "gamma_labels.json"), "."),
     ],
-    excludes=["tkinter", "matplotlib", "PyQt5", "PyQt6", "IPython", "pytest"],
+    excludes=["torch", "tkinter", "matplotlib", "PyQt5", "PyQt6", "IPython", "pytest"],
 )
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, exclude_binaries=True, name="GammaNet", console=False, icon=ICON, version=version, upx=False)

@@ -8,7 +8,8 @@ Requirements:
 Spectra are simulated in batches on the GPU itself: every training step uses new spectra.
 
 Output:
-    - gamma_cnn.pt       (PyTorch weights (2 channels) ready for app-v20.py)
+    - gamma_cnn.pt       (PyTorch weights (2 channels))
+    - gamma_cnn.npz      (the same weights ready for app-v20.py, which does not use PyTorch)
     - gamma_labels.json  (exact order of the parent classes / isotopes)
 """
 
@@ -17,6 +18,7 @@ import json
 import math
 import os
 import random
+import sys
 import time
 from collections import defaultdict
 
@@ -618,9 +620,12 @@ def train():
 
     model.cpu()
     torch.save(model.state_dict(), "gamma_cnn.pt")
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools"))
+    from export_cnn import export
+    export(model.state_dict(), "gamma_cnn.npz")
     if os.path.exists(CHECKPOINT):
         os.remove(CHECKPOINT)
-    print("Saved: gamma_cnn.pt and gamma_labels.json")
+    print("Saved: gamma_cnn.pt, gamma_cnn.npz and gamma_labels.json")
 
 
 if __name__ == "__main__":

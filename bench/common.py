@@ -84,13 +84,9 @@ _cnn_ctx = None
 def _cnn_context():
     global _cnn_ctx
     if _cnn_ctx is None:
-        import torch
         with open(os.path.join(REPO_DIR, "gamma_labels.json"), encoding="utf-8") as f:
             labels = json.load(f)
-        model = app.GammaCNN1D(len(labels))
-        model.load_state_dict(torch.load(os.path.join(REPO_DIR, "gamma_cnn.pt"), map_location="cpu", weights_only=True))
-        model.eval()
-        _cnn_ctx = SimpleNamespace(cnn_model=model, cnn_labels=labels, cnn_device=torch.device("cpu"))
+        _cnn_ctx = SimpleNamespace(cnn_model=app.GammaCNN(os.path.join(REPO_DIR, "gamma_cnn.npz")), cnn_labels=labels)
     return _cnn_ctx
 
 
@@ -105,7 +101,6 @@ def cnn_predict(energies, counts):
 
 def cnn_probs(energies, counts):
     """Probabilities of all classes (same preprocessing as the app)."""
-    import torch
     ctx = _cnn_context()
     clean = counts.astype(np.float32).copy()
     if len(clean) > 6:
@@ -121,10 +116,7 @@ def cnn_probs(energies, counts):
     x1 = x0 - base
     if np.abs(x1).max() > 1e-6:
         x1 /= np.abs(x1).max()
-    x = torch.from_numpy(np.stack([x0, x1])[None].astype(np.float32))
-    with torch.no_grad():
-        p = torch.sigmoid(ctx.cnn_model(x)[0]).numpy()
-    return dict(zip(ctx.cnn_labels, p.tolist()))
+    return dict(zip(ctx.cnn_labels, ctx.cnn_model(np.stack([x0, x1])).tolist()))
 
 
 # ------------------------------------------------------------------

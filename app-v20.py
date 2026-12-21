@@ -5,6 +5,20 @@ if __name__ == "__main__" and "--finish-update" in sys.argv:  # updater.FINISH_A
     import updater
     sys.exit(updater.finish_install(sys.argv[sys.argv.index(updater.FINISH_ARG) + 1:]))
 
+LOGO_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs", "logo-dark.svg")
+
+if __name__ == "__main__":
+    if sys.platform == "win32":
+        # Without its own ID, the taskbar shows the Python icon
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GammaNet")
+    from PySide6.QtWidgets import QApplication
+    app = QApplication(sys.argv)
+    from splash import Splash
+    loading = Splash(LOGO_PATH)
+    loading.show()
+    loading.import_slow_modules()  # the imports below find them already loaded
+
 import csv
 import html
 import json
@@ -16,7 +30,6 @@ from datetime import datetime
 from collections import deque
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
-from scipy.optimize import curve_fit
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QLabel, QTableWidget, QTableWidgetItem, QCheckBox,
@@ -39,6 +52,7 @@ from background import (
     MAX_AGE_DAYS, MIN_BACKGROUND_S, Background, config_dir, delete_background, detect_peaks, load_background,
     may_be_background, rebin, save_background,
 )
+from cnn import GammaCNN
 from i18n import LANGUAGES, Texts, label_name, set_language, tr
 from isotopes import identify_peak, score_isotopes
 from share import save_shared_spectrum, shared_spectrum
@@ -83,6 +97,8 @@ def _gauss_plus_line(x, amp, mu, sigma, m, b):
 
 def _refine_peak_channel(counts: np.ndarray, ch_idx: int, half_win: int) -> float:
     """Refine the sub-channel position of a peak with a Gaussian + linear background (or a weighted centroid)."""
+    from scipy.optimize import curve_fit  # only to calibrate: it would delay the start
+
     n = len(counts)
     lo = max(0, ch_idx - half_win)
     hi = min(n, ch_idx + half_win + 1)
@@ -254,52 +270,6 @@ def usb_error_text(e):
         return tr("The Radiacode is in use by another program. Close it (for example the official Radiacode "
                   "app) and press \"Connect USB\" again.\n\nDetails: {e}", e=e)
     return tr("USB connection error: {e}", e=e)
-
-try:
-    import torch
-    import torch.nn as nn
-    HAS_TORCH = True
-except ImportError:
-    HAS_TORCH = False
-
-
-if HAS_TORCH:
-    class GammaCNN1D(nn.Module):
-        def __init__(self, num_classes: int):
-            super().__init__()
-            self.features = nn.Sequential(
-                nn.Conv1d(2, 24, kernel_size=11, padding=5),
-                nn.BatchNorm1d(24),
-                nn.ReLU(inplace=True),
-                nn.MaxPool1d(2),
-
-                nn.Conv1d(24, 48, kernel_size=9, padding=4),
-                nn.BatchNorm1d(48),
-                nn.ReLU(inplace=True),
-                nn.MaxPool1d(2),
-
-                nn.Conv1d(48, 96, kernel_size=7, padding=3),
-                nn.BatchNorm1d(96),
-                nn.ReLU(inplace=True),
-                nn.MaxPool1d(2),
-
-                nn.Conv1d(96, 128, kernel_size=5, padding=2),
-                nn.BatchNorm1d(128),
-                nn.ReLU(inplace=True),
-                nn.AdaptiveAvgPool1d(16),
-            )
-            self.classifier = nn.Sequential(
-                nn.Flatten(),
-                nn.Dropout(0.25),
-                nn.Linear(128 * 16, 256),
-                nn.ReLU(inplace=True),
-                nn.Dropout(0.2),
-                nn.Linear(256, num_classes),
-            )
-
-        def forward(self, x):
-            return self.classifier(self.features(x))
-
 
 # UI palette (the single place to change colours)
 C_BG = "#0e1116"
@@ -732,9 +702,6 @@ class RadiaCodeWorker(QThread):
         self.wait()
 
 
-LOGO_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs", "logo-dark.svg")
-
-
 def logo_pixmap(height: int, dpr: float = 1.0) -> QPixmap:
     """Logo with a transparent background; null if the file is missing."""
     renderer = QSvgRenderer(LOGO_PATH)
@@ -1048,7 +1015,6 @@ class GammaSpecApp(QMainWindow):
         self._label_font = QFont("Segoe UI", 9)
         self.cnn_model = None
         self.cnn_labels = []
-        self.cnn_device = None
         self.custom_cal_coeffs = None  # (a0, a1, a2) if a Th-232 calibration is active
         self._load_cnn_model()
         self._load_custom_calibration()
@@ -1233,20 +1199,14 @@ class GammaSpecApp(QMainWindow):
 
     def _load_cnn_model(self):
         base_dir = os.path.dirname(os.path.abspath(__file__))
-        model_path = os.path.join(base_dir, "gamma_cnn.pt")
+        model_path = os.path.join(base_dir, "gamma_cnn.npz")
         labels_path = os.path.join(base_dir, "gamma_labels.json")
-        if not (HAS_TORCH and os.path.exists(model_path) and os.path.exists(labels_path)):
+        if not (os.path.exists(model_path) and os.path.exists(labels_path)):
             return
         try:
             with open(labels_path, "r", encoding="utf-8") as f:
                 self.cnn_labels = json.load(f)
-            self.cnn_device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-            model = GammaCNN1D(len(self.cnn_labels))
-            state = torch.load(model_path, map_location=self.cnn_device, weights_only=True)
-            model.load_state_dict(state)
-            model.to(self.cnn_device)
-            model.eval()
-            self.cnn_model = model
+            self.cnn_model = GammaCNN(model_path)
         except Exception:
             self.cnn_model = None
             self.cnn_labels = []
@@ -1272,11 +1232,7 @@ class GammaSpecApp(QMainWindow):
             max1 = float(np.max(np.abs(x1)))
             if max1 > 1e-6:
                 x1 /= max1
-            x = np.stack([x0, x1], axis=0).astype(np.float32)
-            tensor_x = torch.from_numpy(x[np.newaxis, :, :]).to(self.cnn_device)
-            with torch.no_grad():
-                logits = self.cnn_model(tensor_x)[0]
-                probs = torch.sigmoid(logits).cpu().numpy()
+            probs = self.cnn_model(np.stack([x0, x1]))
 
             has_chain_labels = any(lbl in DECAY_CHAIN_MAP for lbl in self.cnn_labels)
             if has_chain_labels:
@@ -2909,15 +2865,12 @@ class GammaSpecApp(QMainWindow):
 
 
 if __name__ == "__main__":
-    if sys.platform == "win32":
-        # Without its own ID, the taskbar shows the Python icon
-        import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GammaNet")
-    app = QApplication(sys.argv)
     app.setWindowIcon(logo_icon())
     apply_theme(app)
     window = GammaSpecApp()
+    loading.advance(100)
     window.show()
+    loading.close()
     if updater.program_dir():
         threading.Thread(target=updater.clean_up, args=(updater.program_dir(),), daemon=True).start()
     if window.settings["check_updates"]:
