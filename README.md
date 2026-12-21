@@ -100,9 +100,9 @@ Press **Open spectrum…** (Ctrl+O), or drop the file on the window. The analysi
 - A file is shown with its own calibration. The Th-232 one is only applied to live measurements.
 - Opening a file stops reading the Radiacode, which keeps accumulating. Press **Connect USB** to go back to it.
 
-**Compare…**, above the plot, draws another saved spectrum over the current one, scaled to the same measurement time (or to the same counts, if a time is unknown). If the background is being subtracted, it is subtracted from both.
+**Compare**, above the plot, draws another saved spectrum over the current one, scaled to the same measurement time (or to the same counts, if a time is unknown). If the background is being subtracted, it is subtracted from both.
 
-**Save…** writes a Radiacode `.xml` with the raw counts, the calibration in use, the time, the background and the serial number of the device; or a `.csv` table with the spectrum as it is on screen.
+**Save** writes a Radiacode `.xml` with the raw counts, the calibration in use, the time, the background and the serial number of the device; or a `.csv` table with the spectrum as it is on screen.
 
 ### Settings
 
@@ -110,16 +110,16 @@ The gear in the top right corner opens the settings: language, check for updates
 
 ### Help
 
-The **?** button, next to the gear, opens **About GammaNet**: version, author and license. The menu also has **Check for updates** and a link to support the project, **☕ Support GammaNet**, which opens [Ko-fi](https://ko-fi.com/gammanet). The address is `DONATE_URL` in `about.py`; if it is empty, the link is hidden.
+The **?** button, next to the gear, opens **About GammaNet**: version, author and license. The menu also has **Check for updates** and a link to support the project, **☕ Support GammaNet**, which opens [Ko-fi](https://ko-fi.com/gammanet).
 
 Two more entries open forms (`FEEDBACK_URL` and `SPECTRUM_URL` in `about.py`):
 
 - **Send feedback** opens the [feedback form](https://tally.so/r/aOxWOy).
-- **Share a spectrum…** saves a `.json` file and opens the [form](https://tally.so/r/rDKXOp) to attach it. The app sends nothing by itself. The file has the raw spectrum, the calibration, the measurement time, the detector model and your background, without the serial number or the dates.
+- **Share a spectrum** saves a `.json` file and opens the [form](https://tally.so/r/rDKXOp) to attach it. The app sends nothing by itself. The file has the raw spectrum, the calibration, the measurement time, the detector model and your background, without the serial number or the dates.
 
 ### Your own background
 
-The background depends on the place and on the detector, so nobody else's is valid for you. With the Radiacode connected, press **Measure background…**, move any source at least 2 metres away and choose a time; several hours are recommended. Starting **erases the spectrum accumulated in the Radiacode**. You can also use the current spectrum (**Use current**) or a file (**Load file**), in any of the formats of the [saved spectra](#saved-spectra).
+The background depends on the place and on the detector, so nobody else's is valid for you. With the Radiacode connected, press **Measure background**, move any source at least 2 metres away and choose a time; several hours are recommended. Starting **erases the spectrum accumulated in the Radiacode**. You can also use the current spectrum (**Use current**) or a file (**Load file**), in any of the formats of the [saved spectra](#saved-spectra).
 
 It is stored for that serial number in your user configuration folder (`%APPDATA%\GammaNet` on Windows), outside the repository. The app tells you when there is no background, when it is more than 30 days old and when the calibration of the device has changed.
 
@@ -127,7 +127,7 @@ With a background, the plot and the rules use the subtracted spectrum. The CNN a
 
 ### Th-232 calibration
 
-With a live measurement of natural Th-232 on screen (not a saved file), open **Calibration** and choose **Calibrate with Th-232…**. The app looks for the 238.6, 583.2, 911.2 and 2614.5 keV lines, and shows the error before and after so you can decide whether to apply it. It is saved in `calibration.json`, in the same folder as the settings; **Restore original calibration** removes it.
+With a live measurement of natural Th-232 on screen (not a saved file), open **Calibration** and choose **Calibrate with Th-232**. The app looks for the 238.6, 583.2, 911.2 and 2614.5 keV lines, and shows the error before and after so you can decide whether to apply it. It is saved in `calibration.json`, in the same folder as the settings; **Restore original calibration** removes it.
 
 Check it with another source: in our test it reduced the error with Th-232, but worsened three of the four lines measured in Ra-226.
 
