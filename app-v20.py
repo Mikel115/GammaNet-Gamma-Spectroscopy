@@ -1,12 +1,17 @@
 import os
 import sys
+
+if __name__ == "__main__" and "--finish-update" in sys.argv:  # updater.FINISH_ARG, before the slow imports
+    import updater
+    sys.exit(updater.finish_install(sys.argv[sys.argv.index(updater.FINISH_ARG) + 1:]))
+
 import csv
 import html
 import json
 import math
-import time
 import re
-import xml.etree.ElementTree as ET
+import threading
+import time
 from datetime import datetime
 from collections import deque
 import numpy as np
@@ -17,15 +22,18 @@ from PySide6.QtWidgets import (
     QPushButton, QLabel, QTableWidget, QTableWidgetItem, QCheckBox,
     QHeaderView, QMessageBox, QFrame, QFileDialog, QSlider, QDoubleSpinBox,
     QDialog, QDialogButtonBox, QGridLayout, QMenu, QSplitter, QStackedWidget,
-    QStyledItemDelegate, QStyle, QSpinBox, QComboBox
+    QStyledItemDelegate, QStyle, QSpinBox, QComboBox, QInputDialog
 )
-from PySide6.QtCore import QLibraryInfo, QLocale, QPointF, QRectF, QSize, Qt, QThread, QTranslator, Signal
+from PySide6.QtCore import (
+    QCoreApplication, QEvent, QLibraryInfo, QLocale, QPointF, QRectF, QSize, Qt, QThread, QTimer, QTranslator, Signal
+)
 from PySide6.QtGui import (
     QColor, QFont, QIcon, QKeySequence, QPainter, QPainterPath, QPalette, QPixmap, QPolygonF, QShortcut
 )
 from PySide6.QtSvg import QSvgRenderer
 import pyqtgraph as pg
 
+import updater
 from about import APP_VERSION, DONATE_URL, FEEDBACK_URL, SPECTRUM_URL, AboutDialog, open_page
 from background import (
     MAX_AGE_DAYS, MIN_BACKGROUND_S, Background, config_dir, delete_background, detect_peaks, load_background,
@@ -34,6 +42,7 @@ from background import (
 from i18n import LANGUAGES, Texts, label_name, set_language, tr
 from isotopes import identify_peak, score_isotopes
 from share import save_shared_spectrum, shared_spectrum
+from spectra import EXTENSIONS, Spectrum, read_spectra, write_xml
 
 # Values of Background.source. They are stored in the user's files: do not translate or change them
 SOURCE_ASSISTANT = "Medir fondo"
@@ -303,6 +312,7 @@ C_TEXT_OFF = "#566070"
 C_ACCENT = "#338ced"   # spectrum and main action
 C_PEAK = "#e76624"     # detected peaks
 C_BACKGROUND = "#8b949e"  # background curve
+C_COMPARE = "#3fb68b"  # spectrum to compare with
 
 DARK_STYLE = f"""
 QWidget {{
@@ -473,22 +483,6 @@ def _format_duration(seconds) -> str:
     return f"{h}:{m:02d}:{sec:02d}"
 
 
-def read_xml_origin(path: str):
-    """(serial number, end of the measurement as Unix time) of a Radiacode XML; None if missing."""
-    serial = when = None
-    if path.lower().endswith(".xml"):
-        for el in ET.parse(path).getroot().iter():
-            tag, txt = el.tag.split("}")[-1], (el.text or "").strip()
-            if tag == "SerialNumber" and txt and serial is None:
-                serial = txt
-            elif tag == "EndTime" and txt and when is None:
-                try:
-                    when = datetime.fromisoformat(txt).timestamp()
-                except (ValueError, OSError, OverflowError):
-                    pass
-    return serial, when
-
-
 class PercentBarDelegate(QStyledItemDelegate):
     """Paint a percentage (0-100, in UserRole) as a bar with its value next to it."""
 
@@ -520,35 +514,6 @@ class PercentBarDelegate(QStyledItemDelegate):
         painter.restore()
 
 
-def _parse_duration_seconds(text: str):
-    """Convert numeric seconds, HH:MM:SS or ISO-8601 (PT1H2M3S) to float."""
-    s = text.strip()
-    try:
-        return float(s.replace(",", "."))
-    except ValueError:
-        pass
-    m = re.fullmatch(r"P?(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?", s, re.IGNORECASE)
-    if m and any(m.groups()):
-        days, hrs, mins, secs = m.groups()
-        return (
-            float(days or 0) * 86400.0
-            + float(hrs or 0) * 3600.0
-            + float(mins or 0) * 60.0
-            + float(secs or 0)
-        )
-    if ":" in s:
-        parts = s.split(":")
-        try:
-            parts_f = [float(p) for p in parts]
-            if len(parts_f) == 3:
-                return parts_f[0] * 3600.0 + parts_f[1] * 60.0 + parts_f[2]
-            if len(parts_f) == 2:
-                return parts_f[0] * 60.0 + parts_f[1]
-        except ValueError:
-            pass
-    return None
-
-
 def _duration_to_seconds(duration_obj):
     """Convert spec.duration (float, int or datetime.timedelta) to seconds."""
     if duration_obj is None:
@@ -561,108 +526,10 @@ def _duration_to_seconds(duration_obj):
         return None
 
 
-def _xml_spectrum(root):
-    """First measured spectrum of a Radiacode XML; the file may also embed its own background."""
-    for el in root.iter():
-        if el.tag.split("}")[-1] == "EnergySpectrum":
-            return el
-    return root
-
-
 def load_spectrum_file(path: str):
-    """
-    Load a spectrum from a .csv or .xml file (Radiacode).
-    Returns: (energies_kev: np.ndarray, counts: np.ndarray, live_time_s: float | None)
-    """
-    ext = os.path.splitext(path)[1].lower()
-
-    if ext == ".xml":
-        tree = ET.parse(path)
-        root = _xml_spectrum(tree.getroot())
-
-        times = {}
-        counts_list = []
-        coeffs = []
-
-        for el in root.iter():
-            tag = el.tag.split("}")[-1]
-            if el.text is None or not el.text.strip():
-                continue
-            txt = el.text.strip()
-            if tag in ("LiveTime", "MeasurementTime", "RealTime", "Duration"):
-                times.setdefault(tag, _parse_duration_seconds(txt))
-            elif tag == "DataPoint":
-                try:
-                    counts_list.append(float(txt.replace(",", ".")))
-                except ValueError:
-                    pass
-            elif tag == "Coefficient":
-                try:
-                    coeffs.append(float(txt.replace(",", ".")))
-                except ValueError:
-                    pass
-
-        if not counts_list:
-            raise ValueError(tr("The XML file has no <DataPoint> elements."))
-
-        live_time = next((times[t] for t in ("LiveTime", "MeasurementTime", "RealTime", "Duration") if times.get(t)), None)
-        counts = np.array(counts_list, dtype=float)
-        channels = np.arange(len(counts), dtype=float)
-        if len(coeffs) >= 2:
-            energies = sum(c * (channels ** i) for i, c in enumerate(coeffs))
-        else:
-            energies = channels
-        return energies, counts, live_time
-
-    elif ext == ".csv":
-        with open(path, mode="r", encoding="utf-8-sig", newline="") as f:
-            sample = f.read(2048)
-            f.seek(0)
-            delimiter = ";" if sample.count(";") > sample.count(",") else ","
-            reader = csv.reader(f, delimiter=delimiter)
-            rows = [r for r in reader if r and any(cell.strip() for cell in r)]
-
-        if not rows:
-            raise ValueError(tr("The CSV file is empty."))
-
-        start_idx = 0
-        e_col, c_col = 0, 1
-        header = [h.strip().lower() for h in rows[0]]
-        has_header = any(re.search(r"[a-zA-Z]", h) for h in header)
-        if has_header:
-            start_idx = 1
-            for i, h in enumerate(header):
-                if "energ" in h or "kev" in h:
-                    e_col = i
-                elif "count" in h or "cuenta" in h or "cps" in h:
-                    c_col = i
-            if e_col == c_col:
-                if len(header) >= 3:
-                    e_col, c_col = 1, 2
-                else:
-                    e_col, c_col = 0, 1
-        elif len(rows[0]) >= 3:
-            e_col, c_col = 1, 2
-
-        energies_list = []
-        counts_list = []
-        for r in rows[start_idx:]:
-            if len(r) <= max(e_col, c_col):
-                continue
-            try:
-                e_val = float(r[e_col].strip().replace(",", "."))
-                c_val = float(r[c_col].strip().replace(",", "."))
-                energies_list.append(e_val)
-                counts_list.append(c_val)
-            except ValueError:
-                continue
-
-        if not energies_list:
-            raise ValueError(tr("Could not read numeric energy and counts columns from the CSV file."))
-
-        return np.array(energies_list, dtype=float), np.array(counts_list, dtype=float), None
-
-    raise ValueError(tr("Unsupported format. Choose a .csv or .xml file."))
+    """First spectrum of a file: (energies_kev: np.ndarray, counts: np.ndarray, live_time_s: float | None)."""
+    first = read_spectra(path)[0]
+    return first.energies, first.counts, first.live_time_s
 
 
 class UsbDriverInstall(QThread):
@@ -676,6 +543,41 @@ class UsbDriverInstall(QThread):
         except Exception:
             code = usb_driver.FAILED
         self.done.emit(code)
+
+
+class UpdateCheck(QThread):
+    """Ask GitHub for a newer version."""
+    done = Signal(object)  # updater.Release, None if this is the latest one, or the exception
+
+    def run(self):
+        try:
+            result = updater.newer_release(APP_VERSION)
+        except Exception as e:
+            result = e
+        self.done.emit(result)
+
+
+class UpdateDownload(QThread):
+    progress = Signal(int)  # percent
+    done = Signal(object)   # path of the new GammaNet.exe, or the exception
+
+    def __init__(self, release, folder):
+        super().__init__()
+        self.release, self.folder = release, folder
+        self.cancelled = False
+        self._percent = -1
+
+    def run(self):
+        try:
+            result = updater.download(self.release, self.folder, self._report, lambda: self.cancelled)
+        except Exception as e:
+            result = e
+        self.done.emit(result)
+
+    def _report(self, percent):
+        if percent != self._percent:
+            self._percent = percent
+            self.progress.emit(percent)
 
 
 class RadiaCodeWorker(QThread):
@@ -920,6 +822,7 @@ DEFAULT_SETTINGS = {
     "show_grid": True,
     "remember_view": False,
     "min_snr": 3.5,
+    "check_updates": True,
     # Last view used; only applied with remember_view
     "view_smooth": 1,
     "view_log": False,
@@ -1004,6 +907,10 @@ class SettingsPage(QWidget):
 
         self._add_section(layout, "General", (
             ("Language", "", self._combo("language", [(name, code) for code, name in LANGUAGES.items()])),
+            ("Check for updates",
+             "When the app opens, asks GitHub whether there is a new version. It sends no data about you or your "
+             "measurements.",
+             self._check("check_updates")),
         ))
         self._add_section(layout, "Measurement", (
             ("Reading interval", "Time between spectrum readings.",
@@ -1109,6 +1016,12 @@ class GammaSpecApp(QMainWindow):
         self.resize(1400, 820)
         self.worker = None
         self._driver_install = None
+        self._update_check = None      # UpdateCheck in progress
+        self._update_download = None   # UpdateDownload in progress
+        self._update_state = None      # what the update strip shows: "available", "downloading" or "ready"
+        self._update_release = None    # updater.Release
+        self._update_percent = 0
+        self._update_exe = ""          # downloaded GammaNet.exe
         self.settings = load_settings()
         self._last_cpm = None
         self.texts = Texts()
@@ -1122,6 +1035,10 @@ class GammaSpecApp(QMainWindow):
         self.device_serial = ""        # connected device; empty if there is none
         self.spectrum_origin = ("", False)  # (serial, simulated) of the last spectrum; survives disconnecting
         self.background = None         # active Background, with the device's calibration
+        self.background_embedded = False  # whether it comes in the same file as the open spectrum
+        self.opened_file = ""          # name of the spectrum opened from a file; empty in a measurement
+        self.measured_at = None        # end of the measurement on screen, Unix time; None if unknown
+        self.comparison = None         # Spectrum drawn over the current one
         self.background_saved = False  # whether it is stored for its device
         self.bg_run = None             # "Measure background" in progress: {"target_s", "started"}
         self.peak_labels = []
@@ -1164,7 +1081,9 @@ class GammaSpecApp(QMainWindow):
         self.settings_page.texts.refresh()
         self.lbl_status.setText(tr(self._base_status))
         self._update_legend(show_bg=False)
+        self._update_compare_button()
         self._update_bg_strip()
+        self._show_update_strip()
 
     def _apply_settings(self):
         s = self.settings
@@ -1216,7 +1135,8 @@ class GammaSpecApp(QMainWindow):
             self.custom_cal_coeffs = None
 
     def _apply_custom_calibration(self, energies: np.ndarray) -> np.ndarray:
-        if self.custom_cal_coeffs is None:
+        # A file has its own calibration, and may come from another device
+        if self.custom_cal_coeffs is None or self.opened_file:
             return energies
         a0, a1, a2 = self.custom_cal_coeffs
         ch = np.arange(len(energies), dtype=float)
@@ -1408,6 +1328,13 @@ class GammaSpecApp(QMainWindow):
         self.btn_sim.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_sim.clicked.connect(lambda: self.start_acquisition(simulate=True))
 
+        self.btn_open = self.texts.label(QPushButton(), "Open spectrum…")
+        self.btn_open.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.texts.bind(self.btn_open.setToolTip, "Opens a spectrum saved with a Radiacode (.xml, .csv, .rcspg or .zip) "
+                                                  "to analyse it. You can also drop the file on the window")
+        self.btn_open.clicked.connect(self.choose_spectrum_file)
+        QShortcut(QKeySequence(QKeySequence.StandardKey.Open), self).activated.connect(self.btn_open.click)
+
         self.btn_stop = self.texts.label(QPushButton(), "Stop")
         self.btn_stop.setObjectName("btnDanger")
         self.btn_stop.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1445,7 +1372,7 @@ class GammaSpecApp(QMainWindow):
 
         self.btn_load_bg = self.texts.label(QPushButton(), "Load file")
         self.btn_load_bg.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.texts.bind(self.btn_load_bg.setToolTip, "Load a background spectrum from a .csv or .xml file (Radiacode)")
+        self.texts.bind(self.btn_load_bg.setToolTip, "Load a background spectrum from a Radiacode file (.xml, .csv, .rcspg or .zip)")
         self.btn_load_bg.clicked.connect(self.load_background_file)
 
         self.chk_sub_bg = self.texts.label(QCheckBox(), "Subtract")
@@ -1506,9 +1433,11 @@ class GammaSpecApp(QMainWindow):
         self.lbl_log_mult_val = QLabel("x1")
         self.lbl_log_mult_val.setObjectName("dim")
 
-        self.btn_export = self.texts.label(QPushButton(), "Export CSV")
+        self.btn_export = self.texts.label(QPushButton(), "Save…")
         self.btn_export.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_export.clicked.connect(self.export_csv)
+        self.texts.bind(self.btn_export.setToolTip, "Saves the spectrum as a Radiacode .xml, which keeps everything, or as "
+                                                    "a .csv table")
+        self.btn_export.clicked.connect(self.save_spectrum)
 
         self.btn_cal = self.texts.label(QPushButton(), "Calibration")
         self.btn_cal.setObjectName("btnMenu")
@@ -1578,6 +1507,8 @@ class GammaSpecApp(QMainWindow):
         self.act_donate = self.texts.label(help_menu.addAction(""), "☕ Support GammaNet")
         self.act_donate.setVisible(bool(DONATE_URL))
         self.act_donate.triggered.connect(lambda: open_page(DONATE_URL, self))
+        self.act_update = self.texts.label(help_menu.addAction(""), "Check for updates")
+        self.act_update.triggered.connect(lambda: self.check_updates(manual=True))
         self.act_about = self.texts.label(help_menu.addAction(""), "About GammaNet")
         self.act_about.triggered.connect(self.show_about)
         self.btn_help.setMenu(help_menu)
@@ -1594,12 +1525,35 @@ class GammaSpecApp(QMainWindow):
         header.addSpacing(8)
         header.addWidget(self.lbl_status)
         header.addStretch()
-        for widget in (self.btn_connect, self.btn_sim, self.btn_stop, self.btn_reset):
+        for widget in (self.btn_connect, self.btn_sim, self.btn_open, self.btn_stop, self.btn_reset):
             header.addWidget(widget)
         header.addWidget(self._separator())
         for widget in (self.btn_cal, self.btn_export, self.btn_settings, self.btn_help):
             header.addWidget(widget)
         root_layout.addLayout(header)
+
+        # New version: only visible when there is one
+        self.update_strip = QFrame()
+        self.update_strip.setObjectName("bgStrip")
+        self.update_strip.setProperty("state", "busy")
+        update_layout = QHBoxLayout(self.update_strip)
+        update_layout.setContentsMargins(12, 6, 8, 6)
+        update_layout.setSpacing(8)
+        self.lbl_update = QLabel()
+        self.lbl_update.setWordWrap(True)
+        update_layout.addWidget(self.lbl_update, stretch=1)
+        self.btn_update_news = self.texts.label(QPushButton(), "What's new")
+        self.btn_update_news.clicked.connect(lambda: open_page(updater.PAGE_URL, self))
+        self.btn_update_later = self.texts.label(QPushButton(), "Not now")
+        self.btn_update_later.clicked.connect(self._dismiss_update)
+        self.btn_update = QPushButton()
+        self.btn_update.setObjectName("btnPrimary")
+        self.btn_update.clicked.connect(self._update_step)
+        for btn in (self.btn_update_news, self.btn_update_later, self.btn_update):
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            update_layout.addWidget(btn)
+        self.update_strip.hide()
+        root_layout.addWidget(self.update_strip)
 
         # Below the header, the main view and the settings page alternate
         self.main_page = QWidget()
@@ -1658,6 +1612,8 @@ class GammaSpecApp(QMainWindow):
         pg.setConfigOptions(antialias=True)
         self.plot_widget = pg.PlotWidget()
         self.plot_widget.setBackground(C_SURFACE)
+        self.plot_widget.setAcceptDrops(False)  # the window takes the files dropped on it
+        self.setAcceptDrops(True)
         self.texts.bind(lambda text: self.plot_widget.setLabel("bottom", text, color=C_TEXT_DIM), "Energy (keV)")
         self.plot_widget.getAxis("bottom").enableAutoSIPrefix(False)
         self.texts.bind(lambda text: self.plot_widget.setLabel("left", text, color=C_TEXT_DIM), "Counts")
@@ -1682,6 +1638,9 @@ class GammaSpecApp(QMainWindow):
             brush=pg.mkBrush(self._alpha(C_ACCENT, 45)),
         )
         self.curve.setZValue(2)
+
+        self.compare_curve = self.plot_widget.plot(pen=pg.mkPen(color=C_COMPARE, width=1.3))
+        self.compare_curve.setZValue(2.2)
 
         self.peak_scatter = pg.ScatterPlotItem(
             size=9,
@@ -1736,16 +1695,28 @@ class GammaSpecApp(QMainWindow):
         self.lbl_legend = QLabel()
         self.lbl_legend.setObjectName("dim")
         self._update_legend(show_bg=False)
+        self.lbl_file = QLabel()
+        self.lbl_file.setObjectName("dim")
+        self.lbl_file.setTextFormat(Qt.TextFormat.PlainText)  # it shows names taken from files
         plot_header.addWidget(plot_title)
+        plot_header.addSpacing(8)
+        plot_header.addWidget(self.lbl_file)
         plot_header.addStretch()
         plot_header.addWidget(self.lbl_legend)
+        self.btn_compare = QPushButton()
+        self.btn_compare.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.texts.bind(self.btn_compare.setToolTip, "Draws another saved spectrum over this one, scaled to the same "
+                                                     "measurement time")
+        self.btn_compare.clicked.connect(self.toggle_comparison)
+        plot_header.addSpacing(8)
+        plot_header.addWidget(self.btn_compare)
         plot_layout.addLayout(plot_header)
 
         empty_page = QWidget()
         empty_layout = QVBoxLayout(empty_page)
         empty_title = self.texts.label(QLabel(), "No spectrum yet")
         empty_title.setObjectName("emptyTitle")
-        empty_text = self.texts.label(QLabel(), "Connect the Radiacode over USB or start a simulation to begin measuring.")
+        empty_text = self.texts.label(QLabel(), "Connect the Radiacode over USB, open a saved spectrum or start a simulation.")
         empty_text.setObjectName("dim")
         empty_layout.addStretch()
         for lbl in (empty_title, empty_text):
@@ -1879,6 +1850,9 @@ class GammaSpecApp(QMainWindow):
         entries = [(C_ACCENT, "━", tr("Spectrum"))]
         if show_bg:
             entries.append((C_BACKGROUND, "━", tr("Background")))
+        if self.comparison is not None:
+            name = self.comparison.name
+            entries.append((C_COMPARE, "━", html.escape(name if len(name) <= 28 else name[:27] + "…")))
         entries += [(C_PEAK, "●", tr("Identified peak")), (C_PEAK, "○", tr("Unidentified"))]
         self.lbl_legend.setText("&nbsp;&nbsp;&nbsp;&nbsp;".join(
             f'<span style="color:{color}">{mark}</span> {name}' for color, mark, name in entries
@@ -1971,6 +1945,262 @@ class GammaSpecApp(QMainWindow):
             self.cand_table.setRowCount(0)
             self.ai_table.setRowCount(0)
 
+    # --- Spectra saved in files ---
+    def dragEnterEvent(self, event):
+        if self.bg_run is None and self._dropped_file(event):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        path = self._dropped_file(event)
+        if path:
+            event.acceptProposedAction()
+            # Afterwards, so that the dialogs do not block the program the file comes from
+            QTimer.singleShot(0, lambda: self.open_spectrum_file(path))
+
+    @staticmethod
+    def _dropped_file(event):
+        """Path of the file being dropped, if it is a single one that may have spectra."""
+        urls = event.mimeData().urls()
+        path = urls[0].toLocalFile() if len(urls) == 1 else ""
+        return path if path.lower().endswith(EXTENSIONS) else ""
+
+    def choose_spectrum_file(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, tr("Open spectrum"), "",
+            tr("Radiacode spectra ({types})", types=" ".join(f"*{ext}" for ext in EXTENSIONS)),
+        )
+        if path:
+            self.open_spectrum_file(path)
+
+    def _read_spectrum(self, path, error_title):
+        """The spectrum of a file, asking which one if it has several; None if there is none to use."""
+        try:
+            spectra = read_spectra(path)
+        except (OSError, ValueError) as e:
+            QMessageBox.critical(self, error_title, str(e))
+            return None
+        if len(spectra) == 1:
+            return spectra[0]
+        names = [f"{i}. {s.name}" for i, s in enumerate(spectra, 1)]
+        name, accepted = QInputDialog.getItem(
+            self, tr("Choose a spectrum"), tr("The file has {n} spectra:", n=len(spectra)), names, 0, False)
+        return spectra[names.index(name)] if accepted else None
+
+    def open_spectrum_file(self, path):
+        """Show and analyse a saved spectrum. A measurement in progress stops here, but goes on in the Radiacode."""
+        if self.bg_run is not None:
+            return
+        spectrum = self._read_spectrum(path, tr("Error opening the spectrum"))
+        if spectrum is None or self.bg_run is not None:
+            return
+        if self.worker:
+            self.stop_acquisition()
+            # The last readings may still be queued: they must not arrive after the file and replace it
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.MetaCall.value)
+        self._set_status("● Saved spectrum", "ok")
+        self.btn_settings.setChecked(False)
+
+        self.opened_file, self.measured_at = spectrum.name, spectrum.measured_at
+        self.lbl_file.setText(spectrum.name if spectrum.measured_at is None else
+                              f"{spectrum.name} · {datetime.fromtimestamp(spectrum.measured_at):%Y-%m-%d %H:%M}")
+        self.btn_cal_th.setEnabled(False)
+        self.device_energies = self.last_energies = spectrum.energies
+        self.spectrum_origin = (spectrum.serial or "", False)
+        self.last_counts = spectrum.counts
+        self.last_duration_s = spectrum.live_time_s
+        total = float(np.sum(spectrum.counts))
+        self.lbl_total_value.setText(f"{int(total):,}")
+        self.lbl_time_value.setText(_format_duration(self.last_duration_s))
+        self._last_cpm = total * 60.0 / self.last_duration_s if self.last_duration_s else None
+        self._show_rate()
+        self.lbl_dose_value.setText("-- µSv/h")  # the files do not have it
+        self.plot_stack.setCurrentWidget(self.plot_widget)
+
+        self._choose_background_for(spectrum)
+        no_scale = self.background is not None and self.last_duration_s is None
+        if no_scale:  # the wrong one would remove real peaks, or leave those of the background
+            self.chk_auto_scale.setChecked(False)
+            self.chk_auto_scale.setEnabled(False)
+            self.chk_sub_bg.setChecked(False)
+            self.spin_bg_scale.setEnabled(True)
+            self.spin_bg_scale.setValue(1.0)
+        self.refresh_display(force_peaks=True)
+        self.recenter_plot()
+        if no_scale:
+            QMessageBox.information(
+                self, tr("Open spectrum"),
+                tr("The file does not say how long the measurement took, so the background is not subtracted. To "
+                   "subtract it, set the x factor by hand (sample time divided by background time) and tick Subtract."),
+            )
+
+    def _choose_background_for(self, spectrum):
+        """The background saved with the spectrum; if there is none, the one of its device."""
+        embedded, serial, current = spectrum.background, spectrum.serial, self.background
+        if embedded is not None:
+            self._use_background(Background(
+                embedded.energies, embedded.counts, embedded.live_time_s, serial=embedded.serial or serial,
+                measured_at=embedded.measured_at, source=embedded.name,
+            ), store=False)
+            self.background_embedded = True
+        elif (current is not None and not self.background_embedded and current.source != SOURCE_SIMULATION
+              and (not serial or current.serial in (None, serial))):
+            self._enable_bg_controls(auto_possible=current.live_time_s is not None)
+        else:
+            stored = load_background(serial) if serial else None
+            self._use_background(stored, store=False)
+            self.background_saved = stored is not None
+        self._update_bg_strip()
+
+    def _close_file(self):
+        """A measurement replaces the spectrum of the file."""
+        self.opened_file = ""
+        self.lbl_file.clear()
+        self.btn_cal_th.setEnabled(True)
+        self._last_cpm = None
+        self._show_rate()
+        if self.background is not None:
+            self._enable_bg_controls(auto_possible=self.background.live_time_s is not None)
+
+    # --- Comparison with another spectrum ---
+    def toggle_comparison(self):
+        if self.comparison is not None:
+            self._compare_with(None)
+            return
+        if self.last_counts is None:
+            QMessageBox.information(self, tr("Compare"), tr("Open or measure a spectrum first."))
+            return
+        path, _ = QFileDialog.getOpenFileName(
+            self, tr("Spectrum to compare with"), "",
+            tr("Radiacode spectra ({types})", types=" ".join(f"*{ext}" for ext in EXTENSIONS)),
+        )
+        spectrum = self._read_spectrum(path, tr("Error opening the spectrum")) if path else None
+        if spectrum is not None:
+            self._compare_with(spectrum)
+
+    def _compare_with(self, spectrum):
+        self.comparison = spectrum
+        self._update_compare_button()
+        self.refresh_display(force_peaks=True)
+
+    def _update_compare_button(self):
+        self.btn_compare.setText(tr("Compare…") if self.comparison is None else tr("Stop comparing"))
+
+    def _get_scaled_comparison(self):
+        """
+        The other spectrum on the energies of this one and scaled to its time, or to its counts if one of the times is
+        unknown. If the background is being subtracted, it is subtracted from both: its own one, or else the active one.
+        """
+        other = self.comparison
+        counts = other.counts.copy()
+        counts[-4:] = 0.0  # overflow channels
+        if self.chk_sub_bg.isChecked() and self.background is not None and self.bg_run is None:
+            bg = other.background or self.background
+            if other.live_time_s and bg.live_time_s:
+                bg_energies = self._background_energies() if bg is self.background else bg.energies
+                counts -= rebin(other.energies, bg_energies, bg.counts) * (other.live_time_s / bg.live_time_s)
+                counts = np.clip(counts, 0.0, None)
+        if other.live_time_s and self.last_duration_s:
+            scale = self.last_duration_s / other.live_time_s
+        else:
+            scale = float(np.sum(self._get_effective_counts()[:-4])) / max(float(np.sum(counts)), 1.0)
+        return rebin(self.last_energies, other.energies, counts) * scale
+
+    # --- New versions ---
+    def check_updates(self, manual=False):
+        """Look for a new version. When the app does it by itself, it only speaks if there is one."""
+        if self._update_check is not None or self._update_state in ("downloading", "ready"):
+            return
+        self._update_check = UpdateCheck()
+        self._update_check.done.connect(lambda result: self._on_update_checked(result, manual))
+        self._update_check.start()
+
+    def _on_update_checked(self, result, manual):
+        self._update_check.wait()  # it has just emitted its result
+        self._update_check = None
+        if isinstance(result, updater.Release):
+            self._update_release = result
+            self._update_state = "available"
+            self._show_update_strip()
+        elif manual and result is None:
+            QMessageBox.information(self, tr("Check for updates"),
+                                    tr("You have the latest version ({v}).", v=APP_VERSION))
+        elif manual:
+            QMessageBox.warning(self, tr("Check for updates"),
+                                tr("Could not check for a new version: {e}", e=result))
+
+    def _show_update_strip(self):
+        state = self._update_state
+        self.update_strip.setVisible(state is not None)
+        if state is None:
+            return
+        version = html.escape(self._update_release.version)
+        if state == "available":
+            text = tr("<b>GammaNet {v} is available.</b> You have {mine}.", v=version, mine=APP_VERSION)
+            automatic = self._update_release.url and updater.program_dir()
+            button = (tr("Update ({mb} MB)", mb=round(self._update_release.size / 1e6)) if automatic
+                      else tr("Download page"))
+        elif state == "downloading":
+            text = tr("<b>Downloading GammaNet {v}:</b> {percent}%. You can go on measuring.",
+                      v=version, percent=self._update_percent)
+            button = tr("Cancel")
+        else:
+            text = tr("<b>GammaNet {v} is ready.</b> The app will close and open again in a few seconds.", v=version)
+            button = tr("Restart and update")
+        self.lbl_update.setText(text)
+        self.btn_update.setText(button)
+        self.btn_update_later.setVisible(state != "downloading")
+
+    def _dismiss_update(self):
+        self._update_state = None
+        self._show_update_strip()
+
+    def _update_step(self):
+        """Button of the update strip: download, cancel or install, depending on where the update is."""
+        if self._update_state == "downloading":
+            self._update_download.cancelled = True
+            return
+        if self._update_state == "ready":
+            self._install_update()
+            return
+        folder = updater.program_dir()
+        if not (folder and self._update_release.url):
+            open_page(updater.PAGE_URL, self)
+            return
+        self._update_state, self._update_percent = "downloading", 0
+        self._update_download = UpdateDownload(self._update_release, folder)
+        self._update_download.progress.connect(self._on_update_progress)
+        self._update_download.done.connect(self._on_update_downloaded)
+        self._update_download.start()
+        self._show_update_strip()
+
+    def _on_update_progress(self, percent):
+        self._update_percent = percent
+        self._show_update_strip()
+
+    def _on_update_downloaded(self, result):
+        self._update_download.wait()  # it has just emitted its result
+        self._update_download = None
+        failed = isinstance(result, Exception)
+        self._update_state = "available" if failed else "ready"
+        self._update_exe = "" if failed else result
+        self._show_update_strip()
+        if failed and not isinstance(result, updater.Cancelled):
+            QMessageBox.warning(self, tr("Update"), tr(
+                "The new version could not be downloaded: {e}\n\nTry again later, or download it from:\n{url}",
+                e=result, url=updater.PAGE_URL))
+
+    def _install_update(self):
+        if self.bg_run is not None:
+            QMessageBox.information(self, tr("Update"),
+                                    tr("The background is being measured. Finish or cancel it before updating."))
+            return
+        try:
+            updater.start_install(self._update_exe, self.settings["language"])
+        except OSError as e:
+            QMessageBox.warning(self, tr("Update"), tr("The update could not start: {e}", e=e))
+            return
+        self.close()
+
     def _on_auto_scale_toggled(self):
         has_bg = self.background is not None
         self.spin_bg_scale.setEnabled(has_bg and not self.chk_auto_scale.isChecked())
@@ -2001,6 +2231,7 @@ class GammaSpecApp(QMainWindow):
     def _use_background(self, bg, store=True):
         """Make `bg` the active background (None removes it) and store it for its device."""
         self.background = bg
+        self.background_embedded = False
         self.background_saved = False
         if bg is None:
             for chk in (self.chk_sub_bg, self.chk_show_bg, self.chk_auto_scale):
@@ -2023,7 +2254,8 @@ class GammaSpecApp(QMainWindow):
         stored = load_background(serial) if serial else None
         current = self.background
         # A file without a serial number, loaded by hand, stays for this session
-        keep = current is not None and current.serial is None and current.source != SOURCE_SIMULATION
+        keep = (current is not None and current.serial is None and current.source != SOURCE_SIMULATION
+                and not self.background_embedded)
         if not keep:
             self._use_background(stored, store=False)
             self.background_saved = stored is not None
@@ -2036,8 +2268,8 @@ class GammaSpecApp(QMainWindow):
         serial, simulated = self.spectrum_origin
         self._use_background(Background(
             self.device_energies.copy(), self.last_counts.copy(), self.last_duration_s,
-            serial=serial or None, measured_at=time.time(),
-            source=SOURCE_SIMULATION if simulated else SOURCE_CURRENT,
+            serial=serial or None, measured_at=self.measured_at,
+            source=self.opened_file or (SOURCE_SIMULATION if simulated else SOURCE_CURRENT),
         ))
 
     def load_background_file(self):
@@ -2045,21 +2277,19 @@ class GammaSpecApp(QMainWindow):
             self,
             tr("Load background spectrum"),
             "",
-            tr("Spectra (*.csv *.xml);;CSV (*.csv);;XML (*.xml);;All files (*.*)"),
+            tr("Radiacode spectra ({types})", types=" ".join(f"*{ext}" for ext in EXTENSIONS)),
         )
         if not path:
             return
-        try:
-            bg_e, bg_c, bg_time = load_spectrum_file(path)
-            serial, when = read_xml_origin(path)
-        except Exception as e:
-            QMessageBox.critical(self, tr("Error loading the background"), str(e))
+        loaded = self._read_spectrum(path, tr("Error loading the background"))
+        if loaded is None:
             return
 
+        serial = loaded.serial
         other_device = bool(serial and self.device_serial and serial != self.device_serial)
         self._use_background(
-            Background(bg_e, bg_c, bg_time if (bg_time and bg_time > 0) else None,
-                       serial=serial or self.device_serial or None, measured_at=when,
+            Background(loaded.energies, loaded.counts, loaded.live_time_s,
+                       serial=serial or self.device_serial or None, measured_at=loaded.measured_at,
                        source=os.path.basename(path)),
             store=not other_device,
         )
@@ -2207,7 +2437,7 @@ class GammaSpecApp(QMainWindow):
             parts.append(tr("saved for this device") if self.background_saved else tr("this session only"))
             text = tr("<b>Active background:</b> ") + " · ".join(parts)
             warnings = []
-            if bg.is_old():
+            if bg.is_old() and not self.background_embedded:  # an old spectrum goes with an old background
                 warnings.append(tr("It is more than {n} days old: it is best to measure it again.", n=MAX_AGE_DAYS))
             if self.device_serial and self.device_energies is not None and not bg.same_calibration(self.device_energies):
                 warnings.append(tr("The calibration of the Radiacode has changed since then: it is best to measure it "
@@ -2220,7 +2450,7 @@ class GammaSpecApp(QMainWindow):
             btn.setVisible(run is not None)
         self.btn_measure_bg.setVisible(run is None)
         self.btn_forget_bg.setVisible(run is None and bg is not None)
-        for btn in (self.btn_set_bg, self.btn_load_bg):
+        for btn in (self.btn_set_bg, self.btn_load_bg, self.btn_open):
             btn.setEnabled(run is None)
         if self.worker is not None:
             self.btn_reset.setEnabled(run is None)
@@ -2229,26 +2459,50 @@ class GammaSpecApp(QMainWindow):
             self.bg_strip.style().unpolish(self.bg_strip)
             self.bg_strip.style().polish(self.bg_strip)
 
-    def export_csv(self):
+    def save_spectrum(self):
+        """As .xml, with the raw counts and the background apart, or as .csv, with what is on screen."""
+        title = tr("Save spectrum")
         if self.last_energies is None or self.last_counts is None:
-            QMessageBox.information(self, tr("Export CSV"), tr("There is no spectrum to export."))
+            QMessageBox.information(self, title, tr("There is no spectrum to save."))
             return
-
-        path, _ = QFileDialog.getSaveFileName(
-            self, tr("Save spectrum as CSV"), tr("radiacode_spectrum.csv"), "CSV (*.csv)"
+        spectrum = self._current_spectrum()  # the measurement goes on while the dialog is open
+        on_screen = self._get_effective_counts()
+        path, chosen = QFileDialog.getSaveFileName(
+            self, title, re.sub(r'[\\/:*?"<>|]', "_", spectrum.name),
+            tr("Radiacode spectrum") + " (*.xml);;" + tr("Table") + " (*.csv)",
         )
         if not path:
             return
-
-        counts_to_save = self._get_effective_counts()
+        ext = os.path.splitext(path)[1].lower()
+        if ext not in (".xml", ".csv"):
+            ext = ".csv" if "*.csv" in chosen else ".xml"
+            path += ext
         try:
+            if ext == ".xml":
+                write_xml(path, spectrum)
+                return
             with open(path, mode="w", newline="", encoding="utf-8") as f:
                 writer = csv.writer(f)
                 writer.writerow([tr("channel"), tr("energy_keV"), tr("counts")])
-                for ch, (e, c) in enumerate(zip(self.last_energies, counts_to_save)):
+                for ch, (e, c) in enumerate(zip(spectrum.energies, on_screen)):
                     writer.writerow([ch, f"{e:.2f}", f"{c:.2f}"])
-        except Exception as e:
-            QMessageBox.critical(self, tr("Error exporting"), str(e))
+        except (OSError, ValueError) as e:
+            QMessageBox.critical(self, tr("Error saving the spectrum"), str(e))
+
+    def _current_spectrum(self):
+        """The spectrum on screen and its background, with the calibration in use."""
+        serial, simulated = self.spectrum_origin
+        when = f"{datetime.fromtimestamp(self.measured_at):%Y-%m-%d_%H-%M-%S}" if self.measured_at else ""
+        spectrum = Spectrum(
+            self.last_energies, self.last_counts, self.last_duration_s,
+            self.opened_file or ("GammaNet_simulation_" if simulated else "GammaNet_") + when,
+            serial or None, self.measured_at,
+        )
+        bg = self.background
+        if bg is not None and self.bg_run is None:
+            name = bg.source if bg.source not in (SOURCE_ASSISTANT, SOURCE_CURRENT, SOURCE_SIMULATION, "") else "Background"
+            spectrum.background = Spectrum(self._background_energies(), bg.counts, bg.live_time_s, name, bg.serial, bg.measured_at)
+        return spectrum
 
     def share_spectrum(self):
         """Save the spectrum for the form and open it. Nothing is sent from here."""
@@ -2269,7 +2523,7 @@ class GammaSpecApp(QMainWindow):
         box.button(QMessageBox.StandardButton.Cancel).setText(tr("Cancel"))
         # The measurement goes on while the dialogs are open: what is saved is the spectrum of this moment
         data = shared_spectrum(self.device_energies, self.last_counts, self.last_duration_s, self.background,
-                               self.custom_cal_coeffs, APP_VERSION, self.spectrum_origin[0])
+                               None if self.opened_file else self.custom_cal_coeffs, APP_VERSION, self.spectrum_origin[0])
         box.exec()
         if box.clickedButton() is not btn_save:
             return
@@ -2356,6 +2610,11 @@ class GammaSpecApp(QMainWindow):
             self.plot_widget.removeItem(line)
         self.peak_lines.clear()
 
+    def _background_energies(self):
+        """With the same device calibration, the custom Th-232 one is valid for the background too."""
+        bg = self.background
+        return self._apply_custom_calibration(bg.energies) if bg.same_calibration(self.device_energies) else bg.energies
+
     def _get_scaled_background(self):
         """
         Return the background aligned in energy and scaled, or None if there is no background.
@@ -2363,11 +2622,7 @@ class GammaSpecApp(QMainWindow):
         """
         if self.background is None or self.last_counts is None or self.bg_run is not None:
             return None
-        bg = self.background
-        # With the same device calibration, the custom Th-232 one is valid for the background too
-        same_cal = bg.same_calibration(self.device_energies)
-        bg_energies = self._apply_custom_calibration(bg.energies) if same_cal else bg.energies
-        bg_aligned = rebin(self.last_energies, bg_energies, bg.counts)
+        bg_aligned = rebin(self.last_energies, self._background_energies(), self.background.counts)
 
         if self.chk_auto_scale.isChecked():
             auto_s = self._compute_auto_bg_scale()
@@ -2399,6 +2654,7 @@ class GammaSpecApp(QMainWindow):
 
     def _show_rate(self):
         if self._last_cpm is None:
+            self.lbl_cpm_value.setText("--")
             return
         if self.settings["rate_unit"] == "cps":
             self.lbl_cpm_value.setText(f"{self._last_cpm / 60.0:,.1f}")
@@ -2406,12 +2662,15 @@ class GammaSpecApp(QMainWindow):
             self.lbl_cpm_value.setText(f"{self._last_cpm:,.0f}")
 
     def on_new_spectrum(self, energies, counts, duration_s=0.0):
+        if self.opened_file:
+            self._close_file()
         new_calibration = self.device_energies is None or not np.array_equal(energies, self.device_energies)
         self.device_energies = energies
         self.spectrum_origin = (self.device_serial, self.worker is not None and self.worker.simulate)
         self.last_energies = self._apply_custom_calibration(energies)
         self.last_counts = counts
         self.last_duration_s = duration_s if duration_s > 0 else None
+        self.measured_at = time.time()
         self.lbl_total_value.setText(f"{int(np.sum(counts)):,}")
         self.lbl_time_value.setText(_format_duration(self.last_duration_s))
         self.plot_stack.setCurrentWidget(self.plot_widget)
@@ -2454,6 +2713,16 @@ class GammaSpecApp(QMainWindow):
         display_counts = np.clip(vis_counts, 0.1, None) if is_log else vis_counts
         smooth_level = self.slider_smooth.value()
         sigma_map = {2: 1.0, 3: 2.0, 4: 3.5, 5: 5.5}
+
+        if self.comparison is not None:
+            compared = self._get_scaled_comparison()[:len(energies)]
+            if log_mult > 1:
+                compared = compared * weight
+            if smooth_level > 1:
+                compared = gaussian_filter1d(compared, sigma=sigma_map[smooth_level], mode="nearest")
+            self.compare_curve.setData(energies, np.clip(compared, 0.1, None) if is_log else compared)
+        else:
+            self.compare_curve.setData([], [])
 
         if self.chk_show_bg.isChecked() and vis_bg is not None:
             if smooth_level > 1:
@@ -2626,6 +2895,11 @@ class GammaSpecApp(QMainWindow):
 
     def closeEvent(self, event):
         self.stop_acquisition()
+        if self._update_download is not None:
+            self._update_download.cancelled = True
+        for thread in (self._update_check, self._update_download):
+            if thread is not None:
+                thread.wait()
         if self.settings["remember_view"]:
             self.settings["view_smooth"] = self.slider_smooth.value()
             self.settings["view_log"] = self.chk_log.isChecked()
@@ -2644,4 +2918,8 @@ if __name__ == "__main__":
     apply_theme(app)
     window = GammaSpecApp()
     window.show()
+    if updater.program_dir():
+        threading.Thread(target=updater.clean_up, args=(updater.program_dir(),), daemon=True).start()
+    if window.settings["check_updates"]:
+        window.check_updates()
     sys.exit(app.exec())

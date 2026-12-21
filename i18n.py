@@ -66,7 +66,59 @@ ES = {
     "The CSV file is empty.": "El archivo CSV está vacío.",
     "Could not read numeric energy and counts columns from the CSV file.":
         "No se pudieron leer columnas numéricas de energía y cuentas en el CSV.",
-    "Unsupported format. Choose a .csv or .xml file.": "Formato no soportado. Selecciona un archivo .csv o .xml.",
+    "Unsupported format. Choose a .xml, .csv, .rcspg or .zip file.":
+        "Formato no soportado. Elige un archivo .xml, .csv, .rcspg o .zip.",
+    "The file is too big to be a spectrum.": "El archivo es demasiado grande para ser un espectro.",
+    "The .zip file could not be read: {e}": "No se pudo leer el archivo .zip: {e}",
+    "The .zip file has no spectra.": "El archivo .zip no contiene espectros.",
+    "The .xml file could not be read: {e}": "No se pudo leer el archivo .xml: {e}",
+    "The .rcspg file could not be read: it does not have the structure of a Radiacode spectrogram.":
+        "No se pudo leer el archivo .rcspg: no tiene la estructura de un espectrograma de Radiacode.",
+    "The file has {n} channels: it does not look like a gamma spectrum.":
+        "El archivo tiene {n} canales: no parece un espectro gamma.",
+    "The file has counts or energies that are not valid.": "El archivo tiene cuentas o energías que no son válidas.",
+    "The energies of the file do not increase from one channel to the next.":
+        "Las energías del archivo no aumentan de un canal al siguiente.",
+    "The file has channels but no energy calibration. Export the spectrum as .xml, which includes it.":
+        "El archivo tiene canales, pero no la calibración en energía. Exporta el espectro como .xml, que la incluye.",
+    "Radiacode spectra ({types})": "Espectros de Radiacode ({types})",
+    "Open spectrum…": "Abrir espectro…",
+    "Open spectrum": "Abrir espectro",
+    "Opens a spectrum saved with a Radiacode (.xml, .csv, .rcspg or .zip) to analyse it. You can also drop the file on the window":
+        "Abre un espectro guardado con un Radiacode (.xml, .csv, .rcspg o .zip) para analizarlo. También puedes "
+        "arrastrar el archivo a la ventana",
+    "Error opening the spectrum": "Error al abrir el espectro",
+    "Choose a spectrum": "Elige un espectro",
+    "The file has {n} spectra:": "El archivo tiene {n} espectros:",
+    "● Saved spectrum": "● Espectro guardado",
+    "The file does not say how long the measurement took, so the background is not subtracted. To subtract it, set the x factor by hand (sample time divided by background time) and tick Subtract.":
+        "El archivo no indica cuánto duró la medida, así que no se resta el fondo. Para restarlo, ajusta el factor x "
+        "a mano (tiempo de la muestra dividido entre tiempo del fondo) y marca Restar.",
+    "Check for updates": "Buscar actualizaciones",
+    "When the app opens, asks GitHub whether there is a new version. It sends no data about you or your measurements.":
+        "Al abrir la app, pregunta a GitHub si hay una versión nueva. No envía datos sobre ti ni sobre tus medidas.",
+    "You have the latest version ({v}).": "Tienes la última versión ({v}).",
+    "Could not check for a new version: {e}": "No se pudo comprobar si hay una versión nueva: {e}",
+    "What's new": "Novedades",
+    "Not now": "Ahora no",
+    "Update": "Actualización",
+    "Update ({mb} MB)": "Actualizar ({mb} MB)",
+    "Download page": "Página de descarga",
+    "Restart and update": "Reiniciar y actualizar",
+    "<b>GammaNet {v} is available.</b> You have {mine}.": "<b>GammaNet {v} está disponible.</b> Tienes la {mine}.",
+    "<b>Downloading GammaNet {v}:</b> {percent}%. You can go on measuring.":
+        "<b>Descargando GammaNet {v}:</b> {percent}%. Puedes seguir midiendo.",
+    "<b>GammaNet {v} is ready.</b> The app will close and open again in a few seconds.":
+        "<b>GammaNet {v} está lista.</b> La app se cerrará y volverá a abrirse en unos segundos.",
+    "The new version could not be downloaded: {e}\n\nTry again later, or download it from:\n{url}":
+        "No se pudo descargar la versión nueva: {e}\n\nPrueba más tarde o descárgala de:\n{url}",
+    "The background is being measured. Finish or cancel it before updating.":
+        "Se está midiendo el fondo. Termínalo o cancélalo antes de actualizar.",
+    "The update could not start: {e}": "No se pudo iniciar la actualización: {e}",
+    "The previous version is still open.": "La versión anterior sigue abierta.",
+    "GammaNet could not be updated, and the version you had is still there. Close every GammaNet window and try again, or download the new version from:\n{url}\n\nDetails: {e}":
+        "No se pudo actualizar GammaNet, y se mantiene la versión que tenías. Cierra todas las ventanas de GammaNet y "
+        "prueba otra vez, o descarga la versión nueva de:\n{url}\n\nDetalles: {e}",
     "The 'radiacode' library is not installed.": "La librería 'radiacode' no está instalada.",
     "Settings": "Ajustes",
     "Restore defaults": "Restaurar valores",
@@ -132,8 +184,8 @@ ES = {
     "Use current": "Fijar actual",
     "Uses the spectrum being measured as the background": "Usa el espectro que se está midiendo como fondo",
     "Load file": "Cargar archivo",
-    "Load a background spectrum from a .csv or .xml file (Radiacode)":
-        "Cargar un espectro de fondo desde archivo .csv o .xml (Radiacode)",
+    "Load a background spectrum from a Radiacode file (.xml, .csv, .rcspg or .zip)":
+        "Cargar un espectro de fondo desde un archivo de Radiacode (.xml, .csv, .rcspg o .zip)",
     "Subtract": "Restar",
     "Show": "Mostrar",
     "Auto scale": "Auto-escala",
@@ -144,7 +196,18 @@ ES = {
     "Boost": "Realce",
     "Visual only, in log mode: multiplies by energy to highlight weak and high-energy peaks (K-40, Bi-214, Tl-208)":
         "Solo visual en modo Log: multiplica por energía para resaltar picos débiles y de alta energía (K-40, Bi-214, Tl-208)",
-    "Export CSV": "Exportar CSV",
+    "Save…": "Guardar…",
+    "Saves the spectrum as a Radiacode .xml, which keeps everything, or as a .csv table":
+        "Guarda el espectro como .xml de Radiacode, que lo conserva todo, o como tabla .csv",
+    "Compare": "Comparar",
+    "Compare…": "Comparar…",
+    "Stop comparing": "Quitar comparación",
+    "Draws another saved spectrum over this one, scaled to the same measurement time":
+        "Dibuja otro espectro guardado encima de este, escalado al mismo tiempo de medida",
+    "Open or measure a spectrum first.": "Primero abre o mide un espectro.",
+    "Spectrum to compare with": "Espectro con el que comparar",
+    "The calibration of this spectrum does not fit in a Radiacode .xml file. Save it as .csv.":
+        "La calibración de este espectro no cabe en un .xml de Radiacode. Guárdalo como .csv.",
     "Calibration": "Calibración",
     "Calibrate with Th-232…": "Calibrar con Th-232…",
     "Adjusts the energy calibration using the peaks of natural Th-232 (238.6, 583.2, 911.2, 2614.5 keV)":
@@ -162,8 +225,8 @@ ES = {
     "Counts": "Cuentas",
     "Gamma spectrum": "Espectro gamma",
     "No spectrum yet": "Todavía no hay ningún espectro",
-    "Connect the Radiacode over USB or start a simulation to begin measuring.":
-        "Conecta el Radiacode por USB o inicia una simulación para empezar a medir.",
+    "Connect the Radiacode over USB, open a saved spectrum or start a simulation.":
+        "Conecta el Radiacode por USB, abre un espectro guardado o inicia una simulación.",
     "Estimated dose": "Dosis estimada",
     "Total counts": "Cuentas totales",
     "Measurement time": "Tiempo de medida",
@@ -185,8 +248,6 @@ ES = {
     "There is no spectrum yet to use as the background.":
         "Todavía no hay datos de espectro para fijar como fondo.",
     "Load background spectrum": "Cargar espectro de fondo",
-    "Spectra (*.csv *.xml);;CSV (*.csv);;XML (*.xml);;All files (*.*)":
-        "Espectros (*.csv *.xml);;CSV (*.csv);;XML (*.xml);;Todos (*.*)",
     "Error loading the background": "Error al cargar fondo",
     "Background from another device": "Fondo de otro equipo",
     "This background was measured with another Radiacode. It will be used now, but not saved. It is best to measure the background with the connected device.":
@@ -216,9 +277,11 @@ ES = {
     "<b>Active background:</b> ": "<b>Fondo activo:</b> ",
     "The calibration of the Radiacode has changed since then: it is best to measure it again.":
         "La calibración del Radiacode ha cambiado desde entonces: conviene repetirlo.",
-    "There is no spectrum to export.": "No hay espectro cargado para exportar.",
-    "Save spectrum as CSV": "Guardar espectro como CSV",
-    "radiacode_spectrum.csv": "espectro_radiacode.csv",
+    "There is no spectrum to save.": "No hay ningún espectro para guardar.",
+    "Save spectrum": "Guardar espectro",
+    "Radiacode spectrum": "Espectro de Radiacode",
+    "Table": "Tabla",
+    "Error saving the spectrum": "Error al guardar el espectro",
     "channel": "canal",
     "energy_keV": "energia_keV",
     "counts": "cuentas",

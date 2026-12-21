@@ -35,7 +35,7 @@ class Strict(dict):
 class Translations(unittest.TestCase):
     def test_every_text_in_the_code_is_translated(self):
         nodes = []
-        for name in ("app-v20.py", "about.py"):
+        for name in ("app-v20.py", "about.py", "spectra.py", "updater.py"):
             with open(os.path.join(REPO, name), encoding="utf-8") as f:
                 nodes += ast.walk(ast.parse(f.read()))
         found = set()

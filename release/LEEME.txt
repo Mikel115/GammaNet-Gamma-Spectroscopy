@@ -2,8 +2,8 @@
 
 1. Extrae todo el .zip en una carpeta. No abras el programa desde dentro del .zip.
 2. Abre GammaNet.exe. Déjalo en su carpeta, junto a "_internal".
-3. Pulsa "Connect USB" con tu Radiacode conectado, o "Simulation" para probarlo
-   sin detector.
+3. Pulsa "Connect USB" con tu Radiacode conectado, "Open spectrum" para analizar
+   uno guardado (.xml, .csv, .rcspg), o "Simulation" para probarlo sin detector.
 
 No hace falta instalar Python ni nada más.
 
@@ -21,6 +21,10 @@ La primera vez, Windows puede decir que protegió tu PC, porque el programa no
 tiene firma digital. Si lo descargaste de la página oficial, elige
 "Más información" y "Ejecutar de todas formas":
 https://github.com/Mikel115/GammaNet-Gamma-Spectroscopy
+
+ACTUALIZACIONES: al abrirse, GammaNet pregunta a GitHub si hay una versión nueva
+y se ofrece a instalarla. No envía datos sobre ti ni sobre tus medidas. Puedes
+desactivarlo en los ajustes.
 
 Idioma: la aplicación empieza en inglés. Para cambiarlo, abre los ajustes (el
 engranaje) y elige "Español" en "Language".

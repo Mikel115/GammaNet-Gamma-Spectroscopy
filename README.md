@@ -7,7 +7,7 @@
 
 <h1 align="center">GammaNet</h1>
 
-GammaNet is a desktop application that reads the gamma spectrum of a detector over USB and identifies isotopes in real time. It combines a neural network (CNN), which recognises the whole spectrum, with rules that compare the peaks against a library of gamma lines.
+GammaNet is a desktop application that reads the gamma spectrum of a Radiacode over USB, or from a saved file, and identifies isotopes in real time. It combines a neural network (CNN), which recognises the whole spectrum, with rules that compare the peaks against a library of gamma lines.
 
 ![The application in simulation mode, with Cs-137 and K-40](docs/screenshot.png)
 
@@ -26,13 +26,22 @@ GammaNet is a desktop application that reads the gamma spectrum of a detector ov
 - Detects peaks and compares them with 196 gamma and X-ray lines from 51 labels (isotopes and artefacts).
 - Remembers your own background for each Radiacode and subtracts it, scaled by time. It can be measured in the app or loaded from an `.xml` or `.csv` file.
 - Recalibrates the energy with a natural Th-232 sample.
-- Exports the spectrum to CSV.
+- Opens spectra saved with the Radiacode apps and analyses them without a detector.
+- Compares two spectra on the same plot, scaled by time.
+- Saves the spectrum as a Radiacode `.xml` or as CSV.
+- Tells you when there is a new version and, on Windows, installs it.
 
 ## Download for Windows
 
 Download the Windows `.zip` of the [latest release](https://github.com/Mikel115/GammaNet-Gamma-Spectroscopy/releases/latest), extract it and open `GammaNet.exe`. You do not need Python. The program has no digital signature, so Windows may show a warning the first time: choose **More info** and **Run anyway**.
 
 Official builds are published only in the Releases of this repository, with their SHA-256 hash. Do not trust copies from other sites. If you prefer to run the code you have reviewed, follow the steps below.
+
+### Updates
+
+When it opens, GammaNet asks GitHub for the latest release, and shows a notice if it is newer than yours. **Update** downloads the `.zip`, checks its SHA-256 against the one GitHub publishes, and extracts it. **Restart and update** then replaces the program files and opens the new version. If anything fails, the version you had stays. Your settings, calibration and backgrounds are not touched.
+
+The request to GitHub carries no data about you, your device or your measurements, but GitHub sees your IP address, as with any web page. You can turn the check off in the settings, and look for updates by hand in the **?** menu. When you run the app from the code, or from a folder where it cannot write, the notice only links to the download page. Versions before 0.3.0 do not have this function: update them by hand.
 
 ### USB driver on Windows
 
@@ -73,15 +82,35 @@ python app-v20.py
 3. Place the sample and let counts accumulate. Below about 10,000 counts, the results are unreliable.
 4. Compare the tables on the right. A result is more solid when the CNN and the peaks agree.
 
-**Clear** also erases the spectrum accumulated in the Radiacode. Export it first if you want to keep it.
+**Clear** also erases the spectrum accumulated in the Radiacode. Save it first if you want to keep it.
+
+### Saved spectra
+
+Press **Open spectrum…** (Ctrl+O), or drop the file on the window. The analysis is the same as in a live measurement.
+
+| File | Contents |
+|---|---|
+| `.xml` | Spectrum with its calibration, time, serial number and, if it has one, its background. The best option |
+| `.csv` | Energies and counts. The time is only known if it is in the name, as the Radiacode app writes it (`…_1426s.csv`) |
+| `.rcspg` | Spectrogram: its samples are added up into one spectrum |
+| `.zip` | Several of the above, to choose one |
+
+- The background is the one saved in the file or, if there is none, the one you have stored for the device with that serial number.
+- If the file does not say how long the measurement took, the background is not subtracted until you set the factor by hand.
+- A file is shown with its own calibration. The Th-232 one is only applied to live measurements.
+- Opening a file stops reading the Radiacode, which keeps accumulating. Press **Connect USB** to go back to it.
+
+**Compare…**, above the plot, draws another saved spectrum over the current one, scaled to the same measurement time (or to the same counts, if a time is unknown). If the background is being subtracted, it is subtracted from both.
+
+**Save…** writes a Radiacode `.xml` with the raw counts, the calibration in use, the time, the background and the serial number of the device; or a `.csv` table with the spectrum as it is on screen.
 
 ### Settings
 
-The gear in the top right corner opens the settings: language, reading interval, count rate unit, confirmation before clearing, plot elements and minimum peak significance. Changes apply immediately and are saved in `settings.json` (next to the code or, in the `.exe` version, in `%APPDATA%\GammaNet`). The measurement does not stop while the page is open.
+The gear in the top right corner opens the settings: language, check for updates, reading interval, count rate unit, confirmation before clearing, plot elements and minimum peak significance. Changes apply immediately and are saved in `settings.json` (next to the code or, in the `.exe` version, in `%APPDATA%\GammaNet`). The measurement does not stop while the page is open.
 
 ### Help
 
-The **?** button, next to the gear, opens **About GammaNet**: version, author and license. The menu also has a link to support the project, **☕ Support GammaNet**, which opens [Ko-fi](https://ko-fi.com/gammanet). The address is `DONATE_URL` in `about.py`; if it is empty, the link is hidden.
+The **?** button, next to the gear, opens **About GammaNet**: version, author and license. The menu also has **Check for updates** and a link to support the project, **☕ Support GammaNet**, which opens [Ko-fi](https://ko-fi.com/gammanet). The address is `DONATE_URL` in `about.py`; if it is empty, the link is hidden.
 
 Two more entries open forms (`FEEDBACK_URL` and `SPECTRUM_URL` in `about.py`):
 
@@ -149,6 +178,8 @@ The result is in `dist/`: the program folder and the `.zip` to publish. `GammaNe
 | `about.py` | "About" dialog, version and donations link |
 | `i18n.py` | Interface texts in English and Spanish |
 | `share.py` | File for sharing a spectrum |
+| `spectra.py` | Reading and writing of spectrum files |
+| `updater.py` | Search and installation of new versions |
 | `background.py` | Storage and use of the user's background, and peak detection |
 | `release/` | Packaging of the Windows version |
 | `tests/` | Tests: `python -m unittest discover tests` |
@@ -162,7 +193,9 @@ The result is in `dist/`: the program folder and the `.zip` to publish. `GammaNe
 
 The gamma lines come from ENSDF: *From ENSDF database as of December 20, 2026. Version available at http://www.nndc.bnl.gov/ensarchivals/*. They are downloaded through the IAEA LiveChart API and recalculated with `python tools/ensdf_lines.py`.
 
-Radiacode `.xml` files include the serial number of the device. Those you copy into `bench/data/` are kept out of Git; check any others before sharing them.
+Radiacode `.xml` files include the serial number of the device. So do those saved by GammaNet. Those you copy into `bench/data/` are kept out of Git; check any others before sharing them.
+
+The structure of the `.rcspg` files was learnt from [radiacode-tools](https://github.com/ckuethe/radiacode-tools), by Chris Kuethe.
 
 ## Support and feedback
 
