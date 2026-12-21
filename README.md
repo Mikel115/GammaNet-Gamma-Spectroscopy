@@ -22,14 +22,15 @@ GammaNet is a desktop application that reads the gamma spectrum of a Radiacode o
 ## What it does
 
 - Shows the live spectrum, with the counts, the measurement time and the estimated dose.
-- Gives the five most likely sources according to the CNN, which distinguishes 30 classes: single isotopes, natural series (Th-232, U-238, Ra-226), purified uranium, and fission or activation mixtures.
-- Detects peaks and compares them with 196 gamma and X-ray lines from 51 labels (isotopes and artefacts).
-- Remembers your own background for each Radiacode and subtracts it, scaled by time. It can be measured in the app or loaded from an `.xml` or `.csv` file.
-- Recalibrates the energy with a natural Th-232 sample.
-- Opens spectra saved with the Radiacode apps and analyses them without a detector.
+- Opens spectra saved with the Radiacode apps (`.xml`, `.csv`, `.rcspg`) and analyses them without a detector.
 - Compares two spectra on the same plot, scaled by time.
 - Saves the spectrum as a Radiacode `.xml` or as CSV.
+- Gives the five most likely sources according to the CNN, which distinguishes 30 classes: single isotopes, natural series (Th-232, U-238, Ra-226), purified uranium, and fission or activation mixtures.
+- Detects peaks and compares them with 196 gamma and X-ray lines from 51 labels (isotopes and artefacts).
+- Remembers your own background for each Radiacode and subtracts it, scaled by time. It can be measured in the app or loaded from a file.
+- Recalibrates the energy with a natural Th-232 sample.
 - Tells you when there is a new version and, on Windows, installs it.
+- Is available in English and Spanish.
 
 ## Download for Windows
 
@@ -76,7 +77,7 @@ pip install libusb-package
 python app-v20.py
 ```
 
-1. Press **Connect USB**, or **Simulation** to try the app without a detector.
+1. Press **Connect USB**. Without a detector, open a [saved spectrum](#saved-spectra), or press **Simulation** to try the app.
 2. Measure your own background the first time (see [below](#your-own-background)). The app loads it by itself whenever you connect that Radiacode.
 3. Place the sample and let counts accumulate. Below about 10,000 counts, the results are unreliable.
 4. Compare the tables on the right. A result is more solid when the CNN and the peaks agree.
@@ -118,7 +119,7 @@ Two more entries open forms (`FEEDBACK_URL` and `SPECTRUM_URL` in `about.py`):
 
 ### Your own background
 
-The background depends on the place and on the detector, so nobody else's is valid for you. With the Radiacode connected, press **Measure background…**, move any source at least 2 metres away and choose a time; several hours are recommended. Starting **erases the spectrum accumulated in the Radiacode**. You can also use the current spectrum (**Use current**) or a file (**Load file**).
+The background depends on the place and on the detector, so nobody else's is valid for you. With the Radiacode connected, press **Measure background…**, move any source at least 2 metres away and choose a time; several hours are recommended. Starting **erases the spectrum accumulated in the Radiacode**. You can also use the current spectrum (**Use current**) or a file (**Load file**), in any of the formats of the [saved spectra](#saved-spectra).
 
 It is stored for that serial number in your user configuration folder (`%APPDATA%\GammaNet` on Windows), outside the repository. The app tells you when there is no background, when it is more than 30 days old and when the calibration of the device has changed.
 
@@ -126,7 +127,7 @@ With a background, the plot and the rules use the subtracted spectrum. The CNN a
 
 ### Th-232 calibration
 
-With a natural Th-232 spectrum on screen, open **Calibration** and choose **Calibrate with Th-232…**. The app looks for the 238.6, 583.2, 911.2 and 2614.5 keV lines, and shows the error before and after so you can decide whether to apply it. It is saved in `calibration.json`, in the same folder as the settings; **Restore original calibration** removes it.
+With a live measurement of natural Th-232 on screen (not a saved file), open **Calibration** and choose **Calibrate with Th-232…**. The app looks for the 238.6, 583.2, 911.2 and 2614.5 keV lines, and shows the error before and after so you can decide whether to apply it. It is saved in `calibration.json`, in the same folder as the settings; **Restore original calibration** removes it.
 
 Check it with another source: in our test it reduced the error with Th-232, but worsened three of the four lines measured in Ra-226.
 
@@ -149,6 +150,7 @@ Details: [real spectra](bench/results/report.md), [synthetic test](bench/results
 This section documents how the model was made. The [license](#license) does not allow modified versions of the code or the model.
 
 ```powershell
+pip install torch
 python train_cnn_gpu_chains_3.py
 ```
 

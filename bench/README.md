@@ -1,6 +1,6 @@
 # Benchmark with real spectra
 
-Measures the CNN (`gamma_cnn.pt`) and the rules (`isotopes.py`) with **real** Radiacode spectra,
+Measures the CNN (`gamma_cnn.npz`) and the rules (`isotopes.py`) with **real** Radiacode spectra,
 using the same code as the app (`app-v20.py`): the same file reader, the same CNN preprocessing
 and the same Th-232 self-calibration.
 
@@ -14,7 +14,7 @@ and the same Th-232 self-calibration.
    - `Fondo.xml`: long environmental background, without a sample ("fondo" is Spanish for background)
 
    They are not uploaded to the repository (`.gitignore`), because the files contain the serial number of the device.
-2. Install the dependencies: `pip install -r requirements.txt torch matplotlib`
+2. Install the dependencies: `pip install -r requirements.txt torch matplotlib` (PyTorch is used by the simulator, not by the app)
 3. Run: `python bench/run_bench.py`
 
 The script writes `bench/results/report.md` and its plots. It takes less than a minute on a CPU.
