@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Suggestion or question
+    url: https://tally.so/r/aOxWOy
+    about: Send ideas, questions and license requests with the feedback form. No GitHub account needed.
+  - name: Share a spectrum
+    url: https://tally.so/r/rDKXOp
+    about: Send a measured spectrum. In the app, use "Share a spectrum" in the ? menu to create the file.
