@@ -100,7 +100,7 @@ Below 1,000 counts it says nothing. It also says how many counts are missing, an
 
 ### Possible pure beta emitter
 
-Emitters such as Sr-90/Y-90 give no useful gamma peaks, only a continuous excess: betas that enter the detector and bremsstrahlung. If your background is loaded, the excess is large (at least 30% and 40 sigma) and there is no peak above 40 keV, the verdict is **Possible pure beta emitter**, in a purple card of its own because no isotope has been identified, whatever the network says: in short measurements it sometimes sees gamma sources in that continuum. It does not say which isotope it is, and a gamma source behind a thick shield can look the same. It has only been tried with one source, the Sr-90 check source of a DP-5V.
+Emitters such as Sr-90/Y-90 give no useful gamma peaks, only a continuous excess: betas that enter the detector and bremsstrahlung. If your background is loaded, the excess is large (at least 30% and 40 sigma) and there is no peak above 40 keV, the verdict is **Possible pure beta emitter**, in a card of its own because no isotope has been identified, whatever the network says: in short measurements it sometimes sees gamma sources in that continuum. It does not say which isotope it is, and a gamma source behind a thick shield can look the same. It has only been tried with one source, the Sr-90 check source of a DP-5V.
 
 ### Area of the peaks
 
