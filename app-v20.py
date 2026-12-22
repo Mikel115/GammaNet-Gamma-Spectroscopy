@@ -334,7 +334,8 @@ QFrame#bgStrip {{
 QFrame#bgStrip[state="warn"] {{ background-color: #2a2110; border-color: #6f5518; }}
 QFrame#bgStrip[state="alarm"] {{ background-color: #3d1614; border-color: #b3342e; }}
 QFrame#bgStrip[state="ok"] {{ background-color: #14301f; border-color: #246b40; }}
-QLabel#verdict {{ font-size: 20px; font-weight: 600; }}
+QLabel#verdictTitle {{ font-size: 15px; font-weight: 600; }}
+QLabel#verdict {{ font-size: 16px; font-weight: 500; }}
 QLabel#level {{ border-radius: 10px; padding: 2px 10px; font-size: 12px; font-weight: 600;
     background-color: {C_RAISED}; color: {C_TEXT_DIM}; }}
 QLabel#level[state="high"] {{ background-color: #14301f; color: #5fd38a; }}
@@ -1790,8 +1791,8 @@ class GammaSpecApp(QMainWindow):
         verdict_layout.setSpacing(4)
         verdict_row = QHBoxLayout()
         verdict_row.setSpacing(12)
-        self.lbl_verdict_title = self.texts.label(QLabel(), "Isotope identification")
-        self.lbl_verdict_title.setObjectName("dim")
+        self.lbl_verdict_title = self.texts.label(QLabel(), "Identified isotope(s)")
+        self.lbl_verdict_title.setObjectName("verdictTitle")
         self.lbl_verdict = QLabel()
         self.lbl_verdict.setObjectName("verdict")
         self.lbl_verdict.setWordWrap(True)

@@ -137,7 +137,7 @@ ES = {
         "Faltan {n} cuentas para un resultado fiable{wait}.",
     "Show in folder": "Mostrar en la carpeta",
     "The folder no longer exists: {path}": "La carpeta ya no existe: {path}",
-    "Isotope identification": "Identificación de isótopos",
+    "Identified isotope(s)": "Isótopo(s) identificado(s)",
     "High confidence": "Confianza alta",
     "Medium confidence": "Confianza media",
     "Low confidence": "Confianza baja",
