@@ -100,7 +100,7 @@ Below 1,000 counts it says nothing. It also says how many counts are missing, an
 
 ### Scheduled measurement
 
-It stops the measurement at the time or the number of counts you choose, warns you and, if you want, saves the spectrum as `.xml`. If the connection fails before, it saves what there is. If you do not start from zero, what is already measured counts too. The Radiacode itself goes on accumulating.
+It stops the measurement at the time or the number of counts you choose, shows at about what time it will end, warns you and, if you want, saves the spectrum as `.xml`. If the connection fails before, it saves what there is. If you do not start from zero, what is already measured counts too. The Radiacode itself goes on accumulating.
 
 ### Time plot and alarm
 

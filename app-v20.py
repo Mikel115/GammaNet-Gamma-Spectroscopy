@@ -26,7 +26,7 @@ import re
 import threading
 import time
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from collections import deque
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
@@ -337,8 +337,8 @@ QLabel#verdict {{ font-size: 20px; font-weight: 600; }}
 QLabel#level {{ border-radius: 10px; padding: 2px 10px; font-size: 12px; font-weight: 600;
     background-color: {C_RAISED}; color: {C_TEXT_DIM}; }}
 QLabel#level[state="high"] {{ background-color: #14301f; color: #5fd38a; }}
-QLabel#level[state="medium"] {{ background-color: #33270d; color: #efbe55; }}
-QLabel#level[state="low"] {{ background-color: #3a2417; color: #f0a06f; }}
+QLabel#level[state="medium"] {{ background-color: #3a260c; color: #f5a03c; }}
+QLabel#level[state="low"] {{ background-color: #3d1a1a; color: #ff7b72; }}
 QFrame#bgStrip[state="busy"] {{ background-color: #12263d; border-color: #24558a; }}
 QPushButton {{
     background-color: {C_RAISED};
@@ -1781,6 +1781,8 @@ class GammaSpecApp(QMainWindow):
         verdict_layout.setSpacing(4)
         verdict_row = QHBoxLayout()
         verdict_row.setSpacing(12)
+        self.lbl_verdict_title = self.texts.label(QLabel(), "Isotope identification")
+        self.lbl_verdict_title.setObjectName("dim")
         self.lbl_verdict = QLabel()
         self.lbl_verdict.setObjectName("verdict")
         self.lbl_verdict.setWordWrap(True)
@@ -1791,6 +1793,7 @@ class GammaSpecApp(QMainWindow):
         self.lbl_reasons = QLabel()
         self.lbl_reasons.setObjectName("dim")
         self.lbl_reasons.setWordWrap(True)
+        verdict_layout.addWidget(self.lbl_verdict_title)
         verdict_layout.addLayout(verdict_row)
         verdict_layout.addWidget(self.lbl_reasons)
         self.verdict_card.hide()
@@ -3168,9 +3171,14 @@ class GammaSpecApp(QMainWindow):
             """What is already measured counts too, unless it starts from zero: it could end at once."""
             seconds, total = self._measured()
             reached = seconds >= minutes.value() * 60.0 if unit.currentIndex() == 0 else total >= counts.value()
-            note.setVisible(not erase.isChecked())
-            note.setText(tr("What is already measured counts: {time}, {n} counts.", time=_format_duration(seconds),
-                            n=self._number(total)) + (" " + tr("Choose more than that.") if reached else ""))
+            by_time = unit.currentIndex() == 0
+            target = minutes.value() * 60.0 if by_time else counts.value()
+            done = 0.0 if erase.isChecked() else seconds if by_time else total
+            lines = [] if erase.isChecked() else [
+                tr("What is already measured counts: {time}, {n} counts.", time=_format_duration(seconds),
+                   n=self._number(total)) + (" " + tr("Choose more than that.") if reached else "")]
+            lines.append(self._finish_time(done, target, by_time))
+            note.setText("\n".join(filter(None, lines)))
             buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(erase.isChecked() or not reached)
         for signal in (minutes.valueChanged, counts.valueChanged, unit.currentIndexChanged, erase.toggled):
             signal.connect(check)
@@ -3209,6 +3217,19 @@ class GammaSpecApp(QMainWindow):
         seconds, counts = self._measured() if run["started"] else (0.0, 0.0)
         done = seconds if run["seconds"] else counts
         return done, run["seconds"] or run["counts"]
+
+    def _finish_time(self, done, target, by_time):
+        """When it will end, by the clock of the computer. With counts, if the rate stays as it is now."""
+        if done >= target or not (by_time or self._last_cpm):
+            return ""
+        now = datetime.now()
+        try:
+            end = now + timedelta(seconds=(target - done) if by_time else (target - done) / self._last_cpm * 60)
+        except OverflowError:
+            return ""
+        end += timedelta(seconds=30)  # to the nearest minute
+        return tr("Approximate end: {time}.",
+                  time=end.strftime("%H:%M" if end.date() == now.date() else "%Y-%m-%d %H:%M"))
 
     def _check_timed_run(self):
         if self.timed_run is None:
@@ -3270,6 +3291,9 @@ class GammaSpecApp(QMainWindow):
                 tr("<b>Scheduled measurement:</b> {done} of {target}.", done=show(done), target=show(target))
                 if self.timed_run["seconds"] else
                 tr("<b>Scheduled measurement:</b> {done} of {target} counts.", done=show(done), target=show(target)))
+            finish = self._finish_time(done, target, bool(self.timed_run["seconds"]))
+            if finish:
+                self.lbl_timed.setText(f"{self.lbl_timed.text()} {finish}")
             self.btn_timed_close.setText(tr("Cancel"))
             self._set_state(self.timed_strip, "busy")
         elif result is not None:

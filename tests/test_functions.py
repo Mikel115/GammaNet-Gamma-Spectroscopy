@@ -158,6 +158,21 @@ class Window(unittest.TestCase):
         w.btn_timed_close.click()
         self.assertTrue(w.timed_strip.isHidden())
 
+    def test_time_of_the_end(self):
+        w = self.window
+        fixed = datetime.datetime(2026, 1, 1, 23, 0)
+        with mock.patch.object(C.app, "datetime", mock.Mock(now=lambda: fixed)):
+            self.assertIn("end: 23:30.", w._finish_time(600, 2400, True))
+            self.assertIn("end: 2026-01-02 00:10.", w._finish_time(0, 4200, True))
+            self.assertEqual(w._finish_time(0, 5000, False), "")  # the rate is not known yet
+            w._last_cpm = 100.0
+            self.assertIn("end: 23:40.", w._finish_time(1000, 5000, False))
+            w._last_cpm = 1e-9
+            self.assertEqual(w._finish_time(0, 1e9, False), "")
+            self.assertEqual(w._finish_time(60, 60, True), "")
+            self.schedule(unit=0, minutes=10.0, erase=True)
+            self.assertIn("end: 23:10.", w.lbl_timed.text())
+
     def test_dialog_does_not_start_what_is_already_reached(self):
         from PySide6 import QtWidgets
         w, seen = self.window, []

@@ -135,6 +135,7 @@ ES = {
         "{names} puede venir del fondo natural: mide el tuyo para saberlo.",
     "{n} more counts are needed for a reliable result{wait}.":
         "Faltan {n} cuentas para un resultado fiable{wait}.",
+    "Isotope identification": "Identificación de isótopos",
     "High confidence": "Confianza alta",
     "Medium confidence": "Confianza media",
     "Low confidence": "Confianza baja",
@@ -147,6 +148,7 @@ ES = {
     "Start from zero (erases the spectrum accumulated in the Radiacode)":
         "Empezar de cero (borra el espectro acumulado en el Radiacode)",
     "What is already measured counts: {time}, {n} counts.": "Lo ya medido cuenta: {time}, {n} cuentas.",
+    "Approximate end: {time}.": "Fin aproximado: {time}.",
     "Choose more than that.": "Elige más que eso.",
     "Save the spectrum when it finishes, in:": "Guardar el espectro al terminar, en:",
     "Change…": "Cambiar…",
