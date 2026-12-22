@@ -26,8 +26,8 @@ ACTUALIZACIONES: al abrirse, GammaNet pregunta a GitHub si hay una versión nuev
 y se ofrece a instalarla. No envía datos sobre ti ni sobre tus medidas. Puedes
 desactivarlo en los ajustes.
 
-Idioma: la aplicación empieza en inglés. Para cambiarlo, abre los ajustes (el
-engranaje) y elige "Español" en "Language".
+Idioma: la aplicación empieza en inglés. Para cambiarlo, abre "Settings", abajo en
+la barra lateral, y elige "Español" en "Language".
 
 Tus ajustes, la calibración y los fondos se guardan en %APPDATA%\GammaNet. Para
 desinstalar, borra la carpeta del programa y, si quieres, también esa.

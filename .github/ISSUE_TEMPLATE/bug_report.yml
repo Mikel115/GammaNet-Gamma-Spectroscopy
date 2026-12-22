@@ -10,8 +10,8 @@ body:
     id: version
     attributes:
       label: GammaNet version
-      description: You can see it in the ? menu, About GammaNet.
-      placeholder: 0.3.0-beta
+      description: You can see it in the Help menu, About GammaNet.
+      placeholder: 0.4.0-beta
     validations:
       required: true
   - type: dropdown

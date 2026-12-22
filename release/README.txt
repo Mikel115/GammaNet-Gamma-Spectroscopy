@@ -27,8 +27,8 @@ UPDATES: when it opens, GammaNet asks GitHub whether there is a new version and
 offers to install it. It sends no data about you or your measurements. You can
 turn it off in the settings.
 
-Language: the app starts in English. To change it, open the settings (the gear)
-and choose "Español" in "Language".
+Language: the app starts in English. To change it, open "Settings", at the bottom
+of the side bar, and choose "Español" in "Language".
 
 Your settings, calibration and backgrounds are kept in %APPDATA%\GammaNet. To
 uninstall, delete the folder of the program and, if you want, that one too.
