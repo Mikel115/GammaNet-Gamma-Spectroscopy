@@ -121,6 +121,8 @@ ES = {
         "prueba otra vez, o descarga la versión nueva de:\n{url}\n\nDetalles: {e}",
     "The 'radiacode' library is not installed.": "La librería 'radiacode' no está instalada.",
     "Settings": "Ajustes",
+    "Show the side bar": "Mostrar la barra lateral",
+    "Hide the side bar": "Ocultar la barra lateral",
     "Restore defaults": "Restaurar valores",
     "Goes back to the default settings. Does not change the calibration or the language.":
         "Vuelve a los ajustes predeterminados. No cambia la calibración ni el idioma.",

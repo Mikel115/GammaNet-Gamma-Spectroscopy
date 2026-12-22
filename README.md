@@ -42,7 +42,7 @@ Official builds are published only in the Releases of this repository, with thei
 
 When it opens, GammaNet asks GitHub for the latest release, and shows a notice if it is newer than yours. **Update** downloads the `.zip`, checks its SHA-256 against the one GitHub publishes, and extracts it. **Restart and update** then replaces the program files and opens the new version. If anything fails, the version you had stays. Your settings, calibration and backgrounds are not touched.
 
-The request to GitHub carries no data about you, your device or your measurements, but GitHub sees your IP address, as with any web page. You can turn the check off in the settings, and look for updates by hand in the **?** menu. When you run the app from the code, or from a folder where it cannot write, the notice only links to the download page. Versions before 0.3.0 do not have this function: update them by hand.
+The request to GitHub carries no data about you, your device or your measurements, but GitHub sees your IP address, as with any web page. You can turn the check off in the settings, and look for updates by hand in the **Help** menu. When you run the app from the code, or from a folder where it cannot write, the notice only links to the download page. Versions before 0.3.0 do not have this function: update them by hand.
 
 ### USB driver on Windows
 
@@ -84,6 +84,10 @@ python app-v20.py
 
 **Clear** also erases the spectrum accumulated in the Radiacode. Save it first if you want to keep it.
 
+### Side bar
+
+The button with three lines, in the top left corner, shows and hides the side bar (also Ctrl+B). It has the options for the spectrum, the background and the calibration, and below them the settings and the help. The app remembers whether you left it open.
+
 ### Saved spectra
 
 Press **Open spectrum…** (Ctrl+O), or drop the file on the window. The analysis is the same as in a live measurement.
@@ -100,22 +104,22 @@ Press **Open spectrum…** (Ctrl+O), or drop the file on the window. The analysi
 - A file is shown with its own calibration. The Th-232 one is only applied to live measurements.
 - Opening a file stops reading the Radiacode, which keeps accumulating. Press **Connect USB** to go back to it.
 
-**Compare**, above the plot, draws another saved spectrum over the current one, scaled to the same measurement time (or to the same counts, if a time is unknown). If the background is being subtracted, it is subtracted from both.
+**Compare** draws another saved spectrum over the current one, scaled to the same measurement time (or to the same counts, if a time is unknown). If the background is being subtracted, it is subtracted from both.
 
 **Save** writes a Radiacode `.xml` with the raw counts, the calibration in use, the time, the background and the serial number of the device; or a `.csv` table with the spectrum as it is on screen.
 
 ### Settings
 
-The gear in the top right corner opens the settings: language, check for updates, reading interval, count rate unit, confirmation before clearing, plot elements and minimum peak significance. Changes apply immediately and are saved in `settings.json` (next to the code or, in the `.exe` version, in `%APPDATA%\GammaNet`). The measurement does not stop while the page is open.
+**Settings**, at the bottom of the side bar, opens the settings page: language, check for updates, reading interval, count rate unit, confirmation before clearing, plot elements and minimum peak significance. Changes apply immediately and are saved in `settings.json` (next to the code or, in the `.exe` version, in `%APPDATA%\GammaNet`). The measurement does not stop while the page is open.
 
 ### Help
 
-The **?** button, next to the gear, opens **About GammaNet**: version, author and license. The menu also has **Check for updates** and a link to support the project, **☕ Support GammaNet**, which opens [Ko-fi](https://ko-fi.com/gammanet).
+The **Help** menu, at the bottom of the side bar, has **About GammaNet** (version, author and license), **Check for updates** and a link to support the project, **☕ Support GammaNet**, which opens [Ko-fi](https://ko-fi.com/gammanet).
 
-Two more entries open forms (`FEEDBACK_URL` and `SPECTRUM_URL` in `about.py`):
+Two more options open forms (`FEEDBACK_URL` and `SPECTRUM_URL` in `about.py`):
 
-- **Send feedback** opens the [feedback form](https://tally.so/r/aOxWOy).
-- **Share a spectrum** saves a `.json` file and opens the [form](https://tally.so/r/rDKXOp) to attach it. The app sends nothing by itself. The file has the raw spectrum, the calibration, the measurement time, the detector model and your background, without the serial number or the dates.
+- **Send feedback**, in the same menu, opens the [feedback form](https://tally.so/r/aOxWOy).
+- **Share a spectrum**, in the side bar, saves a `.json` file and opens the [form](https://tally.so/r/rDKXOp) to attach it. The app sends nothing by itself. The file has the raw spectrum, the calibration, the measurement time, the detector model and your background, without the serial number or the dates.
 
 ### Your own background
 

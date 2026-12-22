@@ -22,7 +22,6 @@ if __name__ == "__main__":
 import csv
 import html
 import json
-import math
 import re
 import threading
 import time
@@ -38,10 +37,10 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate, QStyle, QSpinBox, QComboBox, QInputDialog
 )
 from PySide6.QtCore import (
-    QCoreApplication, QEvent, QLibraryInfo, QLocale, QPointF, QRectF, QSize, Qt, QThread, QTimer, QTranslator, Signal
+    QCoreApplication, QEvent, QLibraryInfo, QLocale, QPoint, QRectF, QSize, Qt, QThread, QTimer, QTranslator, Signal
 )
 from PySide6.QtGui import (
-    QColor, QFont, QIcon, QKeySequence, QPainter, QPainterPath, QPalette, QPixmap, QPolygonF, QShortcut
+    QColor, QFont, QIcon, QKeySequence, QPainter, QPalette, QPixmap, QShortcut
 )
 from PySide6.QtSvg import QSvgRenderer
 import pyqtgraph as pg
@@ -56,6 +55,7 @@ from cnn import GammaCNN
 from i18n import LANGUAGES, Texts, label_name, set_language, tr
 from isotopes import identify_peak, score_isotopes
 from share import save_shared_spectrum, shared_spectrum
+from sidebar import ICON_GAP, Sidebar, line_icon
 from spectra import EXTENSIONS, Spectrum, read_spectra, write_xml
 
 # Values of Background.source. They are stored in the user's files: do not translate or change them
@@ -367,12 +367,19 @@ QPushButton#btnLog:checked {{
     border-color: {C_ACCENT};
     color: #a9d0fa;
 }}
-QPushButton#btnGear {{ padding: 0; }}
-QPushButton#btnGear:checked {{ background-color: #17365a; border-color: {C_ACCENT}; }}
-QPushButton#btnHelp {{ padding: 0; font-size: 15px; font-weight: 600; }}
-QPushButton::menu-indicator {{ subcontrol-position: right center; right: 8px; }}
-QPushButton#btnHelp::menu-indicator {{ image: none; width: 0; }}
-QPushButton#btnMenu {{ padding-right: 24px; }}
+QPushButton#btnSidebar {{ padding: 0; background-color: transparent; border-color: transparent; }}
+QPushButton#btnSidebar:hover {{ background-color: {C_RAISED}; }}
+QPushButton#btnSidebar:focus {{ border-color: {C_ACCENT}; }}
+QLabel#sideTitle {{ color: {C_TEXT_DIM}; font-size: 12px; padding: 10px 8px 4px 8px; }}
+QPushButton#sideButton {{
+    background-color: transparent;
+    border-color: transparent;
+    padding: 6px 8px;
+    text-align: left;
+}}
+QPushButton#sideButton:hover:enabled {{ background-color: #2a323d; }}
+QPushButton#sideButton:focus {{ border-color: {C_ACCENT}; }}
+QPushButton#sideButton:checked {{ background-color: #17365a; color: #a9d0fa; }}
 QMenu {{
     background-color: {C_RAISED};
     border: 1px solid {C_BORDER};
@@ -742,34 +749,6 @@ def logo_icon() -> QIcon:
     return icon
 
 
-def gear_icon(size: int = 18, dpr: float = 1.0) -> QIcon:
-    """Eight-tooth gear with a hollow centre."""
-    teeth = 8
-    step = 2 * math.pi / teeth
-    points = []
-    for i in range(teeth):
-        # Each tooth: wide base (radius 0.72) and a slightly narrower tip (radius 1)
-        for offset, radius in ((-0.29, 0.72), (-0.17, 1.0), (0.17, 1.0), (0.29, 0.72)):
-            angle = (i + offset) * step
-            points.append(QPointF(radius * math.cos(angle), radius * math.sin(angle)))
-    path = QPainterPath()
-    path.addPolygon(QPolygonF(points))
-    path.closeSubpath()
-    path.addEllipse(QPointF(0, 0), 0.34, 0.34)
-
-    px = round(size * dpr)
-    pixmap = QPixmap(px, px)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.translate(px / 2, px / 2)
-    painter.scale(px / 2, px / 2)
-    painter.fillPath(path, QColor(C_TEXT))
-    painter.end()
-    pixmap.setDevicePixelRatio(dpr)
-    return QIcon(pixmap)
-
-
 def user_data_dir() -> str:
     """Folder of settings.json and calibration.json: next to the code or, in the .exe, the user's one."""
     if getattr(sys, "frozen", False):
@@ -794,6 +773,8 @@ DEFAULT_SETTINGS = {
     "view_smooth": 1,
     "view_log": False,
     "view_log_mult": 1,
+    # Changed with its button, not in the settings page
+    "show_sidebar": True,
 }
 SETTINGS_CHOICES = {"language": tuple(LANGUAGES), "rate_unit": ("cpm", "cps")}
 SETTINGS_RANGES = {
@@ -1022,6 +1003,7 @@ class GammaSpecApp(QMainWindow):
         self._build_ui()
         self._apply_language()
         self._apply_settings()
+        self._show_sidebar(self.settings["show_sidebar"], animate=False)
         if self.settings["remember_view"]:
             self.slider_smooth.setValue(self.settings["view_smooth"])
             self.slider_log_mult.setValue(self.settings["view_log_mult"])
@@ -1048,6 +1030,7 @@ class GammaSpecApp(QMainWindow):
         self.lbl_status.setText(tr(self._base_status))
         self._update_legend(show_bg=False)
         self._update_compare_button()
+        self._update_sidebar_button()
         self._update_bg_strip()
         self._show_update_strip()
 
@@ -1079,6 +1062,20 @@ class GammaSpecApp(QMainWindow):
         self.pages.setCurrentWidget(self.settings_page if show else self.main_page)
         if show:
             self.settings_page.setFocus()
+
+    def toggle_sidebar(self):
+        self._show_sidebar(not self.sidebar.is_open)
+        self.settings["show_sidebar"] = self.sidebar.is_open
+        self._save_settings()
+
+    def _show_sidebar(self, show, animate=True):
+        self.sidebar.set_open(show, animate)
+        self._update_sidebar_button()
+
+    def _update_sidebar_button(self):
+        text = tr("Hide the side bar") if self.sidebar.is_open else tr("Show the side bar")
+        self.btn_sidebar.setToolTip(f"{text} (Ctrl+B)")
+        self.btn_sidebar.setAccessibleName(text)
 
     def show_about(self):
         AboutDialog(logo_pixmap(72, self.devicePixelRatioF()), self).exec()
@@ -1284,8 +1281,7 @@ class GammaSpecApp(QMainWindow):
         self.btn_sim.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_sim.clicked.connect(lambda: self.start_acquisition(simulate=True))
 
-        self.btn_open = self.texts.label(QPushButton(), "Open spectrum…")
-        self.btn_open.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_open = self.texts.label(self._side_button("open"), "Open spectrum…")
         self.texts.bind(self.btn_open.setToolTip, "Opens a spectrum saved with a Radiacode (.xml, .csv, .rcspg or .zip) "
                                                   "to analyse it. You can also drop the file on the window")
         self.btn_open.clicked.connect(self.choose_spectrum_file)
@@ -1308,6 +1304,11 @@ class GammaSpecApp(QMainWindow):
                                                         "for this Radiacode")
         self.btn_measure_bg.clicked.connect(self.measure_background)
 
+        self.btn_side_measure_bg = self.texts.label(self._side_button("measure"), "Measure background…")
+        self.texts.bind(self.btn_side_measure_bg.setToolTip, "Measures the background for the time you choose and saves "
+                                                             "it for this Radiacode")
+        self.btn_side_measure_bg.clicked.connect(self.measure_background)
+
         self.btn_finish_bg = self.texts.label(QPushButton(), "Finish now")
         self.btn_finish_bg.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_finish_bg.clicked.connect(self._finish_bg_run)
@@ -1321,13 +1322,11 @@ class GammaSpecApp(QMainWindow):
         self.texts.bind(self.btn_forget_bg.setToolTip, "Stops using this background and deletes the saved one")
         self.btn_forget_bg.clicked.connect(self.forget_background)
 
-        self.btn_set_bg = self.texts.label(QPushButton(), "Use current")
+        self.btn_set_bg = self.texts.label(self._side_button("current"), "Use current")
         self.texts.bind(self.btn_set_bg.setToolTip, "Uses the spectrum being measured as the background")
-        self.btn_set_bg.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_set_bg.clicked.connect(self.set_background)
 
-        self.btn_load_bg = self.texts.label(QPushButton(), "Load file")
-        self.btn_load_bg.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_load_bg = self.texts.label(self._side_button("file"), "Load file")
         self.texts.bind(self.btn_load_bg.setToolTip, "Load a background spectrum from a Radiacode file (.xml, .csv, .rcspg or .zip)")
         self.btn_load_bg.clicked.connect(self.load_background_file)
 
@@ -1389,27 +1388,20 @@ class GammaSpecApp(QMainWindow):
         self.lbl_log_mult_val = QLabel("x1")
         self.lbl_log_mult_val.setObjectName("dim")
 
-        self.btn_export = self.texts.label(QPushButton(), "Save…")
-        self.btn_export.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_export = self.texts.label(self._side_button("save"), "Save…")
         self.texts.bind(self.btn_export.setToolTip, "Saves the spectrum as a Radiacode .xml, which keeps everything, or as "
                                                     "a .csv table")
         self.btn_export.clicked.connect(self.save_spectrum)
 
-        self.btn_cal = self.texts.label(QPushButton(), "Calibration")
-        self.btn_cal.setObjectName("btnMenu")
-        self.btn_cal.setCursor(Qt.CursorShape.PointingHandCursor)
-        cal_menu = QMenu(self.btn_cal)
-        cal_menu.setToolTipsVisible(True)
-        self.btn_cal_th = self.texts.label(cal_menu.addAction(""), "Calibrate with Th-232…")
+        self.btn_cal_th = self.texts.label(self._side_button("calibrate"), "Calibrate with Th-232…")
         self.texts.bind(self.btn_cal_th.setToolTip, "Adjusts the energy calibration using the peaks of natural Th-232 "
                                                     "(238.6, 583.2, 911.2, 2614.5 keV)")
-        self.btn_cal_th.triggered.connect(self.calibrate_th232)
-        self.btn_reset_cal = self.texts.label(cal_menu.addAction(""), "Restore original calibration")
+        self.btn_cal_th.clicked.connect(self.calibrate_th232)
+        self.btn_reset_cal = self.texts.label(self._side_button("restore"), "Restore original calibration")
         self.texts.bind(self.btn_reset_cal.setToolTip, "Deletes calibration.json and goes back to the original "
                                                        "calibration of the Radiacode")
         self.btn_reset_cal.setEnabled(self.custom_cal_coeffs is not None)
-        self.btn_reset_cal.triggered.connect(self.reset_calibration)
-        self.btn_cal.setMenu(cal_menu)
+        self.btn_reset_cal.clicked.connect(self.reset_calibration)
 
         self.btn_recenter = self.texts.label(QPushButton(), "Recentre")
         self.btn_recenter.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1436,30 +1428,23 @@ class GammaSpecApp(QMainWindow):
         self.lbl_smooth_val = QLabel("x1")
         self.lbl_smooth_val.setObjectName("dim")
 
-        self.btn_settings = QPushButton()
-        self.btn_settings.setObjectName("btnGear")
-        self.btn_settings.setIcon(gear_icon(18, self.devicePixelRatioF()))
-        self.btn_settings.setIconSize(QSize(18, 18))
-        self.btn_settings.setFixedSize(32, 32)
+        self.btn_compare = self._side_button("compare")
+        self.texts.bind(self.btn_compare.setToolTip, "Draws another saved spectrum over this one, scaled to the same "
+                                                     "measurement time")
+        self.btn_compare.clicked.connect(self.toggle_comparison)
+
+        self.btn_share = self.texts.label(self._side_button("share"), "Share a spectrum…")
+        self.btn_share.clicked.connect(self.share_spectrum)
+
+        self.btn_settings = self.texts.label(self._side_button("settings", leaves_settings=False), "Settings")
         self.btn_settings.setCheckable(True)
-        self.btn_settings.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.texts.bind(self.btn_settings.setToolTip, "Settings")
-        self.texts.bind(self.btn_settings.setAccessibleName, "Settings")
         self.btn_settings.toggled.connect(self._toggle_settings)
 
-        self.btn_help = QPushButton("?")
-        self.btn_help.setObjectName("btnHelp")
-        self.btn_help.setFixedSize(32, 32)
-        self.btn_help.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.texts.bind(self.btn_help.setToolTip, "Help")
-        self.texts.bind(self.btn_help.setAccessibleName, "Help")
+        self.btn_help = self.texts.label(self._side_button("help", leaves_settings=False), "Help")
         help_menu = QMenu(self.btn_help)
         self.act_feedback = self.texts.label(help_menu.addAction(""), "Send feedback")
         self.act_feedback.setVisible(bool(FEEDBACK_URL))
         self.act_feedback.triggered.connect(lambda: open_page(FEEDBACK_URL, self))
-        self.act_share = self.texts.label(help_menu.addAction(""), "Share a spectrum…")
-        self.act_share.setVisible(bool(SPECTRUM_URL))
-        self.act_share.triggered.connect(self.share_spectrum)
         self.act_donate = self.texts.label(help_menu.addAction(""), "☕ Support GammaNet")
         self.act_donate.setVisible(bool(DONATE_URL))
         self.act_donate.triggered.connect(lambda: open_page(DONATE_URL, self))
@@ -1467,11 +1452,23 @@ class GammaSpecApp(QMainWindow):
         self.act_update.triggered.connect(lambda: self.check_updates(manual=True))
         self.act_about = self.texts.label(help_menu.addAction(""), "About GammaNet")
         self.act_about.triggered.connect(self.show_about)
-        self.btn_help.setMenu(help_menu)
+        # Not setMenu: with it, the style sheet does not align the button with the others
+        self.btn_help.clicked.connect(lambda: help_menu.popup(
+            self.btn_help.mapToGlobal(QPoint(0, -help_menu.sizeHint().height()))))
 
-        # Header: title, status and acquisition actions
+        self.btn_sidebar = QPushButton()
+        self.btn_sidebar.setObjectName("btnSidebar")
+        self.btn_sidebar.setIcon(line_icon("menu", C_TEXT, C_TEXT_OFF, self.devicePixelRatioF(), 20))
+        self.btn_sidebar.setIconSize(QSize(20, 20))
+        self.btn_sidebar.setFixedSize(34, 34)
+        self.btn_sidebar.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_sidebar.clicked.connect(self.toggle_sidebar)
+        QShortcut(QKeySequence("Ctrl+B"), self).activated.connect(self.toggle_sidebar)
+
+        # Header: side bar button, title, status and acquisition actions
         header = QHBoxLayout()
         header.setSpacing(8)
+        header.addWidget(self.btn_sidebar)
         app_logo = QLabel()
         app_logo.setPixmap(logo_pixmap(30, self.devicePixelRatioF()))
         header.addWidget(app_logo)
@@ -1481,12 +1478,31 @@ class GammaSpecApp(QMainWindow):
         header.addSpacing(8)
         header.addWidget(self.lbl_status)
         header.addStretch()
-        for widget in (self.btn_connect, self.btn_sim, self.btn_open, self.btn_stop, self.btn_reset):
-            header.addWidget(widget)
-        header.addWidget(self._separator())
-        for widget in (self.btn_cal, self.btn_export, self.btn_settings, self.btn_help):
+        for widget in (self.btn_connect, self.btn_sim, self.btn_stop, self.btn_reset):
             header.addWidget(widget)
         root_layout.addLayout(header)
+
+        # Below the header, the side bar and the content
+        self.sidebar = Sidebar()
+        for title, buttons in (
+            (self.texts.label(QLabel(), "Spectrum"), (self.btn_open, self.btn_export, self.btn_compare, self.btn_share)),
+            (self.texts.label(QLabel(), "Background"), (self.btn_side_measure_bg, self.btn_set_bg, self.btn_load_bg)),
+            (self.texts.label(QLabel(), "Calibration"), (self.btn_cal_th, self.btn_reset_cal)),
+        ):
+            self.sidebar.add_title(title)
+            for btn in buttons:
+                self.sidebar.add_button(btn)
+        self.sidebar.add_stretch()
+        self.sidebar.add_button(self.btn_settings)
+        self.sidebar.add_button(self.btn_help)
+        self.btn_share.setVisible(bool(SPECTRUM_URL))
+        body = QHBoxLayout()
+        body.setSpacing(0)  # the side bar has its own gap, which slides with it
+        body.addWidget(self.sidebar)
+        content_layout = QVBoxLayout()
+        content_layout.setSpacing(12)
+        body.addLayout(content_layout, stretch=1)
+        root_layout.addLayout(body, stretch=1)
 
         # New version: only visible when there is one
         self.update_strip = QFrame()
@@ -1509,9 +1525,9 @@ class GammaSpecApp(QMainWindow):
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             update_layout.addWidget(btn)
         self.update_strip.hide()
-        root_layout.addWidget(self.update_strip)
+        content_layout.addWidget(self.update_strip)
 
-        # Below the header, the main view and the settings page alternate
+        # The main view and the settings page alternate
         self.main_page = QWidget()
         main_layout = QVBoxLayout(self.main_page)
         main_layout.setContentsMargins(0, 0, 0, 0)
@@ -1522,7 +1538,7 @@ class GammaSpecApp(QMainWindow):
         self.pages = QStackedWidget()
         self.pages.addWidget(self.main_page)
         self.pages.addWidget(self.settings_page)
-        root_layout.addWidget(self.pages, stretch=1)
+        content_layout.addWidget(self.pages, stretch=1)
 
         # Controls: background on the left, view on the right
         controls = QFrame()
@@ -1533,8 +1549,7 @@ class GammaSpecApp(QMainWindow):
         lbl_bg = self.texts.label(QLabel(), "Background")
         lbl_bg.setObjectName("dim")
         for widget in (
-            lbl_bg, self.btn_set_bg, self.btn_load_bg,
-            self.chk_sub_bg, self.chk_show_bg, self.chk_auto_scale, self.spin_bg_scale,
+            lbl_bg, self.chk_sub_bg, self.chk_show_bg, self.chk_auto_scale, self.spin_bg_scale,
         ):
             ctl_layout.addWidget(widget)
         ctl_layout.addStretch()
@@ -1659,13 +1674,6 @@ class GammaSpecApp(QMainWindow):
         plot_header.addWidget(self.lbl_file)
         plot_header.addStretch()
         plot_header.addWidget(self.lbl_legend)
-        self.btn_compare = QPushButton()
-        self.btn_compare.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.texts.bind(self.btn_compare.setToolTip, "Draws another saved spectrum over this one, scaled to the same "
-                                                     "measurement time")
-        self.btn_compare.clicked.connect(self.toggle_comparison)
-        plot_header.addSpacing(8)
-        plot_header.addWidget(self.btn_compare)
         plot_layout.addLayout(plot_header)
 
         empty_page = QWidget()
@@ -1750,6 +1758,15 @@ class GammaSpecApp(QMainWindow):
         c = QColor(color)
         c.setAlpha(alpha)
         return c
+
+    def _side_button(self, icon, leaves_settings=True):
+        """Button of the side bar. What most of them do is seen in the main view, so they leave the settings page."""
+        btn = QPushButton()
+        btn.setIcon(line_icon(icon, C_TEXT_DIM, C_TEXT_OFF, self.devicePixelRatioF(), gap=ICON_GAP))
+        btn.setIconSize(QSize(18 + ICON_GAP, 18))
+        if leaves_settings:
+            btn.clicked.connect(lambda: self.btn_settings.setChecked(False))
+        return btn
 
     @staticmethod
     def _separator():
@@ -2404,9 +2421,9 @@ class GammaSpecApp(QMainWindow):
         self.lbl_bg_info.setText(text)
         for btn in (self.btn_finish_bg, self.btn_cancel_bg):
             btn.setVisible(run is not None)
-        self.btn_measure_bg.setVisible(run is None)
+        self.btn_measure_bg.setVisible(run is None and state == "warn")  # otherwise, in the side bar
         self.btn_forget_bg.setVisible(run is None and bg is not None)
-        for btn in (self.btn_set_bg, self.btn_load_bg, self.btn_open):
+        for btn in (self.btn_side_measure_bg, self.btn_set_bg, self.btn_load_bg, self.btn_open):
             btn.setEnabled(run is None)
         if self.worker is not None:
             self.btn_reset.setEnabled(run is None)
