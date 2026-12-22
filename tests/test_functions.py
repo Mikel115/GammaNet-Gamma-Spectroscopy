@@ -3,6 +3,7 @@ import datetime
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -272,17 +273,46 @@ class Window(unittest.TestCase):
     def test_volume(self):
         page, sound = self.window.rate_page, C.app.alarm_sound
         with mock.patch.object(sound, "play") as play:
-            page.slider_volume.setValue(30)
+            page.slider_volume.setSliderDown(True)
+            for value in range(79, 39, -1):
+                page.slider_volume.setSliderPosition(value)
+            self.assertFalse(page._volume_timer.isActive())  # silent while it is dragged, however slowly
+            play.assert_not_called()
+            page.slider_volume.setSliderDown(False)
+            play.assert_called_once_with("double", 40)
+            page.slider_volume.triggerAction(page.slider_volume.SliderAction.SliderSingleStepAdd)  # as the keyboard does
+            self.assertTrue(page._volume_timer.isActive())
             page.slider_volume.setValue(40)
-            page._volume_timer.stop()
             page._volume_timer.timeout.emit()
-        play.assert_called_once_with("double", 40)
+            self.assertEqual(play.call_count, 2)
+            self.assertFalse(page._volume_timer.isActive())
         self.assertEqual((page.lbl_volume.text(), C.app.load_settings()["alarm_volume"]), ("40%", 40))
         page.combo_sound.setCurrentIndex(page.combo_sound.findData("system"))
         page._update_sound_controls()
         self.assertFalse(page.slider_volume.isEnabled())  # that one has the volume of Windows
         loudness = [abs(np.frombuffer(sound.wav("double", v)[44:], "<i2").astype(int)).max() for v in (5, 50, 100)]
         self.assertTrue(0 < loudness[0] < loudness[1] < loudness[2] <= 32767)
+
+    @unittest.skipUnless(sys.platform == "win32", "the calculated sounds are only played on Windows")
+    def test_sounds_do_not_pile_up(self):
+        sound, played = C.app.alarm_sound, []
+        started, go_on = threading.Event(), threading.Event()
+
+        def fake(data):
+            played.append(data)
+            started.set()
+            go_on.wait(5)
+
+        with mock.patch.object(sound, "_play_wav", fake):
+            sound.play("double", 10)
+            self.assertTrue(started.wait(5))
+            for volume in (20, 30, 40):
+                sound.play("double", volume)
+            go_on.set()
+            for thread in threading.enumerate():
+                if thread.name.endswith("(_play_waiting)"):
+                    thread.join(5)
+        self.assertEqual(played, [sound.wav("double", 10), sound.wav("double", 40)])
 
     def test_sounds(self):
         for name in C.app.alarm_sound.SOUNDS:

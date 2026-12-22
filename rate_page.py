@@ -140,9 +140,10 @@ class RatePage(QWidget):
         self.lbl_volume.setObjectName("dim")
         self.lbl_volume.setFixedWidth(34)
         row.addWidget(self.lbl_volume)
-        self._volume_timer = QTimer(self, singleShot=True, interval=250)  # it plays once the slider stops
+        self._volume_timer = QTimer(self, singleShot=True, interval=400)
         self._volume_timer.timeout.connect(self._choose_volume)
-        self.slider_volume.valueChanged.connect(self._volume_timer.start)
+        self.slider_volume.valueChanged.connect(self._volume_changed)
+        self.slider_volume.sliderReleased.connect(self._choose_volume)
         self.slider_volume.valueChanged.connect(self._update_sound_controls)
         self.chk_sound.toggled.connect(self._update_sound_controls)
         self._update_sound_controls()
@@ -188,7 +189,13 @@ class RatePage(QWidget):
         self._update_sound_controls()
         alarm_sound.play(name, self.slider_volume.value())
 
+    def _volume_changed(self):
+        """Dragging is silent until the release. With the keyboard or the wheel there is none: it waits for a pause."""
+        if not self.slider_volume.isSliderDown():
+            self._volume_timer.start()
+
     def _choose_volume(self):
+        self._volume_timer.stop()
         self.changed.emit("alarm_volume", self.slider_volume.value())
         alarm_sound.play(self.combo_sound.currentData(), self.slider_volume.value())
 

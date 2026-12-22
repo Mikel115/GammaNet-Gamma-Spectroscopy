@@ -11,6 +11,10 @@ RATE = 44100
 # Value stored in the settings -> name shown. "system" is the warning sound of the operating system
 SOUNDS = {"double": "Double beep", "fast": "Fast beeps", "siren": "Siren", "chime": "Chime", "system": "System sound"}
 
+_lock = threading.Lock()
+_next = None      # sound that waits for the current one to end
+_playing = False
+
 
 def _tone(frequency, seconds, fade=0.008):
     """Sine wave with some harmonics, so that small speakers play it well. It fades at both ends to avoid clicks."""
@@ -65,7 +69,24 @@ def play(name, volume=100):
     if not has_volume(name):
         QApplication.beep()
         return
-    threading.Thread(target=_play_wav, args=(wav(name, volume),), daemon=True).start()
+    global _next, _playing
+    with _lock:
+        _next = wav(name, volume)
+        if _playing:
+            return  # it will play after the current one, instead of any other that was waiting
+        _playing = True
+    threading.Thread(target=_play_waiting, daemon=True).start()
+
+
+def _play_waiting():
+    global _next, _playing
+    while True:
+        with _lock:
+            data, _next = _next, None
+            if data is None:
+                _playing = False
+                return
+        _play_wav(data)
 
 
 def _play_wav(data):
