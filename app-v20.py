@@ -3095,9 +3095,9 @@ class GammaSpecApp(QMainWindow):
             title = tr("No source identified")
             reasons.append(tr("The neural network does not recognise anything with a probability of 50% or more."))
         elif verdict.state == "beta":
-            title = "β  " + tr("Possible pure beta emitter")
-            reasons.append(tr("There are {percent}% more counts than in your background and no peak explains them, as with "
-                              "Sr-90/Y-90. A shielded gamma source can look the same.", percent=f"{100 * beta:.0f}"))
+            title = tr("Possible pure β emitter")
+            reasons.append(tr("{percent}% more counts than your background, without peaks that explain them. Typical of beta "
+                              "emitters such as Sr-90, but it can also be a shielded gamma source.", percent=f"{100 * beta:.0f}"))
         elif verdict.state == "background":
             title = tr("Only natural background")
             reasons.append(tr("{names}: does not clearly exceed your background.", names=names(verdict.findings)))
@@ -3131,7 +3131,7 @@ class GammaSpecApp(QMainWindow):
             reasons.append(tr("{n} more counts are needed for a reliable result{wait}.",
                               n=self._number(verdict.missing_counts), wait=wait))
         beta_seen = verdict.state == "beta"  # nothing is identified: it must not look like an isotope
-        self.lbl_verdict_title.setText(tr("Special case: radiation without gamma peaks") if beta_seen
+        self.lbl_verdict_title.setText(tr("Excess without gamma peaks") if beta_seen
                                        else tr("Identified isotope(s)"))
         for widget in (self.verdict_card, self.lbl_verdict_title, self.lbl_verdict):
             self._set_state(widget, verdict.state if verdict.state in ("beta", "found") else "")
@@ -3139,7 +3139,7 @@ class GammaSpecApp(QMainWindow):
         self.lbl_reasons.setText(" ".join(reasons))
         self.lbl_level.setVisible(bool(level) or beta_seen)
         if beta_seen:
-            self.lbl_level.setText(tr("Isotope not identified"))
+            self.lbl_level.setText(tr("Not identified"))
             self._set_state(self.lbl_level, "beta")
         if level:
             self.lbl_level.setText({"high": tr("High confidence"), "medium": tr("Medium confidence"),

@@ -125,11 +125,11 @@ ES = {
     "No source identified": "Ninguna fuente identificada",
     "The neural network does not recognise anything with a probability of 50% or more.":
         "La red neuronal no reconoce nada con una probabilidad del 50 % o más.",
-    "Special case: radiation without gamma peaks": "Caso especial: radiación sin picos gamma",
-    "Isotope not identified": "Isótopo sin identificar",
-    "Possible pure beta emitter": "Posible emisor beta puro",
-    "There are {percent}% more counts than in your background and no peak explains them, as with Sr-90/Y-90. A shielded gamma source can look the same.":
-        "Hay un {percent} % más de cuentas que en tu fondo y ningún pico las explica, como ocurre con el Sr-90/Y-90. Una fuente gamma blindada puede verse igual.",
+    "Excess without gamma peaks": "Exceso sin picos gamma",
+    "Not identified": "Sin identificar",
+    "Possible pure β emitter": "Posible emisor β puro",
+    "{percent}% more counts than your background, without peaks that explain them. Typical of beta emitters such as Sr-90, but it can also be a shielded gamma source.":
+        "{percent} % más de cuentas que tu fondo, sin picos que lo expliquen. Es típico de emisores beta como el Sr-90, pero también puede ser una fuente gamma blindada.",
     "Only natural background": "Solo fondo natural",
     "{names}: does not clearly exceed your background.": "{names}: no supera de forma clara a tu fondo.",
     "Neural network: {names}.": "Red neuronal: {names}.",
