@@ -146,6 +146,8 @@ ES = {
     "minutes": "minutos",
     "Start from zero (erases the spectrum accumulated in the Radiacode)":
         "Empezar de cero (borra el espectro acumulado en el Radiacode)",
+    "What is already measured counts: {time}, {n} counts.": "Lo ya medido cuenta: {time}, {n} cuentas.",
+    "Choose more than that.": "Elige más que eso.",
     "Save the spectrum when it finishes, in:": "Guardar el espectro al terminar, en:",
     "Change…": "Cambiar…",
     "Start": "Empezar",

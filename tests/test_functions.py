@@ -158,6 +158,27 @@ class Window(unittest.TestCase):
         w.btn_timed_close.click()
         self.assertTrue(w.timed_strip.isHidden())
 
+    def test_dialog_does_not_start_what_is_already_reached(self):
+        from PySide6 import QtWidgets
+        w, seen = self.window, []
+        w.on_new_spectrum(E, FLAT, 600.0)
+        w._timed_choice.update(unit=0, minutes=1.0, erase=False)
+
+        def run(dialog):
+            start = dialog.findChild(QtWidgets.QDialogButtonBox).button(QtWidgets.QDialogButtonBox.StandardButton.Ok)
+            erase = next(b for b in dialog.findChildren(QtWidgets.QCheckBox) if "zero" in b.text())
+            seen.append(start.isEnabled())
+            erase.setChecked(True)
+            seen.append(start.isEnabled())
+            erase.setChecked(False)
+            dialog.findChild(QtWidgets.QDoubleSpinBox).setValue(11.0)
+            seen.append(start.isEnabled())
+            return QtWidgets.QDialog.DialogCode.Rejected
+        with mock.patch.object(QtWidgets.QDialog, "exec", run):
+            w.schedule_measurement()
+        self.assertEqual(seen, [False, True, True])
+        self.assertIsNone(w.timed_run)
+
     def test_scheduled_by_counts_without_saving(self):
         self.schedule(unit=1, counts=5000, erase=False, save=False)
         self.worker.request_reset.assert_not_called()

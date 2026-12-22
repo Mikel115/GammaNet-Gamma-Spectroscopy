@@ -3133,6 +3133,9 @@ class GammaSpecApp(QMainWindow):
         erase = QCheckBox(tr("Start from zero (erases the spectrum accumulated in the Radiacode)"))
         erase.setChecked(choice["erase"])
         layout.addWidget(erase)
+        note = QLabel()
+        note.setObjectName("dim")
+        note.setWordWrap(True)
         save = QCheckBox(tr("Save the spectrum when it finishes, in:"))
         save.setChecked(choice["save"])
         layout.addWidget(save)
@@ -3158,7 +3161,23 @@ class GammaSpecApp(QMainWindow):
         buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("Cancel"))
         buttons.accepted.connect(dlg.accept)
         buttons.rejected.connect(dlg.reject)
+        layout.addWidget(note)
         layout.addWidget(buttons)
+
+        def check():
+            """What is already measured counts too, unless it starts from zero: it could end at once."""
+            seconds, total = self._measured()
+            reached = seconds >= minutes.value() * 60.0 if unit.currentIndex() == 0 else total >= counts.value()
+            note.setVisible(not erase.isChecked())
+            note.setText(tr("What is already measured counts: {time}, {n} counts.", time=_format_duration(seconds),
+                            n=self._number(total)) + (" " + tr("Choose more than that.") if reached else ""))
+            buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(erase.isChecked() or not reached)
+        for signal in (minutes.valueChanged, counts.valueChanged, unit.currentIndexChanged, erase.toggled):
+            signal.connect(check)
+        timer = QTimer(dlg)  # the measurement goes on while the dialog is open
+        timer.timeout.connect(check)
+        timer.start(1000)
+        check()
         # The device may have been disconnected while the dialog was open
         if dlg.exec() != QDialog.DialogCode.Accepted or self.worker is None:
             return
@@ -3178,13 +3197,17 @@ class GammaSpecApp(QMainWindow):
             self.worker.request_reset()  # the old readings that are still to come do not count
         self._update_timed_strip()
 
+    def _measured(self):
+        """(seconds, counts) of the spectrum on screen."""
+        if self.last_counts is None:
+            return 0.0, 0.0
+        return self.last_duration_s or 0.0, float(np.sum(self.last_counts))
+
     def _timed_progress(self):
         """(done, target) of the scheduled measurement, in seconds or in counts."""
         run = self.timed_run
-        if not run["started"] or self.last_counts is None:
-            done = 0.0
-        else:
-            done = (self.last_duration_s or 0.0) if run["seconds"] else float(np.sum(self.last_counts))
+        seconds, counts = self._measured() if run["started"] else (0.0, 0.0)
+        done = seconds if run["seconds"] else counts
         return done, run["seconds"] or run["counts"]
 
     def _check_timed_run(self):
