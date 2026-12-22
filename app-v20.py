@@ -50,7 +50,7 @@ import updater
 from about import APP_VERSION, DONATE_URL, FEEDBACK_URL, SPECTRUM_URL, AboutDialog, open_page
 from background import (
     MAX_AGE_DAYS, MIN_BACKGROUND_S, Background, config_dir, delete_background, detect_peaks, load_background,
-    may_be_background, rebin, save_background,
+    may_be_background, peak_areas, rebin, save_background,
 )
 from cnn import GammaCNN
 from i18n import LANGUAGES, Texts, label_name, set_language, tr
@@ -1026,6 +1026,7 @@ class GammaSpecApp(QMainWindow):
         self.bg_run = None             # "Measure background" in progress: {"target_s", "started"}
         self.peak_labels = []
         self.peak_lines = []
+        self.peak_fills = []
         self._frame_count = 0
         self._base_status = "● Disconnected"  # in English; translated when shown
         self._label_font = QFont("Segoe UI", 9)
@@ -1846,7 +1847,7 @@ class GammaSpecApp(QMainWindow):
         )
         self.ai_table = self._make_table(["Source", "Probability", "Evidence"], {1: 120, 2: 110}, bar_col=1, rows=5)
         self.cand_table = self._make_table(["Isotope", "Confidence", "Lines"], {1: 120, 2: 56}, bar_col=1, rows=5)
-        self.table = self._make_table(["Energy (keV)", "Counts", "Isotope", "ΔE"], {0: 96, 1: 78, 3: 56})
+        self.table = self._make_table(["keV", "Height", "Net area", "Isotope", "ΔE"], {0: 58, 1: 58, 2: 98, 4: 48})
         cand_title = self.texts.label(QLabel(), "Evidence per isotope")
         peaks_title = self.texts.label(QLabel(), "Detected peaks")
         for title_lbl, tbl, stretch in (
@@ -2768,6 +2769,22 @@ class GammaSpecApp(QMainWindow):
         for line in self.peak_lines:
             self.plot_widget.removeItem(line)
         self.peak_lines.clear()
+        for item in self.peak_fills:
+            self.plot_widget.removeItem(item)
+        self.peak_fills.clear()
+
+    def _mark_area(self, energies, shown, area, weight, is_log):
+        """Fill the counts of the net area: between the spectrum, as it is `shown`, and the line under the peak."""
+        region = slice(area.first, area.last + 1)
+        top, base = shown[region], area.base * weight[region]
+        if is_log:
+            top, base = np.log10(np.maximum(top, 0.1)), np.log10(np.maximum(base, 0.1))
+        x = energies[region]
+        fill = pg.FillBetweenItem(pg.PlotCurveItem(x, np.maximum(top, base)), pg.PlotCurveItem(x, base),
+                                  brush=pg.mkBrush(self._alpha(C_PEAK, 80)))
+        fill.setZValue(1)
+        self.plot_widget.addItem(fill, ignoreBounds=True)
+        self.peak_fills.append(fill)
 
     def _background_energies(self):
         """With the same device calibration, the custom Th-232 one is valid for the background too."""
@@ -2870,6 +2887,7 @@ class GammaSpecApp(QMainWindow):
             vis_counts = counts * weight
             vis_bg = (scaled_bg * weight) if scaled_bg is not None else None
         else:
+            weight = np.ones(len(energies))
             vis_counts = counts
             vis_bg = scaled_bg
 
@@ -2917,6 +2935,7 @@ class GammaSpecApp(QMainWindow):
             self.curve.setPen(pg.mkPen(color=C_ACCENT, width=width_map[smooth_level]))
             self.curve.setBrush(pg.mkBrush(self._alpha(C_ACCENT, 45)))
             self.curve.setData(energies, smooth_display, stepMode=None)
+        shown = display_counts if smooth_level == 1 else smooth_display
 
         top = max(float(np.max(display_counts)), 1.0)
         top_y = np.log10(top) + 0.6 if is_log else top * 1.14
@@ -2990,6 +3009,7 @@ class GammaSpecApp(QMainWindow):
             self._set_cell(self.cand_table, r, 1, f'{cand["confidence"]:.0f}%', percent=cand["confidence"])
             self._set_cell(self.cand_table, r, 2, f'{len(cand["matched_lines"])}/{cand["total_lines"]}')
 
+        areas = peak_areas(energies, raw_counts, peaks, scaled_bg if subtracted else None, bg_scale)
         new_labels = []  # (identified, net counts, label)
         peak_brushes = []
         self.table.setRowCount(len(peaks))
@@ -3001,15 +3021,22 @@ class GammaSpecApp(QMainWindow):
 
             self._set_cell(self.table, row, 0, f"{e_val:.1f}")
             self._set_cell(self.table, row, 1, f"{c_val:,}")
+            area = areas[row]
+            self._set_cell(self.table, row, 2, f"{area.area:,.0f} ± {area.percent:.{0 if area.percent >= 1 else 1}f}%" if area else "-")
+            self.table.item(row, 2).setToolTip(
+                tr("Counts of the peak above the line under it, with their statistical error (1 sigma).")
+                if area else tr("The peak does not stand out enough to measure its area."))
+            if area:
+                self._mark_area(energies, shown, area, weight, is_log)
             if match:
                 iso, line_e, _, diff = match
                 iso = label_name(iso)
-                self._set_cell(self.table, row, 2, f"{iso} ({line_e:.0f})")
-                self._set_cell(self.table, row, 3, f"±{diff:.1f}")
+                self._set_cell(self.table, row, 3, f"{iso} ({line_e:.0f})")
+                self._set_cell(self.table, row, 4, f"±{diff:.1f}")
                 tag_html = f'<b>{iso}</b><br><span style="color:{C_TEXT_DIM}">{e_val:.0f} keV</span>'
             else:
-                self._set_cell(self.table, row, 2, tr("Unknown"))
-                self._set_cell(self.table, row, 3, "-")
+                self._set_cell(self.table, row, 3, tr("Unknown"))
+                self._set_cell(self.table, row, 4, "-")
                 tag_html = f'<span style="color:{C_TEXT_DIM}">{e_val:.0f} keV</span>'
             peak_brushes.append(pg.mkBrush(C_PEAK if match else C_SURFACE))
 

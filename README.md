@@ -98,6 +98,10 @@ It joins the neural network and the peaks. The network decides, because it makes
 
 Below 1,000 counts it says nothing. It also says how many counts are missing, and whether what it sees may be just the natural background.
 
+### Area of the peaks
+
+The table of detected peaks gives the net area of each one with its statistical error (1 sigma), as in `5,240 ± 2%`, and the plot shows the part that has been added up. It is what stands above a straight line under the peak, so with peaks that overlap it is only approximate. It is not used to identify isotopes, and it is not an activity: that would need the efficiency of the detector. `-` means that the peak does not stand out enough.
+
 ### Scheduled measurement
 
 It stops the measurement at the time or the number of counts you choose, shows at about what time it will end, warns you and, if you want, saves the spectrum as `.xml`. If the connection fails before, it saves what there is. If you do not start from zero, what is already measured counts too. The Radiacode itself goes on accumulating.

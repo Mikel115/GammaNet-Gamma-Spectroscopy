@@ -110,7 +110,7 @@ class Window(unittest.TestCase):
         self.assertEqual(window.btn_reset.text(), "Limpiar")
         self.assertEqual(window.lbl_status.text(), "● Desconectado")
         self.assertEqual(window.lbl_rate_title.text(), "Cuentas por minuto")
-        self.assertEqual(window.table.horizontalHeaderItem(0).text(), "Energía (keV)")
+        self.assertEqual(window.table.horizontalHeaderItem(2).text(), "Área neta")
         self.assertIn("Espectro", window.lbl_legend.text())
         self.assertIn("Sin fondo", window.lbl_bg_info.text())
         if window.cnn_model is not None:
@@ -121,7 +121,7 @@ class Window(unittest.TestCase):
         self.assertEqual(again.btn_reset.text(), "Limpiar")
         self.choose(again, "en")
         self.assertEqual(again.btn_reset.text(), "Clear")
-        self.assertEqual(again.table.horizontalHeaderItem(0).text(), "Energy (keV)")
+        self.assertEqual(again.table.horizontalHeaderItem(2).text(), "Net area")
 
 
 if __name__ == "__main__":

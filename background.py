@@ -148,6 +148,82 @@ def detect_peaks(energies, counts, min_snr=3.5, scaled_bg=None, bg_scale=1.0):
     return np.array(kept, dtype=int), np.array(net, dtype=float)
 
 
+@dataclass
+class PeakArea:
+    first: int            # channels of the region, both included
+    last: int
+    base: np.ndarray      # line under the peak, in counts per channel
+    area: float           # counts above it
+    error: float          # statistical, one sigma
+
+    @property
+    def percent(self):
+        return 100.0 * self.error / self.area
+
+
+def fwhm_kev(energy):
+    """Typical width of a peak in a Radiacode: 8.5% at 662 keV."""
+    return 0.085 * 661.7 * np.sqrt(np.maximum(energy, 10.0) / 661.7)
+
+
+def peak_areas(energies, counts, peaks, scaled_bg=None, bg_scale=1.0):
+    """
+    Net area of each peak of `peaks` (channels, in order): a PeakArea, or None if it is not above its error.
+
+    The region is 1.55 times the width of the peak to each side, or up to the valley if there is another
+    peak before. The line under it joins the means of the channels at both ends. Peaks that overlap share
+    the line, from the first to the last of them, because the valley between them is above it. `counts` is
+    the raw spectrum; pass the scaled background, and its factor, if it has to be subtracted.
+    """
+    counts = np.asarray(counts, dtype=float)
+    net = counts if scaled_bg is None else counts - scaled_bg
+    noise = counts if scaled_bg is None else counts + scaled_bg * bg_scale
+    smoothed = np.convolve(net, np.ones(5) / 5, mode="same")
+    peaks = [int(p) for p in peaks]
+    widths = [float(fwhm_kev(energies[p])) for p in peaks]
+    valleys = [int(a + np.argmin(smoothed[a:b + 1])) for a, b in zip(peaks[:-1], peaks[1:])]
+    overlap = [energies[b] - energies[a] < 1.1 * (wa + wb)
+               for a, b, wa, wb in zip(peaks[:-1], peaks[1:], widths[:-1], widths[1:])]
+    first = [max(int(np.searchsorted(energies, energies[p] - 1.55 * w)), valleys[i - 1] if i else 0)
+             for i, (p, w) in enumerate(zip(peaks, widths))]
+    last = [min(int(np.searchsorted(energies, energies[p] + 1.55 * w, side="right")) - 1,
+                valleys[i] if i < len(valleys) else len(net) - 1)
+            for i, (p, w) in enumerate(zip(peaks, widths))]
+    areas = []
+    start = 0
+    while start < len(peaks):
+        end = start
+        while end < len(overlap) and overlap[end]:
+            end += 1
+        group = _group_areas(net, noise, peaks[start:end + 1], first[start:end + 1], last[start:end + 1])
+        for i, area in enumerate(group, start):  # a long line can pass over a small peak: it is measured alone
+            areas.append(area or _group_areas(net, noise, peaks[i:i + 1], first[i:i + 1], last[i:i + 1])[0])
+        start = end + 1
+    return areas
+
+
+def _group_areas(net, noise, peaks, first, last):
+    """Areas of one peak, or of several that overlap, over the line that joins both ends of the group."""
+    lo, hi = first[0], last[-1]
+    m = max(1, min((hi - lo + 1) // (6 * len(peaks)), 6))  # channels averaged at each end
+    if hi - lo < 4 or peaks[0] < lo + m or peaks[-1] > hi - m:
+        return [None] * len(peaks)
+    # The line goes through the middle of each group of channels
+    x0, x1 = lo + (m - 1) / 2, hi - (m - 1) / 2
+    y0, y1 = net[lo:lo + m].mean(), net[hi - m + 1:hi + 1].mean()
+    v0, v1 = noise[lo:lo + m].sum() / m ** 2, noise[hi - m + 1:hi + 1].sum() / m ** 2
+    areas = []
+    for a, b in zip(first, last):
+        t = (np.arange(a, b + 1) - x0) / (x1 - x0)
+        base = y0 + (y1 - y0) * t
+        inside = slice(max(a, lo + m) - a, min(b, hi - m) - a + 1)
+        area = float((net[a:b + 1] - base)[inside].sum())
+        left, right = (1.0 - t)[inside].sum(), t[inside].sum()  # weight of each end in the counts taken off
+        error = float(np.sqrt(max(noise[a:b + 1][inside].sum() + left ** 2 * v0 + right ** 2 * v1, 1.0)))
+        areas.append(PeakArea(a, b, base, area, error) if area > error else None)
+    return areas
+
+
 # ------------------------------------------------------------------
 # Natural series and K-40: are they more than the background?
 # ------------------------------------------------------------------
@@ -165,7 +241,7 @@ BG_VARIATION = {"K-40": 0.10, "Serie Th-232": 0.15, "Serie Ra-226": 0.30, "Serie
 
 def _peak_area(energies, counts, line):
     """(area above the continuum, variance) in a window around `line`; continuum from both sides."""
-    fwhm = 0.085 * 661.7 * np.sqrt(line / 661.7)
+    fwhm = fwhm_kev(line)
     d = np.abs(energies - line)
     window, sides = d <= 0.6 * fwhm, (d > 0.9 * fwhm) & (d <= 1.5 * fwhm)
     if window.sum() < 3 or sides.sum() < 3:

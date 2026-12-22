@@ -317,6 +317,12 @@ ES = {
     "Probability": "Probabilidad",
     "Evidence": "Evidencia",
     "ΔE": "ΔE",
+    "keV": "keV",
+    "Height": "Altura",
+    "Net area": "Área neta",
+    "Counts of the peak above the line under it, with their statistical error (1 sigma).":
+        "Cuentas del pico por encima de la línea de su base, con su error estadístico (1 sigma).",
+    "The peak does not stand out enough to measure its area.": "El pico no destaca lo suficiente para medir su área.",
     "Confidence": "Confianza",
     "Lines": "Líneas",
     "Evidence per isotope": "Evidencia por isótopo",
