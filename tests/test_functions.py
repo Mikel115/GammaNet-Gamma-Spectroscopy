@@ -18,6 +18,7 @@ import i18n  # noqa: E402
 from rate_page import Alarm, RateHistory  # noqa: E402
 from spectra import read_spectra, write_rcspg  # noqa: E402
 from spectrogram import Recorder, Sample, Spectrogram  # noqa: E402
+from verdict import judge  # noqa: E402
 
 E = -6.0 + 2.4 * np.arange(1024) + 4e-4 * np.arange(1024) ** 2
 FLAT = np.full(1024, 3.0)
@@ -276,6 +277,13 @@ class Window(unittest.TestCase):
             w.refresh_display(force_peaks=True)
             self.assertIn("Cs-137", w.lbl_verdict.text())
             self.assertIn(text, w.lbl_level.text())
+
+    def test_beta_does_not_look_like_an_isotope(self):
+        w = self.window
+        w._show_verdict(judge([], [], 20000, has_background=True, beta=True), 0.84)
+        self.assertEqual((w.verdict_card.property("state"), w.lbl_level.text()), ("beta", i18n.tr("Isotope not identified")))
+        w._show_verdict(judge([("Cs-137", 99.0)], [], 20000))
+        self.assertEqual((w.verdict_card.property("state"), w.lbl_verdict_title.text()), ("", i18n.tr("Identified isotope(s)")))
 
 
 if __name__ == "__main__":

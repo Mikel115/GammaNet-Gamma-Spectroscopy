@@ -125,6 +125,8 @@ ES = {
     "No source identified": "Ninguna fuente identificada",
     "The neural network does not recognise anything with a probability of 50% or more.":
         "La red neuronal no reconoce nada con una probabilidad del 50 % o más.",
+    "Special case: radiation without gamma peaks": "Caso especial: radiación sin picos gamma",
+    "Isotope not identified": "Isótopo sin identificar",
     "Possible pure beta emitter": "Posible emisor beta puro",
     "There are {percent}% more counts than in your background and no peak explains them, as with Sr-90/Y-90. A shielded gamma source can look the same.":
         "Hay un {percent} % más de cuentas que en tu fondo y ningún pico las explica, como ocurre con el Sr-90/Y-90. Una fuente gamma blindada puede verse igual.",

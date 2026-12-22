@@ -334,13 +334,17 @@ QFrame#bgStrip {{
 QFrame#bgStrip[state="warn"] {{ background-color: #2a2110; border-color: #6f5518; }}
 QFrame#bgStrip[state="alarm"] {{ background-color: #3d1614; border-color: #b3342e; }}
 QFrame#bgStrip[state="ok"] {{ background-color: #14301f; border-color: #246b40; }}
-QLabel#verdictTitle {{ font-size: 15px; font-weight: 600; }}
-QLabel#verdict {{ font-size: 16px; font-weight: 500; }}
+QLabel#verdictTitle {{ font-size: 18px; font-weight: 700; }}
+QLabel#verdict {{ font-size: 15px; font-weight: 500; }}
+QFrame#card[state="beta"] {{ background-color: #211936; border: 2px solid #8a63d8; }}
+QLabel#verdictTitle[state="beta"] {{ font-size: 13px; font-weight: 600; color: #c4a7ff; }}
+QLabel#verdict[state="beta"] {{ font-size: 21px; font-weight: 700; }}
 QLabel#level {{ border-radius: 10px; padding: 2px 10px; font-size: 12px; font-weight: 600;
     background-color: {C_RAISED}; color: {C_TEXT_DIM}; }}
 QLabel#level[state="high"] {{ background-color: #14301f; color: #5fd38a; }}
 QLabel#level[state="medium"] {{ background-color: #3a260c; color: #f5a03c; }}
 QLabel#level[state="low"] {{ background-color: #3d1a1a; color: #ff7b72; }}
+QLabel#level[state="beta"] {{ background-color: #3a2a63; color: #d6c3ff; }}
 QFrame#bgStrip[state="busy"] {{ background-color: #12263d; border-color: #24558a; }}
 QPushButton {{
     background-color: {C_RAISED};
@@ -1791,7 +1795,7 @@ class GammaSpecApp(QMainWindow):
         verdict_layout.setSpacing(4)
         verdict_row = QHBoxLayout()
         verdict_row.setSpacing(12)
-        self.lbl_verdict_title = self.texts.label(QLabel(), "Identified isotope(s)")
+        self.lbl_verdict_title = QLabel()
         self.lbl_verdict_title.setObjectName("verdictTitle")
         self.lbl_verdict = QLabel()
         self.lbl_verdict.setObjectName("verdict")
@@ -3090,7 +3094,7 @@ class GammaSpecApp(QMainWindow):
             title = tr("No source identified")
             reasons.append(tr("The neural network does not recognise anything with a probability of 50% or more."))
         elif verdict.state == "beta":
-            title = tr("Possible pure beta emitter")
+            title = "β  " + tr("Possible pure beta emitter")
             reasons.append(tr("There are {percent}% more counts than in your background and no peak explains them, as with "
                               "Sr-90/Y-90. A shielded gamma source can look the same.", percent=f"{100 * beta:.0f}"))
         elif verdict.state == "background":
@@ -3125,9 +3129,17 @@ class GammaSpecApp(QMainWindow):
                 wait = f" (≈ {clock(verdict.missing_counts / self._last_cpm * 60)})"
             reasons.append(tr("{n} more counts are needed for a reliable result{wait}.",
                               n=self._number(verdict.missing_counts), wait=wait))
+        beta_seen = verdict.state == "beta"  # nothing is identified: it must not look like an isotope
+        self.lbl_verdict_title.setText(tr("Special case: radiation without gamma peaks") if beta_seen
+                                       else tr("Identified isotope(s)"))
+        for widget in (self.verdict_card, self.lbl_verdict_title, self.lbl_verdict):
+            self._set_state(widget, "beta" if beta_seen else "")
         self.lbl_verdict.setText(title)
         self.lbl_reasons.setText(" ".join(reasons))
-        self.lbl_level.setVisible(bool(level))
+        self.lbl_level.setVisible(bool(level) or beta_seen)
+        if beta_seen:
+            self.lbl_level.setText(tr("Isotope not identified"))
+            self._set_state(self.lbl_level, "beta")
         if level:
             self.lbl_level.setText({"high": tr("High confidence"), "medium": tr("Medium confidence"),
                                     "low": tr("Low confidence")}[level])
