@@ -16,10 +16,10 @@ import numpy as np
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [REPO, os.path.join(REPO, "bench")]
 
-import background as B  # noqa: E402
+from gammanet import background as B  # noqa: E402
 import common as C  # noqa: E402
-import i18n  # noqa: E402
-from spectra import Spectrum, parse_duration, read_spectra, write_xml  # noqa: E402
+from gammanet import i18n  # noqa: E402
+from gammanet.spectra import Spectrum, parse_duration, read_spectra, write_xml  # noqa: E402
 
 COEFFICIENTS = (-6.0, 2.4, 4e-4)
 CHANNELS = np.arange(1024)

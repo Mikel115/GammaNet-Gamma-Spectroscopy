@@ -1,5 +1,4 @@
 """Help menu, "About" dialog and donations link. Run with: python -m unittest discover tests"""
-import importlib.util
 import os
 import sys
 import tempfile
@@ -12,12 +11,8 @@ sys.path.insert(0, REPO)
 
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
-import about  # noqa: E402
-import i18n  # noqa: E402
+from gammanet import about, app as gammanet, i18n  # noqa: E402
 
-spec = importlib.util.spec_from_file_location("gammanet_app", os.path.join(REPO, "app-v20.py"))
-gammanet = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(gammanet)
 URL = "https://example.com/donate"
 
 

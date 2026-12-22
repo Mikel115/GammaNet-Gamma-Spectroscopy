@@ -1,5 +1,6 @@
 """
-Write gamma_cnn.npz, the weights the app reads, from gamma_cnn.pt. The training script does it when it finishes.
+Write gammanet/model/gamma_cnn.npz, the weights the app reads, from training/gamma_cnn.pt. The training script
+does it when it finishes.
 
     python tools/export_cnn.py
 """
@@ -30,5 +31,5 @@ def export(state: dict, path: str):
 
 if __name__ == "__main__":
     import torch
-    export(torch.load(os.path.join(REPO, "gamma_cnn.pt"), map_location="cpu", weights_only=True),
-           os.path.join(REPO, "gamma_cnn.npz"))
+    export(torch.load(os.path.join(REPO, "training", "gamma_cnn.pt"), map_location="cpu", weights_only=True),
+           os.path.join(REPO, "gammanet", "model", "gamma_cnn.npz"))

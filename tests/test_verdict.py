@@ -5,7 +5,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from verdict import judge  # noqa: E402
+from gammanet.verdict import judge  # noqa: E402
 
 
 def peaks(**confidences):

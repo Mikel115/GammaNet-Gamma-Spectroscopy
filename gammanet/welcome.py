@@ -2,8 +2,8 @@
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QDialog, QGridLayout, QLabel, QPushButton, QVBoxLayout
 
-from about import APP_VERSION, DONATE_URL, FEEDBACK_URL, open_page
-from i18n import tr
+from gammanet.about import APP_VERSION, DONATE_URL, FEEDBACK_URL, open_page
+from gammanet.i18n import tr
 
 
 class WelcomeDialog(QDialog):

@@ -1,7 +1,7 @@
 # Benchmark with real spectra
 
-Measures the CNN (`gamma_cnn.npz`) and the rules (`isotopes.py`) with **real** Radiacode spectra,
-using the same code as the app (`app-v20.py`): the same file reader, the same CNN preprocessing
+Measures the CNN (`gammanet/model/gamma_cnn.npz`) and the rules (`gammanet/isotopes.py`) with **real** Radiacode spectra,
+using the same code as the app (`gammanet/app.py`): the same file reader, the same CNN preprocessing
 and the same Th-232 self-calibration.
 
 ## Usage
@@ -26,7 +26,7 @@ Class names appear in Spanish, as in `gamma_labels.json` ("Serie" means series).
 1. **Full spectra**: top-3 of each method.
 2. **Shorter measurements**: binomial (Poisson) subsampling of the real spectrum, to simulate measurements of a few seconds or minutes.
 3. **Real mixtures**: sum of the two spectra, subsampled in different proportions.
-4. **Simulator versus reality**: compares the simulator in `train_cnn_gpu_chains_3.py` with the real spectra (resolution, efficiency and shape).
+4. **Simulator versus reality**: compares the simulator in `training/train_cnn_gpu_chains_3.py` with the real spectra (resolution, efficiency and shape).
 5. **Th-232 self-calibration**: errors before and after calibrating, and cross-validation with the Ra-226 spectrum.
 6. **False positives with a real background**: the background in full and subsampled. The natural series are counted separately,
    because indoor radon can genuinely be seen. This background led to changes in the simulator (scattered hump and radon),
@@ -34,7 +34,7 @@ Class names appear in Spanish, as in `gamma_labels.json` ("Serie" means series).
 7. **Purified uranium**: real uranium glass, raw and with the background subtracted. The rules were adjusted after seeing
    this spectrum, so for them it is not an independent test.
 8. **Using the user's own background**: raw against net spectrum for the CNN and the rules, and how often the app marks a
-   natural class as "possible background". The constants in `background.py` were chosen before running it.
+   natural class as "possible background". The constants in `gammanet/background.py` were chosen before running it.
 
 To add a new spectrum, copy it into `bench/data/` and add its label to `REAL_SPECTRA` in `common.py`.
 

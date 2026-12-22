@@ -15,6 +15,8 @@ import sys
 import time
 from ctypes import wintypes
 
+from gammanet.paths import ROOT
+
 VID, PID = 0x0483, 0xF123  # every Radiacode 10x
 OK, FAILED, MISSING = 0, -1, -2  # results of request_install besides libwdi's own error codes; None: refused
 LOG = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "GammaNet", "usb-driver.log")
@@ -24,7 +26,7 @@ def tool_path():
     """wdi-simple.exe: in _internal next to GammaNet.exe, or in the build folder when running from the code."""
     if getattr(sys, "frozen", False):
         return os.path.join(sys._MEIPASS, "wdi-simple.exe")
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "build", "tools", "wdibuild", "wdi-simple.exe")
+    return os.path.join(ROOT, "build", "tools", "wdibuild", "wdi-simple.exe")
 
 
 def radiacode_present():

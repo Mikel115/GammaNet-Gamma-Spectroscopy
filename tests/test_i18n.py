@@ -18,8 +18,9 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [REPO, os.path.join(REPO, "bench")]
 
 import common as C  # noqa: E402
-import i18n  # noqa: E402
-from isotopes import ISOTOPE_LIBRARY  # noqa: E402
+from gammanet import i18n  # noqa: E402
+from gammanet.isotopes import ISOTOPE_LIBRARY  # noqa: E402
+from gammanet.paths import LABELS_PATH  # noqa: E402
 
 
 def fields(text):
@@ -35,9 +36,9 @@ class Strict(dict):
 class Translations(unittest.TestCase):
     def test_every_text_in_the_code_is_translated(self):
         nodes = []
-        for name in ("app-v20.py", "about.py", "spectra.py", "updater.py", "rate_page.py", "spectrogram_page.py",
+        for name in ("app.py", "about.py", "spectra.py", "updater.py", "rate_page.py", "spectrogram_page.py",
                      "open_dialog.py", "welcome.py"):
-            with open(os.path.join(REPO, name), encoding="utf-8") as f:
+            with open(os.path.join(REPO, "gammanet", name), encoding="utf-8") as f:
                 nodes += ast.walk(ast.parse(f.read()))
         found = set()
         for node in nodes:
@@ -60,7 +61,7 @@ class Translations(unittest.TestCase):
             self.assertEqual(fields(en), fields(es), en)
 
     def test_class_names_have_an_english_one(self):
-        with open(os.path.join(REPO, "gamma_labels.json"), encoding="utf-8") as f:
+        with open(LABELS_PATH, encoding="utf-8") as f:
             names = set(json.load(f)) | {line[0] for line in ISOTOPE_LIBRARY}
         names |= set(C.app.DAUGHTER_TO_CHAIN.values()) | set(C.app.DECAY_CHAIN_MAP)
         for name in names:

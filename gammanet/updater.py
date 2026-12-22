@@ -204,7 +204,7 @@ def replace_program(new: str, target: str, tries=20):
 
 def finish_install(arguments: list[str]) -> int:
     """What the downloaded version does when started with FINISH_ARG, before showing any window."""
-    from i18n import set_language, tr
+    from gammanet.i18n import set_language, tr
     new = os.path.dirname(os.path.abspath(sys.executable))
     work = os.path.dirname(new)
     target = os.path.dirname(work)

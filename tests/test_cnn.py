@@ -8,9 +8,10 @@ import unittest
 import numpy as np
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [REPO, os.path.join(REPO, "tools")]
+sys.path[:0] = [REPO, os.path.join(REPO, "tools"), os.path.join(REPO, "training")]
 
-from cnn import GammaCNN  # noqa: E402
+from gammanet.cnn import GammaCNN  # noqa: E402
+from gammanet.paths import LABELS_PATH, MODEL_PATH  # noqa: E402
 
 try:
     import torch
@@ -20,9 +21,9 @@ except ImportError:
 
 class Network(unittest.TestCase):
     def test_one_probability_per_class(self):
-        with open(os.path.join(REPO, "gamma_labels.json"), encoding="utf-8") as f:
+        with open(LABELS_PATH, encoding="utf-8") as f:
             labels = json.load(f)
-        probs = GammaCNN(os.path.join(REPO, "gamma_cnn.npz"))(np.zeros((2, 1024)))
+        probs = GammaCNN(MODEL_PATH)(np.zeros((2, 1024)))
         self.assertEqual(probs.shape, (len(labels),))
         self.assertTrue(np.all((probs >= 0) & (probs <= 1)))
 
@@ -31,14 +32,14 @@ class Network(unittest.TestCase):
         """Also fails if gamma_cnn.pt changes and gamma_cnn.npz is not written again."""
         import export_cnn
         from train_cnn_gpu_chains_3 import GammaCNN1D
-        state = torch.load(os.path.join(REPO, "gamma_cnn.pt"), map_location="cpu", weights_only=True)
+        state = torch.load(os.path.join(REPO, "training", "gamma_cnn.pt"), map_location="cpu", weights_only=True)
         model = GammaCNN1D(state["classifier.5.bias"].numel())
         model.load_state_dict(state)
         model.eval()
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "new.npz")
             export_cnn.export(state, path)
-            networks = [GammaCNN(os.path.join(REPO, "gamma_cnn.npz")), GammaCNN(path)]
+            networks = [GammaCNN(MODEL_PATH), GammaCNN(path)]
         rng = np.random.default_rng(0)
         for i in range(30):
             x = rng.random((2, 1024)).astype(np.float32) ** (1 + i % 4)

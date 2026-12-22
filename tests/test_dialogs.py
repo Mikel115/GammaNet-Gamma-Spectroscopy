@@ -13,10 +13,7 @@ from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl  # noqa: E402
 from PySide6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDropEvent  # noqa: E402
 
 import common as C  # noqa: E402
-import i18n  # noqa: E402
-import open_dialog  # noqa: E402
-import updater  # noqa: E402
-import welcome  # noqa: E402
+from gammanet import i18n, open_dialog, updater, welcome  # noqa: E402
 
 
 class DialogsTest(unittest.TestCase):

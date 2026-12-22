@@ -74,7 +74,7 @@ pip install libusb-package
 ## Usage
 
 ```powershell
-python app-v20.py
+python main.py
 ```
 
 1. Press **Connect USB**. Without a detector, open a [saved spectrum](#saved-spectra), or press **Simulation** to try the app.
@@ -140,7 +140,7 @@ Press **Open spectrum…** (Ctrl+O) and drag the file to the rectangle, or look 
 
 ### Settings
 
-**Settings**, at the bottom of the side bar, opens the settings page: language, check for updates, reading interval, count rate unit, confirmation before clearing, plot elements and minimum peak significance. Changes apply immediately and are saved in `settings.json` (next to the code or, in the `.exe` version, in `%APPDATA%\GammaNet`). The measurement does not stop while the page is open.
+**Settings**, at the bottom of the side bar, opens the settings page: language, check for updates, reading interval, count rate unit, confirmation before clearing, plot elements and minimum peak significance. Changes apply immediately and are saved in `settings.json` (next to `main.py` or, in the `.exe` version, in `%APPDATA%\GammaNet`). The measurement does not stop while the page is open.
 
 ### Welcome window and help
 
@@ -148,7 +148,7 @@ When it opens, GammaNet shows a welcome window with the same links as the **Help
 
 The **Help** menu, at the bottom of the side bar, has **About GammaNet** (version, author and license), **Check for updates** and a link to support the project, **☕ Support GammaNet**, which opens [Ko-fi](https://ko-fi.com/gammanet).
 
-Two more options open forms (`FEEDBACK_URL` and `SPECTRUM_URL` in `about.py`):
+Two more options open forms (`FEEDBACK_URL` and `SPECTRUM_URL` in `gammanet/about.py`):
 
 - **Send feedback**, in the same menu, opens the [feedback form](https://tally.so/r/aOxWOy).
 - **Share a spectrum**, in the side bar, saves a `.json` file and opens the [form](https://tally.so/r/rDKXOp) to attach it. The app sends nothing by itself. The file has the raw spectrum, the calibration, the measurement time, the detector model and your background, without the serial number or the dates.
@@ -187,12 +187,12 @@ This section documents how the model was made. The [license](#license) does not 
 
 ```powershell
 pip install torch
-python train_cnn_gpu_chains_3.py
+python training/train_cnn_gpu_chains_3.py
 ```
 
-Training simulates new spectra at every step from `isotopes.py`. It takes about 24 minutes on an RTX 3080 and needs a [PyTorch build with CUDA](https://pytorch.org/get-started/locally/) to use the GPU. When it finishes, it overwrites `gamma_cnn.pt`, `gamma_cnn.npz` (the same weights, in the form the app reads) and `gamma_labels.json`: keep a copy if you want to compare models.
+Training simulates new spectra at every step from `gammanet/isotopes.py`. It takes about 24 minutes on an RTX 3080 and needs a [PyTorch build with CUDA](https://pytorch.org/get-started/locally/) to use the GPU. When it finishes, it overwrites `training/gamma_cnn.pt` and, in `gammanet/model/`, `gamma_cnn.npz` (the same weights, in the form the app reads) and `gamma_labels.json`: keep a copy if you want to compare models.
 
-If you change `isotopes.py`, the rules are updated immediately, but the CNN does not change until you retrain it.
+If you change `gammanet/isotopes.py`, the rules are updated immediately, but the CNN does not change until you retrain it.
 
 ## Building the .exe
 
@@ -210,23 +210,34 @@ The result is in `dist/`: the program folder and the `.zip` to publish. `GammaNe
 
 | File | Contents |
 |---|---|
-| `app-v20.py` | Desktop application |
-| `about.py` | "About" dialog, version and donations link |
-| `i18n.py` | Interface texts in English and Spanish |
-| `share.py` | File for sharing a spectrum |
-| `spectra.py` | Reading and writing of spectrum files |
-| `updater.py` | Search and installation of new versions |
-| `background.py` | Storage and use of the user's background, and peak detection |
-| `release/` | Packaging of the Windows version |
-| `tests/` | Tests: `python -m unittest discover tests` |
-| `isotopes.py` | Line library and identification rules |
-| `tools/ensdf_lines.py` | Calculation of the lines from ENSDF |
-| `train_cnn_gpu_chains_3.py` | Simulator and CNN training |
-| `cnn.py` | Runs the CNN with NumPy |
-| `splash.py` | Loading screen |
-| `gamma_cnn.pt`, `gamma_cnn.npz`, `gamma_labels.json` | Trained model, in PyTorch and in the form the app reads, and its classes |
-| `tools/export_cnn.py` | Writes `gamma_cnn.npz` from `gamma_cnn.pt` |
+| `main.py` | Opens the app |
+| `gammanet/` | Code of the app |
+| `training/` | Simulator, CNN training and the trained model in PyTorch. The app does not need it |
 | `bench/` | Benchmark and results |
+| `tests/` | Tests: `python -m unittest discover tests` |
+| `tools/ensdf_lines.py` | Calculation of the lines from ENSDF |
+| `tools/export_cnn.py` | Writes `gamma_cnn.npz` from `gamma_cnn.pt` |
+| `release/` | Packaging of the Windows version |
+| `docs/` | Logo and images |
+
+The main files in `gammanet/`:
+
+| File | Contents |
+|---|---|
+| `app.py` | Main window |
+| `background.py` | Storage and use of the user's background, and peak detection |
+| `isotopes.py` | Line library and identification rules |
+| `cnn.py` | Runs the CNN with NumPy |
+| `model/` | Trained model, in the form the app reads, and its classes |
+| `verdict.py` | Verdict: joins the CNN and the peaks |
+| `spectra.py` | Reading and writing of spectrum files |
+| `spectrogram.py`, `spectrogram_page.py` | Spectrogram and its page |
+| `rate_page.py`, `alarm_sound.py` | Time plot and alarm |
+| `share.py` | File for sharing a spectrum |
+| `updater.py` | Search and installation of new versions |
+| `usb_driver.py` | Installation of the USB driver on Windows |
+| `i18n.py` | Interface texts in English and Spanish |
+| `about.py` | "About" dialog, version and donations link |
 
 ## Data and privacy
 

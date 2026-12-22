@@ -2,7 +2,7 @@
 Independent synthetic test of the CNN, with a bootstrap confidence interval.
 
 Usage:
-    python bench/synthetic_test.py                      # evaluate gamma_cnn.pt
+    python bench/synthetic_test.py                      # evaluate training/gamma_cnn.pt
     python bench/synthetic_test.py a.pt b.pt            # compare several models on the same spectra
 
 Uses a different seed from training and validation. It measures whether the CNN has learned the
@@ -15,7 +15,7 @@ import sys
 import torch
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, REPO_DIR)
+sys.path.insert(0, os.path.join(REPO_DIR, "training"))
 import train_cnn_gpu_chains_3 as T  # noqa: E402
 
 TEST_SEED = 20261219
@@ -41,7 +41,7 @@ def bootstrap_f1(pred, true, seed=0):
 
 def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    paths = sys.argv[1:] or [os.path.join(REPO_DIR, "gamma_cnn.pt")]
+    paths = sys.argv[1:] or [os.path.join(REPO_DIR, "training", "gamma_cnn.pt")]
     sim = T.SpectrumSimulator(device, TEST_SEED)
     xs, ys, totals, humps = [], [], [], []
     for _ in range(N_TEST // CHUNK):

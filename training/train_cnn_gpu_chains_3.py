@@ -8,9 +8,9 @@ Requirements:
 Spectra are simulated in batches on the GPU itself: every training step uses new spectra.
 
 Output:
-    - gamma_cnn.pt       (PyTorch weights (2 channels))
-    - gamma_cnn.npz      (the same weights ready for app-v20.py, which does not use PyTorch)
-    - gamma_labels.json  (exact order of the parent classes / isotopes)
+    - training/gamma_cnn.pt             (PyTorch weights (2 channels))
+    - gammanet/model/gamma_cnn.npz      (the same weights ready for the app, which does not use PyTorch)
+    - gammanet/model/gamma_labels.json  (exact order of the parent classes / isotopes)
 """
 
 import copy
@@ -27,7 +27,11 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from isotopes import ISOTOPE_LIBRARY
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [REPO, os.path.join(REPO, "tools")]
+from export_cnn import export  # noqa: E402
+from gammanet.isotopes import ISOTOPE_LIBRARY  # noqa: E402
+from gammanet.paths import LABELS_PATH, MODEL_PATH  # noqa: E402
 
 
 # ------------------------------------------------------------------
@@ -193,7 +197,7 @@ def photopeak_efficiency(e_gamma, eff_exp):
 
 def preprocess_two_channels(counts: torch.Tensor) -> torch.Tensor:
     """
-    Build the CNN input, [B, 1024] -> [B, 2, 1024] (same as _predict_cnn in app-v20.py):
+    Build the CNN input, [B, 1024] -> [B, 2, 1024] (same as _predict_cnn in gammanet/app.py):
       - Channel 0: log1p-scaled spectrum normalised to [0, 1] (overall shape).
       - Channel 1: log1p spectrum without the continuum (subtracting a 41-channel moving average),
                    normalised by its absolute maximum (highlights weak photopeaks).
@@ -615,14 +619,12 @@ def train():
     model.eval()
     report_validation(predict(model, val_x), val_y, val_total)
 
-    with open("gamma_labels.json", "w", encoding="utf-8") as f:
+    with open(LABELS_PATH, "w", encoding="utf-8") as f:
         json.dump(LABELS, f, ensure_ascii=False, indent=2)
 
     model.cpu()
-    torch.save(model.state_dict(), "gamma_cnn.pt")
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools"))
-    from export_cnn import export
-    export(model.state_dict(), "gamma_cnn.npz")
+    torch.save(model.state_dict(), os.path.join(REPO, "training", "gamma_cnn.pt"))
+    export(model.state_dict(), MODEL_PATH)
     if os.path.exists(CHECKPOINT):
         os.remove(CHECKPOINT)
     print("Saved: gamma_cnn.pt, gamma_cnn.npz and gamma_labels.json")

@@ -9,9 +9,9 @@ from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QLabel, QSlider, QVBoxLayout, QWidget
 )
 
-import alarm_sound
-from i18n import Texts, tr
-from theme import C_ACCENT, C_ALARM, C_BORDER, C_COMPARE, C_SURFACE, C_TEXT_DIM
+from gammanet import alarm_sound
+from gammanet.i18n import Texts, tr
+from gammanet.theme import C_ACCENT, C_ALARM, C_BORDER, C_COMPARE, C_SURFACE, C_TEXT_DIM
 
 
 class RateHistory:

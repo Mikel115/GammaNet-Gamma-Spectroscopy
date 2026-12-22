@@ -2,7 +2,7 @@
 The trained neural network, run with NumPy. No Qt and no PyTorch here.
 
 PyTorch is only needed to train: importing it took most of the start of the app, and it was most of the size of the
-Windows version. gamma_cnn.npz has the weights of gamma_cnn.pt (see tools/export_cnn.py), with each batch
+Windows version. model/gamma_cnn.npz has the weights of training/gamma_cnn.pt (see tools/export_cnn.py), with each batch
 normalisation already merged into its convolution, which gives the same result in one step.
 """
 import numpy as np

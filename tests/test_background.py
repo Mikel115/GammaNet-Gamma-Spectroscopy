@@ -18,9 +18,9 @@ sys.path[:0] = [REPO, os.path.join(REPO, "bench")]
 _config = tempfile.TemporaryDirectory()
 os.environ["GAMMANET_CONFIG_DIR"] = _config.name
 
-import background as B  # noqa: E402
+from gammanet import background as B  # noqa: E402
 import common as C  # noqa: E402
-from isotopes import identify_peak, score_isotopes  # noqa: E402
+from gammanet.isotopes import identify_peak, score_isotopes  # noqa: E402
 
 COEFFS = (5.821914, 2.3735087, 3.408e-4)
 PURIFIED_U = "Purified uranium (no Ra)"
