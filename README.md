@@ -80,13 +80,35 @@ python app-v20.py
 1. Press **Connect USB**. Without a detector, open a [saved spectrum](#saved-spectra), or press **Simulation** to try the app.
 2. Measure your own background the first time (see [below](#your-own-background)). The app loads it by itself whenever you connect that Radiacode.
 3. Place the sample and let counts accumulate. Below about 10,000 counts, the results are unreliable.
-4. Compare the tables on the right. A result is more solid when the CNN and the peaks agree.
+4. Read the verdict above the plot: what there is, how sure it is and why. The tables on the right have the details.
 
 **Clear** also erases the spectrum accumulated in the Radiacode. Save it first if you want to keep it.
 
 ### Side bar
 
-The button with three lines, in the top left corner, shows and hides the side bar (also Ctrl+B). At the top are the functions of the app: for now, **Gamma spectrum**. Below it are its options, for the spectrum, the background and the calibration, and at the bottom the settings and the help. The app remembers whether you left it open.
+The button with three lines, in the top left corner, shows and hides the side bar (also Ctrl+B). At the top are the functions of the app: **Gamma spectrum**, [**Time plot**](#time-plot-and-alarm) and [**Spectrogram**](#spectrogram). Below them are the options of the one in use, and at the bottom the settings and the help. The app remembers whether you left it open.
+
+### Verdict
+
+It joins the neural network and the peaks. The network decides, because it makes far fewer mistakes than the peak rules in the [benchmark](bench/README.md), and the peaks confirm it:
+
+- **High**: the network gives at least 80%, the peaks support it and there are at least 10,000 counts.
+- **Medium**: one of the two is missing, or there are between 3,000 and 10,000 counts.
+- **Low**: both are missing, or there are fewer than 3,000 counts.
+
+Below 1,000 counts it says nothing. It also says how many counts are missing, and whether what it sees may be just the natural background.
+
+### Scheduled measurement
+
+It stops the measurement at the time or the number of counts you choose, warns you and, if you want, saves the spectrum as `.xml`. If the connection fails before, it saves what there is. The Radiacode itself goes on accumulating.
+
+### Time plot and alarm
+
+Count rate and dose of each reading, without averaging: useful to look for sources. The alarm compares the mean of the last three readings with the level you set, and shows and sounds from any of the functions. It is only a help: it does not replace a calibrated dosimeter. **Save as .csv** keeps the readings.
+
+### Spectrogram
+
+Shows how the spectrum changes with time. It is recorded by itself while you measure, in samples of 10 seconds that get longer in long measurements, and it also opens the `.rcspg` files of Radiacode. Drag the two lines to choose a section, and press **Identify isotopes** to analyse only that part. **Save spectrogram** writes a `.rcspg` that GammaNet can open again; it has not been tested with the Radiacode apps.
 
 ### Saved spectra
 
@@ -96,7 +118,7 @@ Press **Open spectrum…** (Ctrl+O), or drop the file on the window. The analysi
 |---|---|
 | `.xml` | Spectrum with its calibration, time, serial number and, if it has one, its background. The best option |
 | `.csv` | Energies and counts. The time is only known if it is in the name, as the Radiacode app writes it (`…_1426s.csv`) |
-| `.rcspg` | Spectrogram: its samples are added up into one spectrum |
+| `.rcspg` | [Spectrogram](#spectrogram): its samples are added up into one spectrum |
 | `.zip` | Several of the above, to choose one |
 
 - The background is the one saved in the file or, if there is none, the one you have stored for the device with that serial number.

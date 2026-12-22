@@ -63,7 +63,7 @@ class SidebarTest(unittest.TestCase):
         page, button, option = C.app.QWidget(), C.app.QPushButton("Other"), C.app.QPushButton("Option")
         window._add_function(button, page, ((C.app.QLabel("Title"), (option,)),))
         window._show_function(window.main_page)
-        spectrum, other = (options for _, _, options in window.functions)
+        spectrum, other = window.functions[0][2], window.functions[-1][2]
         self.assertEqual((spectrum.isHidden(), other.isHidden()), (False, True))
         button.click()
         self.assertIs(window.pages.currentWidget(), page)

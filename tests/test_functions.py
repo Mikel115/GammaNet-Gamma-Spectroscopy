@@ -1,0 +1,225 @@
+"""Scheduled measurement, time plot with alarm and spectrogram. Run with: python -m unittest discover tests"""
+import datetime
+import os
+import sys
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+import numpy as np
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [REPO, os.path.join(REPO, "bench")]
+
+import common as C  # noqa: E402
+import i18n  # noqa: E402
+from rate_page import Alarm, RateHistory  # noqa: E402
+from spectra import read_spectra, write_rcspg  # noqa: E402
+from spectrogram import Recorder, Sample, Spectrogram  # noqa: E402
+
+E = -6.0 + 2.4 * np.arange(1024) + 4e-4 * np.arange(1024) ** 2
+FLAT = np.full(1024, 3.0)
+
+
+class Model(unittest.TestCase):
+    def test_recorder_leaves_out_what_there_was_before(self):
+        rec = Recorder()
+        self.assertFalse(rec.add(E, FLAT * 100, 5000.0, 1.0))
+        self.assertFalse(rec.add(E, FLAT * 101, 5005.0, 2.0))
+        self.assertTrue(rec.add(E, FLAT * 102, 5010.0, 3.0))
+        sample, = rec.spectrogram.samples
+        np.testing.assert_array_equal(sample.counts, FLAT * 2)
+        self.assertEqual((sample.seconds, sample.ended_at), (10.0, 3.0))
+        rec.add(E, FLAT * 0, 0.0, 4.0)  # cleared
+        self.assertEqual(rec.spectrogram.samples, [])
+
+    def test_recorder_joins_samples_without_losing_counts(self):
+        rec = Recorder()
+        for i in range(2001):
+            rec.add(E, FLAT * i, 10.0 * i, float(i))
+        self.assertLess(len(rec.spectrogram.samples), Recorder.MAX_SAMPLES)
+        total = sum(s.counts.sum() for s in rec.spectrogram.samples)
+        self.assertEqual(total, FLAT.sum() * rec.spectrogram.seconds / 10.0)
+        self.assertGreater(rec.spectrogram.seconds, 19900)
+
+    def test_image_keeps_the_counts_and_their_place(self):
+        line = np.zeros(1024)
+        line[300] = 90.0
+        s = Spectrogram(E, [Sample(10.0, FLAT * 0), Sample(30.0, line)])
+        image = s.image(E, 40, 500, 3000.0)
+        self.assertEqual(image.shape, (2, 500))  # no more rows than samples
+        self.assertAlmostEqual(image.sum(), 90.0)
+        np.testing.assert_allclose(image.sum(axis=1), (30.0, 60.0))
+        self.assertAlmostEqual((np.argmax(image[1]) + 0.5) * 6.0, E[300], delta=6.0)
+
+    def test_section(self):
+        s = Spectrogram(E, [Sample(10.0, FLAT * i, float(i)) for i in range(4)])
+        counts, seconds, ended_at = s.section(9.0, 31.0)
+        self.assertEqual((counts[0], seconds, ended_at), (9.0, 20.0, 2.0))
+        self.assertIsNone(s.section(11.0, 12.0))
+
+    def test_saved_file_can_be_read_again(self):
+        samples = [Sample(10.4, FLAT * (i + 1), 1.7e9 + 10.4 * i) for i in range(5)]
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "a.rcspg")
+            write_rcspg(path, Spectrogram(E, samples, "My\twalk", "TEST-1"))
+            s, = read_spectra(path)
+        np.testing.assert_allclose(s.energies, E, atol=0.01)
+        np.testing.assert_array_equal(s.counts, FLAT * 15)
+        self.assertEqual((s.name, s.serial, s.live_time_s), ("My walk", "TEST-1", 52.0))
+        self.assertAlmostEqual(s.measured_at, 1.7e9 + 41.6, delta=0.01)
+        self.assertEqual(len(s.spectrogram.samples), 5)
+
+    def test_alarm(self):
+        alarm, levels = Alarm(), {"dose": 0.5}
+        self.assertFalse(any(alarm.add(t, 100, 0.1, levels) for t in range(5)))
+        self.assertFalse(alarm.add(5, 100, 0.6, levels))  # a single reading is not enough
+        self.assertTrue(alarm.add(6, 100, 2.0, levels))
+        self.assertFalse(alarm.add(7, 100, 2.0, levels))  # it had already gone off
+        self.assertEqual([q for q, _, _ in alarm.exceeded], ["dose"])
+        alarm.dismiss()
+        for t in range(8, 12):
+            alarm.add(t, 100, 0.1, levels)
+        self.assertFalse(alarm.active)
+        self.assertTrue(any(alarm.add(t, 100, 2.0, levels) for t in range(12, 15)))
+        self.assertFalse(alarm.dismissed)
+        self.assertFalse(any(Alarm().add(t, 1e9, 1e9, {}) for t in range(5)))
+
+    def test_alarm_does_not_flicker_around_the_level(self):
+        alarm, values = Alarm(), [1.0] * 5 + [0.51, 0.48, 0.51, 0.48] * 5 + [0.1] * 5 + [0.6] * 5
+        starts = sum(alarm.add(t, 100, v, {"dose": 0.5}) for t, v in enumerate(values))
+        self.assertEqual(starts, 2)
+        self.assertEqual((alarm.started_at, alarm.highest["dose"]), (2, 1.0))  # the notice was still there
+
+    def test_history(self):
+        history = RateHistory()
+        for t in (10.0, 11.0, 10.5, 12.0):  # an old reading is left out
+            history.add(t, t, 0.1)
+        history.add_gap()
+        history.add_gap()
+        self.assertEqual(len(history.rows), 4)
+        self.assertEqual(history.since(11.5)[0, 1], 12.0)
+
+    def test_readings_of_the_device(self):
+        class RealTimeData(SimpleNamespace):
+            pass
+        start, got = datetime.datetime(2020, 1, 1), []
+        records = [RealTimeData(dt=start + datetime.timedelta(seconds=s), count_rate=2.0, dose_rate=1e-5) for s in (0, 598, 599, 600)]
+        worker = C.app.RadiaCodeWorker()
+        worker.rate_read.connect(lambda *values: got.append(values))
+        with mock.patch.object(C.app.time, "time", return_value=1000.0):
+            worker._emit_rates(records + [SimpleNamespace(count_rate=9.0, dose_rate=9.0)])
+        self.assertEqual([when for when, _, _ in got], [998.0, 999.0, 1000.0])
+        self.assertAlmostEqual(got[0][1], 120.0)
+        self.assertAlmostEqual(got[0][2], 0.1)
+
+
+class Window(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.dir = folder.name
+        for patch in (mock.patch.object(C.app, "SETTINGS_PATH", os.path.join(self.dir, "settings.json")),
+                      mock.patch.object(C.app.QApplication, "beep")):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.addCleanup(i18n.set_language, "en")
+        self.qt = C.app.QApplication.instance() or C.app.QApplication([])
+        self.window = C.app.GammaSpecApp()
+        self.addCleanup(self.window.close)
+        self.worker = mock.Mock(simulate=False)
+        self.window.worker = self.worker
+
+    def schedule(self, **choice):
+        self.window._timed_choice.update({"folder": os.path.join(self.dir, "saved"), **choice})
+        self.window._start_timed_run()
+
+    def test_scheduled_by_time_from_zero(self):
+        w = self.window
+        self.schedule(unit=0, minutes=1.0, erase=True)
+        self.worker.request_reset.assert_called_once()
+        w.on_new_spectrum(E, FLAT * 50, 5000.0)  # still the old spectrum
+        self.assertIsNotNone(w.timed_run)
+        self.assertFalse(w.btn_side_measure_bg.isEnabled())
+        w._on_reset_done()
+        w.on_new_spectrum(E, FLAT, 30.0)
+        self.assertIn("0:00:30 of 0:01:00", w.lbl_timed.text())
+        w.on_new_spectrum(E, FLAT * 2, 60.0)
+        self.assertIsNone(w.timed_run)
+        self.assertIsNone(w.worker)
+        self.assertIn("finished", w.lbl_timed.text())
+        self.assertFalse(w.timed_strip.isHidden())
+        self.assertTrue(w.btn_side_measure_bg.isEnabled())
+        name, = os.listdir(os.path.join(self.dir, "saved"))
+        s, = read_spectra(os.path.join(self.dir, "saved", name))
+        np.testing.assert_array_equal(s.counts, FLAT * 2)
+        w.btn_timed_close.click()
+        self.assertTrue(w.timed_strip.isHidden())
+
+    def test_scheduled_by_counts_without_saving(self):
+        self.schedule(unit=1, counts=5000, erase=False, save=False)
+        self.worker.request_reset.assert_not_called()
+        self.window.on_new_spectrum(E, FLAT, 10.0)
+        self.assertIsNotNone(self.window.timed_run)
+        self.window.on_new_spectrum(E, FLAT * 2, 20.0)
+        self.assertIsNone(self.window.timed_run)
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "saved")))
+
+    def test_an_error_saves_what_there_is(self):
+        self.schedule(unit=0, minutes=60.0, erase=False)
+        self.window.on_new_spectrum(E, FLAT, 10.0)
+        with mock.patch.object(C.app.QMessageBox, "critical"):
+            self.window.handle_error("unplugged")
+        self.assertIn("interrupted", self.window.lbl_timed.text())
+        self.assertEqual(len(os.listdir(os.path.join(self.dir, "saved"))), 1)
+
+    def test_cancelling_goes_on_measuring(self):
+        self.schedule(unit=0, minutes=60.0, erase=False)
+        self.window.btn_timed_close.click()
+        self.assertIsNone(self.window.timed_run)
+        self.assertIs(self.window.worker, self.worker)
+        self.assertTrue(self.window.timed_strip.isHidden())
+
+    def test_alarm_strip_shows_from_any_function(self):
+        w = self.window
+        w._on_page_setting("alarm_dose_on", True)
+        for t in range(3):
+            w._on_rate(1e9 + t, 100.0, 0.9)
+        self.assertFalse(w.alarm_strip.isHidden())
+        self.assertIn("0.900", w.lbl_alarm.text())
+        for t in range(3, 8):
+            w._on_rate(1e9 + t, 100.0, 0.1)
+        self.assertIn("went off", w.lbl_alarm.text())
+        w.btn_alarm_dismiss.click()
+        self.assertTrue(w.alarm_strip.isHidden())
+        self.assertTrue(C.app.load_settings()["alarm_dose_on"])
+
+    def test_recording_and_analysis_of_a_section(self):
+        w = self.window
+        for i in range(1, 7):
+            w.on_new_spectrum(E, FLAT * i * 2, 10.0 * i)
+        page = w.spectrogram_page
+        self.assertEqual(len(page.spectrogram.samples), 5)
+        with mock.patch.object(C.app.QMessageBox, "question", return_value=C.app.QMessageBox.StandardButton.Yes):
+            w._analyse_section(page.spectrogram, 0.0, 20.0)
+        self.assertIs(w.pages.currentWidget(), w.main_page)
+        np.testing.assert_array_equal(w.last_counts, FLAT * 4)
+        self.assertEqual(w.last_duration_s, 20.0)
+        self.assertEqual(len(page.spectrogram.samples), 5)  # still there to look at another section
+
+    def test_verdict_in_both_languages(self):
+        w = self.window
+        peak = np.round(2000 * np.exp(-0.5 * ((E - 661.7) / 22) ** 2) + 60 * np.exp(-E.clip(0) / 300))
+        for language, text in (("en", "confidence"), ("es", "Confianza")):
+            w.settings["language"] = language
+            w._apply_language()
+            w.on_new_spectrum(E, peak, 60.0)
+            w.refresh_display(force_peaks=True)
+            self.assertIn("Cs-137", w.lbl_verdict.text())
+            self.assertIn(text, w.lbl_level.text())
+
+
+if __name__ == "__main__":
+    unittest.main()

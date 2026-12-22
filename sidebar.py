@@ -8,6 +8,10 @@ from PySide6.QtWidgets import QFrame, QPushButton, QStyle, QVBoxLayout, QWidget
 ICONS = {
     "menu": '<path d="M4 6h16M4 12h16M4 18h16"/>',
     "spectrum": '<path d="M4 4v16h16"/><path d="M7 16.5c2.5 0 2.5-9.5 4.5-9.5s2 9.5 4 9.5c1.5 0 1.5-4 2.5-4s1 4 2 4"/>',
+    "rate": '<path d="M4 4v16h16"/><path d="M7 14l3-4 3 3 3-6 3 3"/>',
+    "spectrogram": '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 9.3h16M4 14.6h16M9 4v16M15 4v16"/>',
+    "timer": '<path d="M7 3.5h10M7 20.5h10M8 3.5v3.5l4 5 4-5v-3.5M8 20.5v-3.5l4-5 4 5v3.5"/>',
+    "clear": '<path d="M5 7h14M10 4h4M7 7l1 13h8l1-13"/>',
     "open": '<path d="M3 18.5V6a1.5 1.5 0 0 1 1.5-1.5H9l2.5 3h8A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15'
             'A1.5 1.5 0 0 1 3 18.5z"/>',
     "save": '<path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M4 20h16"/>',
