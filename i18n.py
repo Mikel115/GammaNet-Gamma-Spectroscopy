@@ -224,6 +224,9 @@ ES = {
     "Reference lines": "Líneas de referencia",
     "Vertical line at the theoretical energy of each identified peak.":
         "Línea vertical en la energía teórica de cada pico identificado.",
+    "Area of the peaks": "Área de los picos",
+    "Colours the counts added up in the net area of each peak.":
+        "Colorea las cuentas que se suman en el área neta de cada pico.",
     "Grid": "Cuadrícula",
     "Remember the view": "Recordar la vista",
     "When the app opens, restores the smoothing, the log scale and the boost.":

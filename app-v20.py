@@ -786,6 +786,7 @@ DEFAULT_SETTINGS = {
     "confirm_reset": False,
     "show_peak_labels": True,
     "show_ref_lines": True,
+    "show_peak_areas": True,
     "show_grid": True,
     "remember_view": False,
     "min_snr": 3.5,
@@ -902,6 +903,8 @@ class SettingsPage(QWidget):
              self._check("show_peak_labels")),
             ("Reference lines", "Vertical line at the theoretical energy of each identified peak.",
              self._check("show_ref_lines")),
+            ("Area of the peaks", "Colours the counts added up in the net area of each peak.",
+             self._check("show_peak_areas")),
             ("Grid", "", self._check("show_grid")),
             ("Remember the view", "When the app opens, restores the smoothing, the log scale and the boost.",
              self._check("remember_view")),
@@ -3031,7 +3034,7 @@ class GammaSpecApp(QMainWindow):
             self.table.item(row, 2).setToolTip(
                 tr("Counts of the peak above the line under it, with their statistical error (1 sigma).")
                 if area else tr("The peak does not stand out enough to measure its area."))
-            if area:
+            if area and self.settings["show_peak_areas"]:
                 self._mark_area(energies, shown, area, weight, is_log)
             if match:
                 iso, line_e, _, diff = match

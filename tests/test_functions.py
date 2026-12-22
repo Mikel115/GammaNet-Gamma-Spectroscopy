@@ -256,6 +256,16 @@ class Window(unittest.TestCase):
         self.assertEqual(w.last_duration_s, 20.0)
         self.assertEqual(len(page.spectrogram.samples), 5)  # still there to look at another section
 
+    def test_peak_areas_can_be_hidden(self):
+        w = self.window
+        w.on_new_spectrum(E, FLAT + 500.0 * np.exp(-0.5 * ((E - 662.0) / 24.0) ** 2), 600.0)
+        self.assertEqual(len(w.peak_fills), 1)
+        w._on_setting_changed("show_peak_areas", False)
+        self.assertEqual(w.peak_fills, [])
+        self.assertIn("±", w.table.item(0, 2).text())  # the number stays
+        w._on_setting_changed("show_peak_areas", True)
+        self.assertEqual(len(w.peak_fills), 1)
+
     def test_verdict_in_both_languages(self):
         w = self.window
         peak = np.round(2000 * np.exp(-0.5 * ((E - 661.7) / 22) ** 2) + 60 * np.exp(-E.clip(0) / 300))

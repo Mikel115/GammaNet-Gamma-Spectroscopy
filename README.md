@@ -100,7 +100,7 @@ Below 1,000 counts it says nothing. It also says how many counts are missing, an
 
 ### Area of the peaks
 
-The table of detected peaks gives the net area of each one with its statistical error (1 sigma), as in `5,240 ± 2%`, and the plot shows the part that has been added up. It is what stands above a straight line under the peak, so with peaks that overlap it is only approximate. It is not used to identify isotopes, and it is not an activity: that would need the efficiency of the detector. `-` means that the peak does not stand out enough.
+The table of detected peaks gives the net area of each one with its statistical error (1 sigma), as in `5,240 ± 2%`, and the plot colours the part that has been added up (it can be turned off in the settings). It is what stands above a straight line under the peak, so with peaks that overlap it is only approximate. It is not used to identify isotopes, and it is not an activity: that would need the efficiency of the detector. `-` means that the peak does not stand out enough.
 
 ### Scheduled measurement
 
