@@ -10,7 +10,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [REPO, os.path.join(REPO, "bench")]
 
 import common as C  # noqa: E402
-import i18n  # noqa: E402
+from gammanet import i18n  # noqa: E402
 
 
 class SidebarTest(unittest.TestCase):

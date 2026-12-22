@@ -13,7 +13,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [REPO, os.path.join(REPO, "bench")]
 
 import common as C  # noqa: E402
-import updater as U  # noqa: E402
+from gammanet import updater as U  # noqa: E402
 
 
 def zipped(names):

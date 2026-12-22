@@ -1,29 +1,13 @@
-import os
-import sys
-
-if __name__ == "__main__" and "--finish-update" in sys.argv:  # updater.FINISH_ARG, before the slow imports
-    import updater
-    sys.exit(updater.finish_install(sys.argv[sys.argv.index(updater.FINISH_ARG) + 1:]))
-
-LOGO_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs", "logo-dark.svg")
-
-if __name__ == "__main__":
-    if sys.platform == "win32":
-        # Without its own ID, the taskbar shows the Python icon
-        import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GammaNet")
-    from PySide6.QtWidgets import QApplication
-    app = QApplication(sys.argv)
-    from splash import Splash
-    loading = Splash(LOGO_PATH)
-    loading.show()
-    loading.import_slow_modules()  # the imports below find them already loaded
-
+"""
+Main window of GammaNet. main.py opens it, after the loading screen.
+"""
 import csv
 import html
 import json
+import os
 import re
 import subprocess
+import sys
 import threading
 import time
 from dataclasses import replace
@@ -47,26 +31,26 @@ from PySide6.QtGui import (
 from PySide6.QtSvg import QSvgRenderer
 import pyqtgraph as pg
 
-import updater
-import alarm_sound
-from about import APP_VERSION, DONATE_URL, FEEDBACK_URL, SPECTRUM_URL, AboutDialog, open_page
-from background import (
+from gammanet import alarm_sound, updater
+from gammanet.about import APP_VERSION, DONATE_URL, FEEDBACK_URL, SPECTRUM_URL, AboutDialog, open_page
+from gammanet.background import (
     MAX_AGE_DAYS, MIN_BACKGROUND_S, Background, beta_excess, config_dir, delete_background, load_background,
     may_be_background, rebin, save_background, significant_peaks,
 )
-from cnn import GammaCNN
-from i18n import LANGUAGES, Texts, label_name, set_language, tr
-from isotopes import identify_peak, score_isotopes
-from open_dialog import OpenSpectrumDialog, dropped_file
-from rate_page import Alarm, RatePage
-from share import save_shared_spectrum, shared_spectrum
-from sidebar import ICON_GAP, Sidebar, line_icon
-from spectra import EXTENSIONS, Spectrum, read_spectra, write_rcspg, write_xml
-from spectrogram import Recorder
-from spectrogram_page import SpectrogramPage, clock
-from verdict import judge
-from welcome import WelcomeDialog
-from theme import (
+from gammanet.cnn import GammaCNN
+from gammanet.i18n import LANGUAGES, Texts, label_name, set_language, tr
+from gammanet.isotopes import identify_peak, score_isotopes
+from gammanet.open_dialog import OpenSpectrumDialog, dropped_file
+from gammanet.paths import LABELS_PATH, LOGO_PATH, MODEL_PATH, ROOT
+from gammanet.rate_page import Alarm, RatePage
+from gammanet.share import save_shared_spectrum, shared_spectrum
+from gammanet.sidebar import ICON_GAP, Sidebar, line_icon
+from gammanet.spectra import EXTENSIONS, Spectrum, read_spectra, write_rcspg, write_xml
+from gammanet.spectrogram import Recorder
+from gammanet.spectrogram_page import SpectrogramPage, clock
+from gammanet.verdict import judge
+from gammanet.welcome import WelcomeDialog
+from gammanet.theme import (
     C_BG, C_SURFACE, C_RAISED, C_BORDER, C_TEXT, C_TEXT_DIM, C_TEXT_OFF, C_ACCENT,
     C_PEAK, C_BACKGROUND, C_COMPARE,
 )
@@ -533,7 +517,7 @@ class UsbDriverInstall(QThread):
     done = Signal(object)  # result of usb_driver.request_install(), None if the administrator prompt was refused
 
     def run(self):
-        import usb_driver
+        from gammanet import usb_driver
         try:
             code = usb_driver.request_install()
         except Exception:
@@ -626,7 +610,7 @@ class RadiaCodeWorker(QThread):
             return
         except Exception as e:
             if DeviceNotFound is not None and isinstance(e, DeviceNotFound) and sys.platform == "win32":
-                import usb_driver
+                from gammanet import usb_driver
                 try:
                     present = usb_driver.radiacode_present()
                 except Exception:
@@ -784,10 +768,10 @@ def logo_icon() -> QIcon:
 
 
 def user_data_dir() -> str:
-    """Folder of settings.json and calibration.json: next to the code or, in the .exe, the user's one."""
+    """Folder of settings.json and calibration.json: that of main.py or, in the .exe, the user's one."""
     if getattr(sys, "frozen", False):
         return config_dir()
-    return os.path.dirname(os.path.abspath(__file__))
+    return ROOT
 
 
 SETTINGS_PATH = os.path.join(user_data_dir(), "settings.json")
@@ -1294,15 +1278,12 @@ class GammaSpecApp(QMainWindow):
         )
 
     def _load_cnn_model(self):
-        base_dir = os.path.dirname(os.path.abspath(__file__))
-        model_path = os.path.join(base_dir, "gamma_cnn.npz")
-        labels_path = os.path.join(base_dir, "gamma_labels.json")
-        if not (os.path.exists(model_path) and os.path.exists(labels_path)):
+        if not (os.path.exists(MODEL_PATH) and os.path.exists(LABELS_PATH)):
             return
         try:
-            with open(labels_path, "r", encoding="utf-8") as f:
+            with open(LABELS_PATH, "r", encoding="utf-8") as f:
                 self.cnn_labels = json.load(f)
-            self.cnn_model = GammaCNN(model_path)
+            self.cnn_model = GammaCNN(MODEL_PATH)
         except Exception:
             self.cnn_model = None
             self.cnn_labels = []
@@ -2791,7 +2772,7 @@ class GammaSpecApp(QMainWindow):
         self._driver_install.start()
 
     def _on_usb_driver_installed(self, code, detail):
-        import usb_driver
+        from gammanet import usb_driver
         self._driver_install.wait()  # it has just emitted its result
         self._driver_install = None
         self.btn_connect.setEnabled(True)
@@ -3553,7 +3534,8 @@ class GammaSpecApp(QMainWindow):
         event.accept()
 
 
-if __name__ == "__main__":
+def run(app, loading):
+    """Open the main window in place of the loading screen, and wait until it closes. Returns the exit code."""
     app.setWindowIcon(logo_icon())
     apply_theme(app)
     window = GammaSpecApp()
@@ -3565,4 +3547,4 @@ if __name__ == "__main__":
         threading.Thread(target=updater.clean_up, args=(updater.program_dir(),), daemon=True).start()
     if window.settings["check_updates"]:
         window.check_updates()
-    sys.exit(app.exec())
+    return app.exec()

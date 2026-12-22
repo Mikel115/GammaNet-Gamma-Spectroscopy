@@ -2,10 +2,10 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QFileDialog, QFrame, QLabel, QPushButton, QVBoxLayout
 
-from i18n import tr
-from sidebar import line_icon
-from spectra import EXTENSIONS
-from theme import C_ACCENT, C_TEXT_OFF
+from gammanet.i18n import tr
+from gammanet.sidebar import line_icon
+from gammanet.spectra import EXTENSIONS
+from gammanet.theme import C_ACCENT, C_TEXT_OFF
 
 
 def dropped_file(event):

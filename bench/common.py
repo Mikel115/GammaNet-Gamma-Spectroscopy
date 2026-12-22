@@ -1,7 +1,7 @@
 """
 Benchmark utilities.
 
-Reuses the real code of the app (app-v20.py) and isotopes.py whenever possible,
+Reuses the real code of the app (the gammanet package) whenever possible,
 to measure exactly what the user sees:
   - file loading:            app.load_spectrum_file
   - Th-232 self-calibration: app.compute_th232_calibration
@@ -9,7 +9,6 @@ to measure exactly what the user sees:
   - rules:                   isotopes.score_isotopes
   - peak detection:          background.significant_peaks
 """
-import importlib.util
 import json
 import os
 import sys
@@ -21,21 +20,14 @@ REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BENCH_DIR = os.path.join(REPO_DIR, "bench")
 DATA_DIR = os.path.join(BENCH_DIR, "data")
 
-if REPO_DIR not in sys.path:
-    sys.path.insert(0, REPO_DIR)
+sys.path[:0] = [REPO_DIR, os.path.join(REPO_DIR, "training")]
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
-def _load_app_module():
-    spec = importlib.util.spec_from_file_location("gamma_app", os.path.join(REPO_DIR, "app-v20.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-app = _load_app_module()
-from background import significant_peaks  # noqa: E402
-from isotopes import score_isotopes  # noqa: E402
+from gammanet import app  # noqa: E402
+from gammanet.background import significant_peaks  # noqa: E402
+from gammanet.isotopes import score_isotopes  # noqa: E402
+from gammanet.paths import LABELS_PATH, MODEL_PATH  # noqa: E402
 
 # True label of each real file -> CNN class. Class names are in Spanish, as in gamma_labels.json.
 # "acceptable": classes that are not the correct one but physically describe the same thing
@@ -84,9 +76,9 @@ _cnn_ctx = None
 def _cnn_context():
     global _cnn_ctx
     if _cnn_ctx is None:
-        with open(os.path.join(REPO_DIR, "gamma_labels.json"), encoding="utf-8") as f:
+        with open(LABELS_PATH, encoding="utf-8") as f:
             labels = json.load(f)
-        _cnn_ctx = SimpleNamespace(cnn_model=app.GammaCNN(os.path.join(REPO_DIR, "gamma_cnn.npz")), cnn_labels=labels)
+        _cnn_ctx = SimpleNamespace(cnn_model=app.GammaCNN(MODEL_PATH), cnn_labels=labels)
     return _cnn_ctx
 
 

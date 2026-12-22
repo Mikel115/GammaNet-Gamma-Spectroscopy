@@ -1,5 +1,5 @@
 """
-Recalculate the energies and intensities in `isotopes.py` from ENSDF.
+Recalculate the energies and intensities in `gammanet/isotopes.py` from ENSDF.
 
 Usage:
     python tools/ensdf_lines.py          # compare the table with ENSDF
@@ -23,7 +23,7 @@ import urllib.request
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_DIR)
-from isotopes import ISOTOPE_LIBRARY  # noqa: E402
+from gammanet.isotopes import ISOTOPE_LIBRARY  # noqa: E402
 
 CACHE_DIR = os.path.join(REPO_DIR, "tools", "cache")
 API = "https://nds.iaea.org/relnsd/v1/data?fields=decay_rads&nuclides={}&rad_types={}"
@@ -176,7 +176,7 @@ def main():
     print("\n".join(["Warnings:"] + problems) if problems else "No warnings.")
 
     if args.write:
-        path = os.path.join(REPO_DIR, "isotopes.py")
+        path = os.path.join(REPO_DIR, "gammanet", "isotopes.py")
         with open(path, encoding="utf-8", newline="") as f:
             src = f.read()
 

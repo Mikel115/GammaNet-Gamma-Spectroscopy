@@ -7,7 +7,7 @@ from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QMessageBox, QVBoxLayout
 
-from i18n import tr
+from gammanet.i18n import tr
 
 APP_VERSION = "0.4.0-beta"
 APP_AUTHOR = "Miguel García Sanz"

@@ -18,9 +18,9 @@ from xml.sax.saxutils import escape
 
 import numpy as np
 
-from i18n import tr
-from share import detector_model
-from spectrogram import Sample, Spectrogram
+from gammanet.i18n import tr
+from gammanet.share import detector_model
+from gammanet.spectrogram import Sample, Spectrogram
 
 EXTENSIONS = (".xml", ".csv", ".rcspg", ".zip")
 MAX_BYTES = 200_000_000  # far above any real file: a wrong one must not fill the memory

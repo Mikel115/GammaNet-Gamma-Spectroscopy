@@ -4,8 +4,8 @@ import pyqtgraph as pg
 from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget
 
-from i18n import Texts, tr
-from theme import C_ACCENT, C_BORDER, C_SURFACE, C_TEXT, C_TEXT_DIM
+from gammanet.i18n import Texts, tr
+from gammanet.theme import C_ACCENT, C_BORDER, C_SURFACE, C_TEXT, C_TEXT_DIM
 
 COLORS = pg.ColorMap([0.0, 0.25, 0.55, 0.8, 1.0], [C_SURFACE, "#17406e", C_ACCENT, "#a9d0fa", "#ffffff"])
 

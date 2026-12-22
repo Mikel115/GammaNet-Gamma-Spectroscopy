@@ -15,11 +15,11 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [REPO, os.path.join(REPO, "bench")]
 
 import common as C  # noqa: E402
-import i18n  # noqa: E402
-from rate_page import Alarm, RateHistory  # noqa: E402
-from spectra import read_spectra, write_rcspg  # noqa: E402
-from spectrogram import Recorder, Sample, Spectrogram  # noqa: E402
-from verdict import judge  # noqa: E402
+from gammanet import i18n  # noqa: E402
+from gammanet.rate_page import Alarm, RateHistory  # noqa: E402
+from gammanet.spectra import read_spectra, write_rcspg  # noqa: E402
+from gammanet.spectrogram import Recorder, Sample, Spectrogram  # noqa: E402
+from gammanet.verdict import judge  # noqa: E402
 
 E = -6.0 + 2.4 * np.arange(1024) + 4e-4 * np.arange(1024) ** 2
 FLAT = np.full(1024, 3.0)

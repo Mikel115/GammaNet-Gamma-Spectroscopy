@@ -11,9 +11,9 @@ import numpy as np
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [REPO, os.path.join(REPO, "bench")]
 
-import about  # noqa: E402
+from gammanet import about  # noqa: E402
 import common as C  # noqa: E402
-from background import Background  # noqa: E402
+from gammanet.background import Background  # noqa: E402
 
 URL = "https://example.com/form"
 SERIAL = "RC-103-001234"

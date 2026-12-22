@@ -39,7 +39,7 @@ def copy_licenses(target):
 
 
 def main():
-    with open(os.path.join(REPO, "about.py"), encoding="utf-8") as f:
+    with open(os.path.join(REPO, "gammanet", "about.py"), encoding="utf-8") as f:
         version = re.search(r'APP_VERSION = "(.+)"', f.read())[1]
     if not os.path.isfile(os.path.join(REPO, "build", "tools", "wdibuild", "wdi-simple.exe")):
         sys.exit("wdi-simple.exe is missing: build it first with release/build_wdi.py.")

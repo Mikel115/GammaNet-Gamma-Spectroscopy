@@ -6,7 +6,7 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from background import beta_excess, fwhm_kev, peak_areas, significant_peaks  # noqa: E402
+from gammanet.background import beta_excess, fwhm_kev, peak_areas, significant_peaks  # noqa: E402
 
 E = -6.0 + 2.4 * np.arange(1020) + 4e-4 * np.arange(1020) ** 2
 WIDTH = np.gradient(E)

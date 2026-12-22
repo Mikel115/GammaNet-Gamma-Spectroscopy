@@ -17,7 +17,7 @@ from scipy.optimize import curve_fit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common as C  # noqa: E402
-import background as B  # noqa: E402
+from gammanet import background as B  # noqa: E402
 
 import matplotlib  # noqa: E402
 matplotlib.use("Agg")

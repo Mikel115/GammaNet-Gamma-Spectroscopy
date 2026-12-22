@@ -30,13 +30,13 @@ version = VSVersionInfo(
 WDI_SIMPLE = os.path.join(REPO, "build", "tools", "wdibuild", "wdi-simple.exe")
 
 a = Analysis(
-    [os.path.join(REPO, "app-v20.py")],
+    [os.path.join(REPO, "main.py")],
     pathex=[REPO],
     binaries=[(WDI_SIMPLE, ".")],
     datas=[
         (os.path.join(REPO, "docs", "logo-dark.svg"), "docs"),
-        (os.path.join(REPO, "gamma_cnn.npz"), "."),
-        (os.path.join(REPO, "gamma_labels.json"), "."),
+        (os.path.join(REPO, "gammanet", "model", "gamma_cnn.npz"), "gammanet/model"),
+        (os.path.join(REPO, "gammanet", "model", "gamma_labels.json"), "gammanet/model"),
     ],
     excludes=["torch", "tkinter", "matplotlib", "PyQt5", "PyQt6", "IPython", "pytest"],
 )
