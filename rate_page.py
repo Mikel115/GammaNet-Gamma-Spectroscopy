@@ -7,6 +7,7 @@ import pyqtgraph as pg
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
+import alarm_sound
 from i18n import Texts, tr
 from theme import C_ACCENT, C_ALARM, C_BORDER, C_COMPARE, C_SURFACE, C_TEXT_DIM
 
@@ -86,6 +87,7 @@ class RatePage(QWidget):
         self.settings = settings
         self.texts = Texts()
         self.history = RateHistory()
+        self._marks = []  # (Unix time, line in each plot) of each time the alarm went off
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
@@ -114,6 +116,17 @@ class RatePage(QWidget):
         self.chk_sound.setChecked(settings["alarm_sound"])
         self.chk_sound.toggled.connect(lambda on: self.changed.emit("alarm_sound", on))
         row.addWidget(self.chk_sound)
+        self.combo_sound = QComboBox()
+        for i, (value, text) in enumerate(alarm_sound.SOUNDS.items()):
+            self.combo_sound.addItem(text, value)
+            self.texts.bind(lambda shown, i=i: self.combo_sound.setItemText(i, shown), text)
+        self.texts.bind(self.combo_sound.setAccessibleName, "Sound of the alarm")
+        self.texts.bind(self.combo_sound.setToolTip, "Choose one to hear it")
+        self.combo_sound.setCurrentIndex(self.combo_sound.findData(settings["alarm_tone"]))
+        self.combo_sound.setEnabled(self.chk_sound.isChecked())
+        self.chk_sound.toggled.connect(self.combo_sound.setEnabled)
+        self.combo_sound.activated.connect(self._choose_sound)  # also when it is the same one, to hear it again
+        row.addWidget(self.combo_sound)
         layout.addWidget(controls)
 
         card = QFrame()
@@ -149,6 +162,11 @@ class RatePage(QWidget):
         row.addWidget(box)
         row.addWidget(spin)
         return spin
+
+    def _choose_sound(self):
+        name = self.combo_sound.currentData()
+        self.changed.emit("alarm_tone", name)
+        alarm_sound.play(name)
 
     def _set(self, key, value):
         self.changed.emit(key, value)
@@ -199,12 +217,44 @@ class RatePage(QWidget):
         if self.isVisible():
             self.refresh()
 
+    def mark_alarm(self, when):
+        """Vertical line, with the time, at the reading that made the alarm go off."""
+        lines = []
+        for plot in (self.plot_cpm, self.plot_dose):
+            line = pg.InfiniteLine(when, angle=90, pen=pg.mkPen(C_ALARM, width=1.5),
+                                   label=time.strftime("%H:%M:%S", time.localtime(when)),
+                                   labelOpts={"position": 0.94, "color": C_ALARM})
+            plot.addItem(line, ignoreBounds=True)
+            lines.append(line)
+        self._marks.append((when, lines))
+        if self.isVisible():
+            self.refresh()
+
+    def _remove_marks(self, before=np.inf):
+        for when, lines in self._marks:
+            if when < before:
+                for line, plot in zip(lines, (self.plot_cpm, self.plot_dose)):
+                    plot.removeItem(line)
+        self._marks = [mark for mark in self._marks if mark[0] >= before]
+
+    def _place_marks(self, start, end):
+        """Hides the times that would overlap: of several alarms close together, the last one keeps it."""
+        room = 70 * (end - start) / max(self.plot_cpm.getViewBox().width(), 1.0)  # seconds that a time takes up
+        next_shown = np.inf
+        for when, lines in reversed(self._marks):
+            shown = next_shown - when >= room
+            if shown:
+                next_shown = when
+            for line in lines:
+                line.label.setVisible(shown)
+
     def showEvent(self, event):
         super().showEvent(event)
         self.refresh()
 
     def clear(self):
         self.history.clear()
+        self._remove_marks()
         self.refresh()
 
     def refresh(self):
@@ -213,6 +263,10 @@ class RatePage(QWidget):
         end = rows[-1][0] if rows else time.time()
         data = self.history.since(end - window if window else None)
         start = end - window if window else (rows[0][0] if rows else end - 300)
+        if rows:
+            self._remove_marks(before=rows[0][0])
+        self._place_marks(start, max(end, start + 60))
+        headroom = 1.2 if any(when >= start for when, _ in self._marks) else 1.1  # room for the times of the alarms
         for column, label, plot, curve, line, name, unit, factor, digits in (
             (1, self.lbl_cpm, self.plot_cpm, self.curve_cpm, self.line_cpm, tr("Count rate"),
              "CPS" if self._per_cpm < 1 else "CPM", self._per_cpm, 1 if self._per_cpm < 1 else 0),
@@ -235,7 +289,7 @@ class RatePage(QWidget):
                 if level * factor < 3 * top:  # one that is far above would flatten the curve
                     top = max(top, level * factor)
             plot.setXRange(start, max(end, start + 60), padding=0.01)
-            plot.setYRange(0.0, max(top, 1e-3) * 1.1, padding=0)
+            plot.setYRange(0.0, max(top, 1e-3) * headroom, padding=0)
 
     def save_csv(self, path):
         with open(path, "w", newline="", encoding="utf-8") as f:

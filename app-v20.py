@@ -48,6 +48,7 @@ from PySide6.QtSvg import QSvgRenderer
 import pyqtgraph as pg
 
 import updater
+import alarm_sound
 from about import APP_VERSION, DONATE_URL, FEEDBACK_URL, SPECTRUM_URL, AboutDialog, open_page
 from background import (
     MAX_AGE_DAYS, MIN_BACKGROUND_S, Background, beta_excess, config_dir, delete_background, load_background,
@@ -815,8 +816,10 @@ DEFAULT_SETTINGS = {
     "alarm_cpm_on": False,
     "alarm_cpm": 3000.0,
     "alarm_sound": True,
+    "alarm_tone": "double",
 }
-SETTINGS_CHOICES = {"language": tuple(LANGUAGES), "rate_unit": ("cpm", "cps")}
+SETTINGS_CHOICES = {"language": tuple(LANGUAGES), "rate_unit": ("cpm", "cps"),
+                    "alarm_tone": tuple(alarm_sound.SOUNDS)}
 SETTINGS_RANGES = {
     "interval_ms": (100, 5000),
     "min_snr": (2.0, 10.0),
@@ -3405,11 +3408,12 @@ class GammaSpecApp(QMainWindow):
     def _on_rate(self, when, cpm, dose):
         self.rate_page.add(when, cpm, dose)
         if self.alarm.add(when, cpm, dose, self.rate_page.levels()):
+            self.rate_page.mark_alarm(when)
             QApplication.alert(self)
         if (self.alarm.active and not self.alarm.dismissed and self.settings["alarm_sound"]
                 and time.monotonic() - self._last_beep >= 2.0):
             self._last_beep = time.monotonic()
-            QApplication.beep()
+            alarm_sound.play(self.settings["alarm_tone"])
         self._update_alarm_strip()
 
     def _alarm_values(self, values):

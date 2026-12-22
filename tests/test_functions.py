@@ -230,7 +230,8 @@ class Window(unittest.TestCase):
         self.assertIs(self.window.worker, self.worker)
         self.assertTrue(self.window.timed_strip.isHidden())
 
-    def test_alarm_strip_shows_from_any_function(self):
+    @mock.patch.object(C.app.alarm_sound, "play")
+    def test_alarm_strip_shows_from_any_function(self, _play):
         w = self.window
         w._on_page_setting("alarm_dose_on", True)
         for t in range(3):
@@ -243,6 +244,37 @@ class Window(unittest.TestCase):
         w.btn_alarm_dismiss.click()
         self.assertTrue(w.alarm_strip.isHidden())
         self.assertTrue(C.app.load_settings()["alarm_dose_on"])
+
+    def test_alarm_is_marked_in_the_plot(self):
+        w, page = self.window, self.window.rate_page
+        w._on_page_setting("alarm_dose_on", True)
+        with mock.patch.object(C.app.alarm_sound, "play") as play:
+            for t, dose in enumerate([0.1] * 5 + [0.9] * 5 + [0.1] * 5 + [0.9] * 5):
+                w._on_rate(1e9 + t, 100.0, dose)
+        self.assertEqual(play.call_args.args, ("double",))
+        marks = [when - 1e9 for when, _ in page._marks]
+        self.assertEqual(marks, [6, 16])  # also the second time, although the notice of the first is still there
+        self.assertEqual([line.value() for line in page._marks[0][1]], [1e9 + 6] * 2)
+        page._place_marks(1e9, 1e9 + 100_000)  # so close together that only the last time fits
+        self.assertEqual([lines[0].label.isVisible() for _, lines in page._marks], [False, True])
+        page.clear()
+        self.assertEqual(page._marks, [])
+
+    def test_choosing_a_sound_plays_and_saves_it(self):
+        combo = self.window.rate_page.combo_sound
+        with mock.patch.object(C.app.alarm_sound, "play") as play:
+            combo.setCurrentIndex(combo.findData("siren"))
+            combo.activated.emit(combo.currentIndex())
+        play.assert_called_once_with("siren")
+        self.assertEqual(C.app.load_settings()["alarm_tone"], "siren")
+
+    def test_sounds(self):
+        for name in C.app.alarm_sound.SOUNDS:
+            if name != "system":
+                data = C.app.alarm_sound.samples(name)
+                self.assertLess(len(data) / C.app.alarm_sound.RATE, 1.9)  # it is repeated every 2 seconds
+                self.assertLessEqual(abs(data).max(), 1.0)
+                self.assertGreater(abs(data).max(), 0.5)
 
     def test_recording_and_analysis_of_a_section(self):
         w = self.window

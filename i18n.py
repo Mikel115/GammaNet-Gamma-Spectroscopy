@@ -187,6 +187,13 @@ ES = {
     "Dose alarm": "Alarma de dosis",
     "Count rate alarm": "Alarma de tasa de cuentas",
     "Sound": "Sonido",
+    "Sound of the alarm": "Sonido de la alarma",
+    "Choose one to hear it": "Elige uno para escucharlo",
+    "Double beep": "Doble pitido",
+    "Fast beeps": "Pitidos rápidos",
+    "Siren": "Sirena",
+    "Chime": "Campana",
+    "System sound": "Aviso del sistema",
     "The alarm is only a help: it does not replace a calibrated dosimeter.":
         "La alarma es solo una ayuda: no sustituye a un dosímetro calibrado.",
     "Now": "Ahora",
