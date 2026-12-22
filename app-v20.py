@@ -1861,7 +1861,7 @@ class GammaSpecApp(QMainWindow):
         )
         self.ai_table = self._make_table(["Source", "Probability", "Evidence"], {1: 120, 2: 110}, bar_col=1, rows=5)
         self.cand_table = self._make_table(["Isotope", "Confidence", "Lines"], {1: 120, 2: 56}, bar_col=1, rows=5)
-        self.table = self._make_table(["keV", "Height", "Net area", "Isotope", "ΔE"], {0: 58, 1: 58, 2: 98, 4: 48})
+        self.table = self._make_table(["keV", "Height", "Net area", "Isotope", "ΔE"], {0: 56, 1: 56, 2: 108, 4: 46})
         cand_title = self.texts.label(QLabel(), "Evidence per isotope")
         peaks_title = self.texts.label(QLabel(), "Detected peaks")
         for title_lbl, tbl, stretch in (
@@ -3036,7 +3036,7 @@ class GammaSpecApp(QMainWindow):
             self._set_cell(self.table, row, 0, f"{e_val:.1f}")
             self._set_cell(self.table, row, 1, f"{c_val:,}")
             area = areas[row]
-            self._set_cell(self.table, row, 2, f"{area.area:,.0f} ± {area.percent:.{0 if area.percent >= 1 else 1}f}%" if area else "-")
+            self._set_cell(self.table, row, 2, f"{area.area:,.0f} ± {max(area.percent, 1):.0f}%" if area else "-")
             self.table.item(row, 2).setToolTip(
                 tr("Counts of the peak above the line under it, with their statistical error (1 sigma).")
                 if area else tr("The peak does not stand out enough to measure its area."))
