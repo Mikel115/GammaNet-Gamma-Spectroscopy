@@ -2,11 +2,12 @@
 from PySide6.QtCore import QByteArray, QEasingCurve, QRectF, Qt, QVariantAnimation
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QStyle, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QPushButton, QStyle, QVBoxLayout, QWidget
 
 # Strokes on a 24x24 grid
 ICONS = {
     "menu": '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    "spectrum": '<path d="M4 4v16h16"/><path d="M7 16.5c2.5 0 2.5-9.5 4.5-9.5s2 9.5 4 9.5c1.5 0 1.5-4 2.5-4s1 4 2 4"/>',
     "open": '<path d="M3 18.5V6a1.5 1.5 0 0 1 1.5-1.5H9l2.5 3h8A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15'
             'A1.5 1.5 0 0 1 3 18.5z"/>',
     "save": '<path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M4 20h16"/>',
@@ -48,7 +49,7 @@ def line_icon(name: str, color: str, off_color: str, dpr: float = 1.0, size: int
 
 class Sidebar(QWidget):
     """
-    Column of buttons in sections. Its width goes from 0 to WIDTH plus GAP, the space that separates it from the
+    The functions of the app on top, below them the options of the one in use, and at the bottom those of the app. Its width goes from 0 to WIDTH plus GAP, the space that separates it from the
     content, while the panel inside keeps its own width: the buttons slide instead of being squeezed.
     """
     WIDTH = 244
@@ -63,23 +64,46 @@ class Sidebar(QWidget):
         self._layout = QVBoxLayout(self.panel)
         self._layout.setContentsMargins(8, 8, 8, 8)
         self._layout.setSpacing(2)
+        self._functions = QVBoxLayout()
+        self._functions.setSpacing(2)
+        self._layout.addLayout(self._functions)
+        self._layout.addSpacing(8)
+        line = QFrame()
+        line.setObjectName("separator")
+        line.setFixedHeight(1)
+        self._layout.addWidget(line)
+        self._options = QVBoxLayout()
+        self._layout.addLayout(self._options)
+        self._layout.addStretch()
         self._animation = QVariantAnimation(self)
         self._animation.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._animation.valueChanged.connect(self.setFixedWidth)
         self._animation.finished.connect(self._finish)
         self.setFixedWidth(self.WIDTH + self.GAP)
 
-    def add_title(self, label: QLabel):
-        label.setObjectName("sideTitle")
-        self._layout.addWidget(label)
+    def add_function(self, button: QPushButton, sections) -> QWidget:
+        """Add a function and its options: `sections` has pairs of title and buttons. Returns the widget with them."""
+        self._add_button(self._functions, button)
+        options = QWidget()
+        layout = QVBoxLayout(options)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
+        for title, buttons in sections:
+            title.setObjectName("sideTitle")
+            layout.addWidget(title)
+            for btn in buttons:
+                self._add_button(layout, btn)
+        self._options.addWidget(options)
+        return options
 
-    def add_button(self, button: QPushButton):
+    def add_bottom_button(self, button: QPushButton):
+        self._add_button(self._layout, button)
+
+    @staticmethod
+    def _add_button(layout, button):
         button.setObjectName("sideButton")
         button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._layout.addWidget(button)
-
-    def add_stretch(self):
-        self._layout.addStretch()
+        layout.addWidget(button)
 
     def set_open(self, is_open: bool, animate: bool = True):
         self.is_open = is_open

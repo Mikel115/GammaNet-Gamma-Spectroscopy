@@ -1059,9 +1059,28 @@ class GammaSpecApp(QMainWindow):
             QMessageBox.warning(self, tr("Settings"), tr("Could not save settings.json: {e}", e=e))
 
     def _toggle_settings(self, show):
-        self.pages.setCurrentWidget(self.settings_page if show else self.main_page)
+        self._update_page()
         if show:
             self.settings_page.setFocus()
+
+    def _add_function(self, button, page, sections):
+        """Function of the app: its button in the side bar, its page and its options, which show while it is in use."""
+        button.setCheckable(True)
+        button.clicked.connect(lambda: self._show_function(page))
+        self.pages.addWidget(page)
+        self.functions.append((button, page, self.sidebar.add_function(button, sections)))
+
+    def _show_function(self, page):
+        self.current_function = page
+        self.btn_settings.setChecked(False)
+        self._update_page()
+
+    def _update_page(self):
+        in_settings = self.btn_settings.isChecked()
+        self.pages.setCurrentWidget(self.settings_page if in_settings else self.current_function)
+        for button, page, options in self.functions:
+            button.setChecked(page is self.current_function and not in_settings)
+            options.setVisible(page is self.current_function)
 
     def toggle_sidebar(self):
         self._show_sidebar(not self.sidebar.is_open)
@@ -1484,17 +1503,8 @@ class GammaSpecApp(QMainWindow):
 
         # Below the header, the side bar and the content
         self.sidebar = Sidebar()
-        for title, buttons in (
-            (self.texts.label(QLabel(), "Spectrum"), (self.btn_open, self.btn_export, self.btn_compare, self.btn_share)),
-            (self.texts.label(QLabel(), "Background"), (self.btn_side_measure_bg, self.btn_set_bg, self.btn_load_bg)),
-            (self.texts.label(QLabel(), "Calibration"), (self.btn_cal_th, self.btn_reset_cal)),
-        ):
-            self.sidebar.add_title(title)
-            for btn in buttons:
-                self.sidebar.add_button(btn)
-        self.sidebar.add_stretch()
-        self.sidebar.add_button(self.btn_settings)
-        self.sidebar.add_button(self.btn_help)
+        self.sidebar.add_bottom_button(self.btn_settings)
+        self.sidebar.add_bottom_button(self.btn_help)
         self.btn_share.setVisible(bool(SPECTRUM_URL))
         body = QHBoxLayout()
         body.setSpacing(0)  # the side bar has its own gap, which slides with it
@@ -1527,7 +1537,7 @@ class GammaSpecApp(QMainWindow):
         self.update_strip.hide()
         content_layout.addWidget(self.update_strip)
 
-        # The main view and the settings page alternate
+        # The page of each function and the settings page alternate
         self.main_page = QWidget()
         main_layout = QVBoxLayout(self.main_page)
         main_layout.setContentsMargins(0, 0, 0, 0)
@@ -1536,8 +1546,15 @@ class GammaSpecApp(QMainWindow):
         self.settings_page.changed.connect(self._on_setting_changed)
         self.settings_page.closed.connect(lambda: self.btn_settings.setChecked(False))
         self.pages = QStackedWidget()
-        self.pages.addWidget(self.main_page)
         self.pages.addWidget(self.settings_page)
+        self.functions = []
+        self.btn_spectrum = self.texts.label(self._side_button("spectrum", leaves_settings=False), "Gamma spectrum")
+        self._add_function(self.btn_spectrum, self.main_page, (
+            (self.texts.label(QLabel(), "Spectrum"), (self.btn_open, self.btn_export, self.btn_compare, self.btn_share)),
+            (self.texts.label(QLabel(), "Background"), (self.btn_side_measure_bg, self.btn_set_bg, self.btn_load_bg)),
+            (self.texts.label(QLabel(), "Calibration"), (self.btn_cal_th, self.btn_reset_cal)),
+        ))
+        self._show_function(self.main_page)
         content_layout.addWidget(self.pages, stretch=1)
 
         # Controls: background on the left, view on the right
@@ -1971,7 +1988,7 @@ class GammaSpecApp(QMainWindow):
             # The last readings may still be queued: they must not arrive after the file and replace it
             QCoreApplication.sendPostedEvents(None, QEvent.Type.MetaCall.value)
         self._set_status("● Saved spectrum", "ok")
-        self.btn_settings.setChecked(False)
+        self._show_function(self.main_page)
 
         self.opened_file, self.measured_at = spectrum.name, spectrum.measured_at
         self.lbl_file.setText(spectrum.name if spectrum.measured_at is None else

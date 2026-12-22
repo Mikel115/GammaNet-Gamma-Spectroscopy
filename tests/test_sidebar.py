@@ -58,6 +58,26 @@ class SidebarTest(unittest.TestCase):
             window.btn_export.click()  # there is no spectrum to save
         self.assertIs(window.pages.currentWidget(), window.main_page)
 
+    def test_each_function_shows_its_page_and_its_options(self):
+        window = self.window()
+        page, button, option = C.app.QWidget(), C.app.QPushButton("Other"), C.app.QPushButton("Option")
+        window._add_function(button, page, ((C.app.QLabel("Title"), (option,)),))
+        window._show_function(window.main_page)
+        spectrum, other = (options for _, _, options in window.functions)
+        self.assertEqual((spectrum.isHidden(), other.isHidden()), (False, True))
+        button.click()
+        self.assertIs(window.pages.currentWidget(), page)
+        self.assertEqual((spectrum.isHidden(), other.isHidden()), (True, False))
+        self.assertEqual((window.btn_spectrum.isChecked(), button.isChecked()), (False, True))
+        window.btn_settings.click()
+        self.assertFalse(button.isChecked())
+        button.click()  # comes back from the settings
+        self.assertIs(window.pages.currentWidget(), page)
+        button.click()  # a second click does not leave it unmarked
+        self.assertTrue(button.isChecked())
+        window.btn_spectrum.click()
+        self.assertIs(window.pages.currentWidget(), window.main_page)
+
     def test_background_options_are_off_while_it_is_measured(self):
         window = self.window()
         window.bg_run = {"target_s": 3600, "started": True}

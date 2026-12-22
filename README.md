@@ -86,7 +86,7 @@ python app-v20.py
 
 ### Side bar
 
-The button with three lines, in the top left corner, shows and hides the side bar (also Ctrl+B). It has the options for the spectrum, the background and the calibration, and below them the settings and the help. The app remembers whether you left it open.
+The button with three lines, in the top left corner, shows and hides the side bar (also Ctrl+B). At the top are the functions of the app: for now, **Gamma spectrum**. Below it are its options, for the spectrum, the background and the calibration, and at the bottom the settings and the help. The app remembers whether you left it open.
 
 ### Saved spectra
 
