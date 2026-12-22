@@ -1,0 +1,134 @@
+"""Side bar with the options of the app, which slides in and out, and its line icons."""
+from PySide6.QtCore import QByteArray, QEasingCurve, QRectF, Qt, QVariantAnimation
+from PySide6.QtGui import QIcon, QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import QFrame, QPushButton, QStyle, QVBoxLayout, QWidget
+
+# Strokes on a 24x24 grid
+ICONS = {
+    "menu": '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    "spectrum": '<path d="M4 4v16h16"/><path d="M7 16.5c2.5 0 2.5-9.5 4.5-9.5s2 9.5 4 9.5c1.5 0 1.5-4 2.5-4s1 4 2 4"/>',
+    "rate": '<path d="M4 4v16h16"/><path d="M7 14l3-4 3 3 3-6 3 3"/>',
+    "spectrogram": '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 9.3h16M4 14.6h16M9 4v16M15 4v16"/>',
+    "timer": '<path d="M7 3.5h10M7 20.5h10M8 3.5v3.5l4 5 4-5v-3.5M8 20.5v-3.5l4-5 4 5v3.5"/>',
+    "clear": '<path d="M5 7h14M10 4h4M7 7l1 13h8l1-13"/>',
+    "open": '<path d="M3 18.5V6a1.5 1.5 0 0 1 1.5-1.5H9l2.5 3h8A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15'
+            'A1.5 1.5 0 0 1 3 18.5z"/>',
+    "save": '<path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M4 20h16"/>',
+    "compare": '<path d="M3 19c4 0 4-13 7-13s3 13 7 13M9 19c3 0 3.5-8 6-8s3 8 6 8"/>',
+    "share": '<path d="M12 15.5V4M7.5 8.5L12 4l4.5 4.5M5 13v5.5A1.5 1.5 0 0 0 6.5 20h11'
+             'a1.5 1.5 0 0 0 1.5-1.5V13"/>',
+    "measure": '<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 2M9.5 3h5"/>',
+    "current": '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.5"/>'
+               '<path d="M12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5"/>',
+    "file": '<path d="M6.5 3.5H14l4.5 4.5v12.5h-12zM14 3.5V8h4.5"/>',
+    "calibrate": '<path d="M4 7h8M18 7h2M4 17h2M12 17h8"/><circle cx="15" cy="7" r="2.5"/>'
+                 '<circle cx="9" cy="17" r="2.5"/>',
+    "restore": '<path d="M4.5 4.5V10H10M5 10a7.8 7.8 0 1 1-.8 4.5"/>',
+    "settings": '<path d="M18.4 10.5 20.9 10.8 20.9 13.2 18.4 13.5 17.6 15.5 19.2 17.5 17.5 19.2 15.5 17.6 13.5 18.4 13.2 20.9 10.8 20.9 10.5 18.4 '
+                '8.5 17.6 6.5 19.2 4.8 17.5 6.4 15.5 5.6 13.5 3.1 13.2 3.1 10.8 5.6 10.5 6.4 8.5 4.8 6.5 6.5 4.8 8.5 6.4 '
+                '10.5 5.6 10.8 3.1 13.2 3.1 13.5 5.6 15.5 6.4 17.5 4.8 19.2 6.5 17.6 8.5z"/><circle cx="12" cy="12" r="2.8"/>',
+    "help": '<circle cx="12" cy="12" r="8.5"/><path d="M9.5 9.7a2.5 2.5 0 1 1 3.6 2.3c-.7.4-1.1.8-1.1 1.6'
+            'M12 16.5v.1"/>',
+}
+ICON_GAP = 6  # extra space between the icon and the text of a button, which Qt has no setting for
+
+
+def line_icon(name: str, color: str, off_color: str, dpr: float = 1.0, size: int = 18, gap: int = 0) -> QIcon:
+    """Icon of ICONS in `color`, or in `off_color` when its button is disabled, with `gap` empty pixels on its right."""
+    icon = QIcon()
+    for mode, stroke in ((QIcon.Mode.Normal, color), (QIcon.Mode.Disabled, off_color)):
+        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{stroke}" '
+               f'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{ICONS[name]}</svg>')
+        px = round(size * dpr)
+        pixmap = QPixmap(round((size + gap) * dpr), px)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        QSvgRenderer(QByteArray(svg.encode())).render(painter, QRectF(0, 0, px, px))
+        painter.end()
+        pixmap.setDevicePixelRatio(dpr)
+        icon.addPixmap(pixmap, mode)
+    return icon
+
+
+class Sidebar(QWidget):
+    """
+    The functions of the app on top, below them the options of the one in use, and at the bottom those of the app. Its width goes from 0 to WIDTH plus GAP, the space that separates it from the
+    content, while the panel inside keeps its own width: the buttons slide instead of being squeezed.
+    """
+    WIDTH = 244
+    GAP = 12
+    DURATION_MS = 160
+
+    def __init__(self):
+        super().__init__()
+        self.is_open = True
+        self.panel = QFrame(self)
+        self.panel.setObjectName("card")
+        self._layout = QVBoxLayout(self.panel)
+        self._layout.setContentsMargins(8, 8, 8, 8)
+        self._layout.setSpacing(2)
+        self._functions = QVBoxLayout()
+        self._functions.setSpacing(2)
+        self._layout.addLayout(self._functions)
+        self._layout.addSpacing(8)
+        line = QFrame()
+        line.setObjectName("separator")
+        line.setFixedHeight(1)
+        self._layout.addWidget(line)
+        self._options = QVBoxLayout()
+        self._layout.addLayout(self._options)
+        self._layout.addStretch()
+        self._animation = QVariantAnimation(self)
+        self._animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._animation.valueChanged.connect(self.setFixedWidth)
+        self._animation.finished.connect(self._finish)
+        self.setFixedWidth(self.WIDTH + self.GAP)
+
+    def add_function(self, button: QPushButton, sections) -> QWidget:
+        """Add a function and its options: `sections` has pairs of title and buttons. Returns the widget with them."""
+        self._add_button(self._functions, button)
+        options = QWidget()
+        layout = QVBoxLayout(options)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
+        for title, buttons in sections:
+            title.setObjectName("sideTitle")
+            layout.addWidget(title)
+            for btn in buttons:
+                self._add_button(layout, btn)
+        self._options.addWidget(options)
+        return options
+
+    def add_bottom_button(self, button: QPushButton):
+        self._add_button(self._layout, button)
+
+    @staticmethod
+    def _add_button(layout, button):
+        button.setObjectName("sideButton")
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        layout.addWidget(button)
+
+    def set_open(self, is_open: bool, animate: bool = True):
+        self.is_open = is_open
+        self._animation.stop()
+        if is_open:
+            self.show()
+        if animate and self.isVisible() and self.style().styleHint(QStyle.StyleHint.SH_Widget_Animation_Duration):
+            self._animation.setStartValue(self.width())
+            self._animation.setEndValue(self.WIDTH + self.GAP if is_open else 0)
+            self._animation.setDuration(self.DURATION_MS)
+            self._animation.start()
+        else:
+            self._finish()
+
+    def _finish(self):
+        self.setFixedWidth(self.WIDTH + self.GAP if self.is_open else 0)
+        self.setVisible(self.is_open)  # hidden, its buttons do not take the keyboard focus
+
+    def minimumSizeHint(self):
+        return self.panel.minimumSizeHint()
+
+    def resizeEvent(self, event):
+        # The right edge of the panel follows the edge of the bar
+        self.panel.setGeometry(self.width() - self.GAP - self.WIDTH, 0, self.WIDTH, self.height())

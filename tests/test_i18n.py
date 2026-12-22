@@ -35,7 +35,7 @@ class Strict(dict):
 class Translations(unittest.TestCase):
     def test_every_text_in_the_code_is_translated(self):
         nodes = []
-        for name in ("app-v20.py", "about.py", "spectra.py", "updater.py"):
+        for name in ("app-v20.py", "about.py", "spectra.py", "updater.py", "rate_page.py", "spectrogram_page.py"):
             with open(os.path.join(REPO, name), encoding="utf-8") as f:
                 nodes += ast.walk(ast.parse(f.read()))
         found = set()
@@ -110,7 +110,7 @@ class Window(unittest.TestCase):
         self.assertEqual(window.btn_reset.text(), "Limpiar")
         self.assertEqual(window.lbl_status.text(), "● Desconectado")
         self.assertEqual(window.lbl_rate_title.text(), "Cuentas por minuto")
-        self.assertEqual(window.table.horizontalHeaderItem(0).text(), "Energía (keV)")
+        self.assertEqual(window.table.horizontalHeaderItem(2).text(), "Área neta")
         self.assertIn("Espectro", window.lbl_legend.text())
         self.assertIn("Sin fondo", window.lbl_bg_info.text())
         if window.cnn_model is not None:
@@ -121,7 +121,7 @@ class Window(unittest.TestCase):
         self.assertEqual(again.btn_reset.text(), "Limpiar")
         self.choose(again, "en")
         self.assertEqual(again.btn_reset.text(), "Clear")
-        self.assertEqual(again.table.horizontalHeaderItem(0).text(), "Energy (keV)")
+        self.assertEqual(again.table.horizontalHeaderItem(2).text(), "Net area")
 
 
 if __name__ == "__main__":

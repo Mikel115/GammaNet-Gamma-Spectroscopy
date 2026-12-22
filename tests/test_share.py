@@ -50,7 +50,7 @@ class Share(unittest.TestCase):
     def test_file_has_the_raw_spectrum_and_nothing_that_identifies(self):
         self.measure()
         self.window.chk_sub_bg.setChecked(True)  # the raw counts are saved anyway
-        self.window.act_share.trigger()
+        self.window.btn_share.click()
         with open(self.path, encoding="utf-8") as f:
             text = f.read()
         data = json.loads(text)
@@ -81,8 +81,10 @@ class Share(unittest.TestCase):
         with mock.patch.object(C.app, "FEEDBACK_URL", ""), mock.patch.object(C.app, "SPECTRUM_URL", ""):
             window = C.app.GammaSpecApp()
         self.addCleanup(window.close)
-        self.assertFalse(window.act_feedback.isVisible() or window.act_share.isVisible())
-        self.assertTrue(self.window.act_feedback.isVisible() and self.window.act_share.isVisible())
+        self.assertFalse(window.act_feedback.isVisible())
+        self.assertTrue(window.btn_share.isHidden())
+        self.assertTrue(self.window.act_feedback.isVisible())
+        self.assertFalse(self.window.btn_share.isHidden())
 
 
 if __name__ == "__main__":

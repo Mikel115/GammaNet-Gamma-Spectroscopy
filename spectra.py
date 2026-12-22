@@ -20,6 +20,7 @@ import numpy as np
 
 from i18n import tr
 from share import detector_model
+from spectrogram import Sample, Spectrogram
 
 EXTENSIONS = (".xml", ".csv", ".rcspg", ".zip")
 MAX_BYTES = 200_000_000  # far above any real file: a wrong one must not fill the memory
@@ -36,6 +37,7 @@ class Spectrum:
     serial: str | None = None
     measured_at: float | None = None  # end of the measurement, Unix time
     background: "Spectrum | None" = None  # the one saved in the same file
+    spectrogram: Spectrogram | None = None  # if the file is one, the samples that add up to this spectrum
 
 
 def read_spectra(path: str) -> list[Spectrum]:
@@ -291,7 +293,7 @@ def _read_csv(name: str, text: str) -> Spectrum:
 
 
 # ------------------------------------------------------------------
-# .rcspg: a spectrogram, added up into one spectrum
+# .rcspg: a spectrogram, which also gives the spectrum that its samples add up to
 # ------------------------------------------------------------------
 def _read_rcspg(text: str) -> Spectrum:
     """
@@ -310,20 +312,44 @@ def _read_rcspg(text: str) -> Spectrum:
         n = int(fields.get("Channels", len(before)))
         if not 0 < n <= MAX_CHANNELS:
             raise ValueError
-        counts, seconds, end = np.zeros(n), 0.0, None
+        counts, seconds, end, samples = np.zeros(n), 0.0, None, []
         for line in lines[2:]:
             values = line.split()
             if len(values) < 2:
                 continue
-            sample = np.array(values[2:2 + n], dtype=float)
-            counts[:len(sample)] += sample
+            sample, recorded = np.zeros(n), values[2:2 + n]
+            sample[:len(recorded)] = recorded
+            counts += sample
             seconds += float(values[1])
             end = (int(values[0]) - _FILETIME_1970) / 1e7
+            samples.append(Sample(float(values[1]), sample, end))
     except (ValueError, IndexError, struct.error) as e:
         raise ValueError(tr("The .rcspg file could not be read: it does not have the structure of a Radiacode "
                             "spectrogram.")) from e
     if not counts.any() and len(before) == n:  # nothing recorded: what there was before is all there is
         counts, seconds = before, float(before_s)
     channels = np.arange(n, dtype=float)
-    return Spectrum(a0 + a1 * channels + a2 * channels ** 2, counts, seconds or None, fields["Spectrogram"].strip(),
-                    fields.get("Device serial", "").strip() or None, end)
+    energies, name = a0 + a1 * channels + a2 * channels ** 2, fields["Spectrogram"].strip()
+    serial = fields.get("Device serial", "").strip() or None
+    samples = [s for s in samples if 0 < s.seconds < float("inf")]
+    return Spectrum(energies, counts, seconds or None, name, serial, end,
+                    spectrogram=Spectrogram(energies, samples, name, serial) if samples else None)
+
+
+def write_rcspg(path: str, s: Spectrogram):
+    """Save a spectrogram with the structure that _read_rcspg describes, without a spectrum from before."""
+    n = len(s.energies)
+    channels = np.arange(n, dtype=float)
+    a2, a1, a0 = np.polyfit(channels, s.energies, 2)
+    ends = [int((sample.ended_at or 0) * 1e7) + _FILETIME_1970 for sample in s.samples]
+    begin = ends[0] - int(s.samples[0].seconds * 1e7)
+    date = datetime.fromtimestamp((begin - _FILETIME_1970) / 1e7)
+    head = {"Spectrogram": re.sub(r"\s+", " ", s.name), "Time": f"{date:%Y-%m-%d %H:%M:%S}", "Timestamp": begin,
+            "Accumulation time": round(s.seconds), "Channels": n, "Device serial": s.serial or "", "Flags": 1, "Comment": ""}
+    before = struct.pack("<I3f", 0, a0, a1, a2) + bytes(4 * n)
+    whole = np.diff(np.round(s.edges())).astype(int)  # the format has whole seconds: rounded without adding up errors
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\t".join(f"{key}: {value}" for key, value in head.items()) + "\n")
+        f.write(f"Spectrum: {before.hex(' ').upper()}\n")
+        for end, seconds, sample in zip(ends, whole, s.samples):
+            f.write("\t".join(str(int(v)) for v in (end, seconds, *np.trim_zeros(sample.counts, "b"))) + "\n")

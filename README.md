@@ -42,7 +42,7 @@ Official builds are published only in the Releases of this repository, with thei
 
 When it opens, GammaNet asks GitHub for the latest release, and shows a notice if it is newer than yours. **Update** downloads the `.zip`, checks its SHA-256 against the one GitHub publishes, and extracts it. **Restart and update** then replaces the program files and opens the new version. If anything fails, the version you had stays. Your settings, calibration and backgrounds are not touched.
 
-The request to GitHub carries no data about you, your device or your measurements, but GitHub sees your IP address, as with any web page. You can turn the check off in the settings, and look for updates by hand in the **?** menu. When you run the app from the code, or from a folder where it cannot write, the notice only links to the download page. Versions before 0.3.0 do not have this function: update them by hand.
+The request to GitHub carries no data about you, your device or your measurements, but GitHub sees your IP address, as with any web page. You can turn the check off in the settings, and look for updates by hand in the **Help** menu. When you run the app from the code, or from a folder where it cannot write, the notice only links to the download page. Versions before 0.3.0 do not have this function: update them by hand.
 
 ### USB driver on Windows
 
@@ -80,9 +80,39 @@ python app-v20.py
 1. Press **Connect USB**. Without a detector, open a [saved spectrum](#saved-spectra), or press **Simulation** to try the app.
 2. Measure your own background the first time (see [below](#your-own-background)). The app loads it by itself whenever you connect that Radiacode.
 3. Place the sample and let counts accumulate. Below about 10,000 counts, the results are unreliable.
-4. Compare the tables on the right. A result is more solid when the CNN and the peaks agree.
+4. Read the verdict above the plot: what there is, how sure it is and why. The tables on the right have the details.
 
 **Clear** also erases the spectrum accumulated in the Radiacode. Save it first if you want to keep it.
+
+### Side bar
+
+The button with three lines, in the top left corner, shows and hides the side bar (also Ctrl+B). At the top are the functions of the app: **Gamma spectrum**, [**Time plot**](#time-plot-and-alarm) and [**Spectrogram**](#spectrogram). Below them are the options of the one in use, and at the bottom the settings and the help. The app remembers whether you left it open.
+
+### Verdict
+
+It joins the neural network and the peaks. The network decides, because it makes far fewer mistakes than the peak rules in the [benchmark](bench/README.md), and the peaks confirm it:
+
+- **High**: the network gives at least 80%, the peaks support it and there are at least 10,000 counts.
+- **Medium**: one of the two is missing, or there are between 3,000 and 10,000 counts.
+- **Low**: both are missing, or there are fewer than 3,000 counts.
+
+Below 1,000 counts it says nothing. It also says how many counts are missing, and whether what it sees may be just the natural background.
+
+### Area of the peaks
+
+The table of detected peaks gives the net area of each one with its statistical error (1 sigma), as in `5,240 ± 2%`, and the plot colours the part that has been added up (it can be turned off in the settings). It is what stands above a straight line under the peak, so with peaks that overlap it is only approximate. It is not used to identify isotopes, and it is not an activity: that would need the efficiency of the detector. `-` means that the peak does not stand out enough.
+
+### Scheduled measurement
+
+It stops the measurement at the time or the number of counts you choose, shows at about what time it will end, warns you and, if you want, saves the spectrum as `.xml`; **Show in folder** takes you to it. If the connection fails before, it saves what there is. If you do not start from zero, what is already measured counts too. The Radiacode itself goes on accumulating.
+
+### Time plot and alarm
+
+Count rate and dose of each reading, as the Radiacode gives them: it already smooths them, but follows sudden changes. Useful to look for sources. The alarm compares the mean of the last three readings with the level you set, and shows and sounds from any of the functions. It is only a help: it does not replace a calibrated dosimeter. **Save as .csv** keeps the readings.
+
+### Spectrogram
+
+Shows how the spectrum changes with time. It is recorded by itself while you measure, in samples of 10 seconds that get longer in long measurements, and it also opens the `.rcspg` files of Radiacode. Drag the two lines to choose a section, and press **Identify isotopes** to analyse only that part. **Save spectrogram** writes a `.rcspg` that GammaNet can open again; it has not been tested with the Radiacode apps.
 
 ### Saved spectra
 
@@ -92,7 +122,7 @@ Press **Open spectrum…** (Ctrl+O), or drop the file on the window. The analysi
 |---|---|
 | `.xml` | Spectrum with its calibration, time, serial number and, if it has one, its background. The best option |
 | `.csv` | Energies and counts. The time is only known if it is in the name, as the Radiacode app writes it (`…_1426s.csv`) |
-| `.rcspg` | Spectrogram: its samples are added up into one spectrum |
+| `.rcspg` | [Spectrogram](#spectrogram): its samples are added up into one spectrum |
 | `.zip` | Several of the above, to choose one |
 
 - The background is the one saved in the file or, if there is none, the one you have stored for the device with that serial number.
@@ -100,22 +130,22 @@ Press **Open spectrum…** (Ctrl+O), or drop the file on the window. The analysi
 - A file is shown with its own calibration. The Th-232 one is only applied to live measurements.
 - Opening a file stops reading the Radiacode, which keeps accumulating. Press **Connect USB** to go back to it.
 
-**Compare**, above the plot, draws another saved spectrum over the current one, scaled to the same measurement time (or to the same counts, if a time is unknown). If the background is being subtracted, it is subtracted from both.
+**Compare** draws another saved spectrum over the current one, scaled to the same measurement time (or to the same counts, if a time is unknown). If the background is being subtracted, it is subtracted from both.
 
 **Save** writes a Radiacode `.xml` with the raw counts, the calibration in use, the time, the background and the serial number of the device; or a `.csv` table with the spectrum as it is on screen.
 
 ### Settings
 
-The gear in the top right corner opens the settings: language, check for updates, reading interval, count rate unit, confirmation before clearing, plot elements and minimum peak significance. Changes apply immediately and are saved in `settings.json` (next to the code or, in the `.exe` version, in `%APPDATA%\GammaNet`). The measurement does not stop while the page is open.
+**Settings**, at the bottom of the side bar, opens the settings page: language, check for updates, reading interval, count rate unit, confirmation before clearing, plot elements and minimum peak significance. Changes apply immediately and are saved in `settings.json` (next to the code or, in the `.exe` version, in `%APPDATA%\GammaNet`). The measurement does not stop while the page is open.
 
 ### Help
 
-The **?** button, next to the gear, opens **About GammaNet**: version, author and license. The menu also has **Check for updates** and a link to support the project, **☕ Support GammaNet**, which opens [Ko-fi](https://ko-fi.com/gammanet).
+The **Help** menu, at the bottom of the side bar, has **About GammaNet** (version, author and license), **Check for updates** and a link to support the project, **☕ Support GammaNet**, which opens [Ko-fi](https://ko-fi.com/gammanet).
 
-Two more entries open forms (`FEEDBACK_URL` and `SPECTRUM_URL` in `about.py`):
+Two more options open forms (`FEEDBACK_URL` and `SPECTRUM_URL` in `about.py`):
 
-- **Send feedback** opens the [feedback form](https://tally.so/r/aOxWOy).
-- **Share a spectrum** saves a `.json` file and opens the [form](https://tally.so/r/rDKXOp) to attach it. The app sends nothing by itself. The file has the raw spectrum, the calibration, the measurement time, the detector model and your background, without the serial number or the dates.
+- **Send feedback**, in the same menu, opens the [feedback form](https://tally.so/r/aOxWOy).
+- **Share a spectrum**, in the side bar, saves a `.json` file and opens the [form](https://tally.so/r/rDKXOp) to attach it. The app sends nothing by itself. The file has the raw spectrum, the calibration, the measurement time, the detector model and your background, without the serial number or the dates.
 
 ### Your own background
 

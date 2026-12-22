@@ -22,11 +22,12 @@ if __name__ == "__main__":
 import csv
 import html
 import json
-import math
 import re
+import subprocess
 import threading
 import time
-from datetime import datetime
+from dataclasses import replace
+from datetime import datetime, timedelta
 from collections import deque
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
@@ -35,13 +36,13 @@ from PySide6.QtWidgets import (
     QPushButton, QLabel, QTableWidget, QTableWidgetItem, QCheckBox,
     QHeaderView, QMessageBox, QFrame, QFileDialog, QSlider, QDoubleSpinBox,
     QDialog, QDialogButtonBox, QGridLayout, QMenu, QSplitter, QStackedWidget,
-    QStyledItemDelegate, QStyle, QSpinBox, QComboBox, QInputDialog
+    QStyledItemDelegate, QStyle, QSpinBox, QComboBox, QInputDialog, QScrollArea
 )
 from PySide6.QtCore import (
-    QCoreApplication, QEvent, QLibraryInfo, QLocale, QPointF, QRectF, QSize, Qt, QThread, QTimer, QTranslator, Signal
+    QCoreApplication, QEvent, QLibraryInfo, QLocale, QPoint, QRectF, QSize, Qt, QThread, QTimer, QTranslator, QUrl, Signal
 )
 from PySide6.QtGui import (
-    QColor, QFont, QIcon, QKeySequence, QPainter, QPainterPath, QPalette, QPixmap, QPolygonF, QShortcut
+    QColor, QDesktopServices, QFont, QIcon, QKeySequence, QPainter, QPalette, QPixmap, QShortcut
 )
 from PySide6.QtSvg import QSvgRenderer
 import pyqtgraph as pg
@@ -50,13 +51,22 @@ import updater
 from about import APP_VERSION, DONATE_URL, FEEDBACK_URL, SPECTRUM_URL, AboutDialog, open_page
 from background import (
     MAX_AGE_DAYS, MIN_BACKGROUND_S, Background, config_dir, delete_background, detect_peaks, load_background,
-    may_be_background, rebin, save_background,
+    may_be_background, peak_areas, rebin, save_background,
 )
 from cnn import GammaCNN
 from i18n import LANGUAGES, Texts, label_name, set_language, tr
 from isotopes import identify_peak, score_isotopes
+from rate_page import Alarm, RatePage
 from share import save_shared_spectrum, shared_spectrum
-from spectra import EXTENSIONS, Spectrum, read_spectra, write_xml
+from sidebar import ICON_GAP, Sidebar, line_icon
+from spectra import EXTENSIONS, Spectrum, read_spectra, write_rcspg, write_xml
+from spectrogram import Recorder
+from spectrogram_page import SpectrogramPage, clock
+from verdict import judge
+from theme import (
+    C_BG, C_SURFACE, C_RAISED, C_BORDER, C_TEXT, C_TEXT_DIM, C_TEXT_OFF, C_ACCENT,
+    C_PEAK, C_BACKGROUND, C_COMPARE,
+)
 
 # Values of Background.source. They are stored in the user's files: do not translate or change them
 SOURCE_ASSISTANT = "Medir fondo"
@@ -271,19 +281,6 @@ def usb_error_text(e):
                   "app) and press \"Connect USB\" again.\n\nDetails: {e}", e=e)
     return tr("USB connection error: {e}", e=e)
 
-# UI palette (the single place to change colours)
-C_BG = "#0e1116"
-C_SURFACE = "#161a21"
-C_RAISED = "#1f252e"
-C_BORDER = "#2b323d"
-C_TEXT = "#e8ebef"
-C_TEXT_DIM = "#9aa4b2"
-C_TEXT_OFF = "#566070"
-C_ACCENT = "#338ced"   # spectrum and main action
-C_PEAK = "#e76624"     # detected peaks
-C_BACKGROUND = "#8b949e"  # background curve
-C_COMPARE = "#3fb68b"  # spectrum to compare with
-
 DARK_STYLE = f"""
 QWidget {{
     color: {C_TEXT};
@@ -303,6 +300,7 @@ QFrame#card {{
     border: 1px solid {C_BORDER};
     border-radius: 8px;
 }}
+QScrollArea#card, QWidget#sidePanel {{ background-color: {C_SURFACE}; }}
 QFrame#separator {{ background-color: {C_BORDER}; }}
 QLabel#appTitle {{ font-size: 17px; font-weight: 600; }}
 QLabel#panelTitle {{ font-size: 13px; font-weight: 600; padding-top: 4px; }}
@@ -334,6 +332,15 @@ QFrame#bgStrip {{
     border-radius: 8px;
 }}
 QFrame#bgStrip[state="warn"] {{ background-color: #2a2110; border-color: #6f5518; }}
+QFrame#bgStrip[state="alarm"] {{ background-color: #3d1614; border-color: #b3342e; }}
+QFrame#bgStrip[state="ok"] {{ background-color: #14301f; border-color: #246b40; }}
+QLabel#verdictTitle {{ font-size: 15px; font-weight: 600; }}
+QLabel#verdict {{ font-size: 16px; font-weight: 500; }}
+QLabel#level {{ border-radius: 10px; padding: 2px 10px; font-size: 12px; font-weight: 600;
+    background-color: {C_RAISED}; color: {C_TEXT_DIM}; }}
+QLabel#level[state="high"] {{ background-color: #14301f; color: #5fd38a; }}
+QLabel#level[state="medium"] {{ background-color: #3a260c; color: #f5a03c; }}
+QLabel#level[state="low"] {{ background-color: #3d1a1a; color: #ff7b72; }}
 QFrame#bgStrip[state="busy"] {{ background-color: #12263d; border-color: #24558a; }}
 QPushButton {{
     background-color: {C_RAISED};
@@ -367,12 +374,19 @@ QPushButton#btnLog:checked {{
     border-color: {C_ACCENT};
     color: #a9d0fa;
 }}
-QPushButton#btnGear {{ padding: 0; }}
-QPushButton#btnGear:checked {{ background-color: #17365a; border-color: {C_ACCENT}; }}
-QPushButton#btnHelp {{ padding: 0; font-size: 15px; font-weight: 600; }}
-QPushButton::menu-indicator {{ subcontrol-position: right center; right: 8px; }}
-QPushButton#btnHelp::menu-indicator {{ image: none; width: 0; }}
-QPushButton#btnMenu {{ padding-right: 24px; }}
+QPushButton#btnSidebar {{ padding: 0; background-color: transparent; border-color: transparent; }}
+QPushButton#btnSidebar:hover {{ background-color: {C_RAISED}; }}
+QPushButton#btnSidebar:focus {{ border-color: {C_ACCENT}; }}
+QLabel#sideTitle {{ color: {C_TEXT_DIM}; font-size: 12px; padding: 10px 8px 4px 8px; }}
+QPushButton#sideButton {{
+    background-color: transparent;
+    border-color: transparent;
+    padding: 6px 8px;
+    text-align: left;
+}}
+QPushButton#sideButton:hover:enabled {{ background-color: #2a323d; }}
+QPushButton#sideButton:focus {{ border-color: {C_ACCENT}; }}
+QPushButton#sideButton:checked {{ background-color: #17365a; color: #a9d0fa; }}
 QMenu {{
     background-color: {C_RAISED};
     border: 1px solid {C_BORDER};
@@ -553,7 +567,8 @@ class UpdateDownload(QThread):
 class RadiaCodeWorker(QThread):
     # energies, counts, duration_s (0.0 if unavailable)
     spectrum_updated = Signal(np.ndarray, np.ndarray, float)
-    metrics_updated = Signal(float, float)  # cpm, dose_uSv_h
+    metrics_updated = Signal(float, float)  # cpm, dose_uSv_h, averaged over the last readings
+    rate_read = Signal(float, float, float)  # Unix time, cpm and dose_uSv_h of one reading
     status_changed = Signal(str)
     error_occurred = Signal(str)
     driver_needed = Signal(str)  # Windows found the Radiacode, but it needs the WinUSB driver
@@ -637,6 +652,7 @@ class RadiaCodeWorker(QThread):
                     try:
                         data_buf = self.rc.data_buf()
                         if data_buf:
+                            self._emit_rates(data_buf)
                             for record in data_buf:
                                 if hasattr(record, "count_rate") and hasattr(record, "dose_rate"):
                                     raw_cpm = float(record.count_rate) * 60.0
@@ -657,6 +673,18 @@ class RadiaCodeWorker(QThread):
                 self.error_occurred.emit(tr("Error reading the spectrum: {e}", e=e))
                 break
             self.msleep(self.interval_ms)
+
+    def _emit_rates(self, records):
+        """
+        Each reading of the rate, without averaging. The device keeps some from before connecting, and its clock may be
+        wrong: their times are counted back from the last one, which is of now.
+        """
+        readings = [r for r in records if type(r).__name__ == "RealTimeData"]
+        now = time.time()
+        for r in readings:
+            age = (readings[-1].dt - r.dt).total_seconds()
+            if 0 <= age <= 60:
+                self.rate_read.emit(now - age, float(r.count_rate) * 60.0, float(r.dose_rate) * 10000.0)
 
     def _run_simulation(self):
         energies = np.linspace(0, 3000, 1024)
@@ -688,6 +716,7 @@ class RadiaCodeWorker(QThread):
                 cps_sim = float(np.sum(sample)) / (interval_ms / 1000.0)
                 cpm_sim = cps_sim * 60.0
                 dose_sim = cpm_sim * 0.0012
+                self.rate_read.emit(time.time(), cpm_sim, dose_sim)
                 cpm_history.append(cpm_sim)
                 dose_history.append(dose_sim)
                 self.metrics_updated.emit(
@@ -742,34 +771,6 @@ def logo_icon() -> QIcon:
     return icon
 
 
-def gear_icon(size: int = 18, dpr: float = 1.0) -> QIcon:
-    """Eight-tooth gear with a hollow centre."""
-    teeth = 8
-    step = 2 * math.pi / teeth
-    points = []
-    for i in range(teeth):
-        # Each tooth: wide base (radius 0.72) and a slightly narrower tip (radius 1)
-        for offset, radius in ((-0.29, 0.72), (-0.17, 1.0), (0.17, 1.0), (0.29, 0.72)):
-            angle = (i + offset) * step
-            points.append(QPointF(radius * math.cos(angle), radius * math.sin(angle)))
-    path = QPainterPath()
-    path.addPolygon(QPolygonF(points))
-    path.closeSubpath()
-    path.addEllipse(QPointF(0, 0), 0.34, 0.34)
-
-    px = round(size * dpr)
-    pixmap = QPixmap(px, px)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.translate(px / 2, px / 2)
-    painter.scale(px / 2, px / 2)
-    painter.fillPath(path, QColor(C_TEXT))
-    painter.end()
-    pixmap.setDevicePixelRatio(dpr)
-    return QIcon(pixmap)
-
-
 def user_data_dir() -> str:
     """Folder of settings.json and calibration.json: next to the code or, in the .exe, the user's one."""
     if getattr(sys, "frozen", False):
@@ -786,6 +787,7 @@ DEFAULT_SETTINGS = {
     "confirm_reset": False,
     "show_peak_labels": True,
     "show_ref_lines": True,
+    "show_peak_areas": True,
     "show_grid": True,
     "remember_view": False,
     "min_snr": 3.5,
@@ -794,6 +796,14 @@ DEFAULT_SETTINGS = {
     "view_smooth": 1,
     "view_log": False,
     "view_log_mult": 1,
+    # Changed with its button, not in the settings page
+    "show_sidebar": True,
+    # Alarm of the time plot, changed in its page
+    "alarm_dose_on": False,
+    "alarm_dose": 0.5,       # µSv/h
+    "alarm_cpm_on": False,
+    "alarm_cpm": 3000.0,
+    "alarm_sound": True,
 }
 SETTINGS_CHOICES = {"language": tuple(LANGUAGES), "rate_unit": ("cpm", "cps")}
 SETTINGS_RANGES = {
@@ -801,6 +811,8 @@ SETTINGS_RANGES = {
     "min_snr": (2.0, 10.0),
     "view_smooth": (1, 5),
     "view_log_mult": (1, 5),
+    "alarm_dose": (0.001, 1e7),
+    "alarm_cpm": (0.1, 1e9),
 }
 
 
@@ -892,6 +904,8 @@ class SettingsPage(QWidget):
              self._check("show_peak_labels")),
             ("Reference lines", "Vertical line at the theoretical energy of each identified peak.",
              self._check("show_ref_lines")),
+            ("Area of the peaks", "Colours the counts added up in the net area of each peak.",
+             self._check("show_peak_areas")),
             ("Grid", "", self._check("show_grid")),
             ("Remember the view", "When the app opens, restores the smoothing, the log scale and the boost.",
              self._check("remember_view")),
@@ -980,7 +994,7 @@ class GammaSpecApp(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("GammaNet")
-        self.resize(1400, 820)
+        self.resize(1400, 850)
         self.worker = None
         self._driver_install = None
         self._update_check = None      # UpdateCheck in progress
@@ -1007,9 +1021,18 @@ class GammaSpecApp(QMainWindow):
         self.measured_at = None        # end of the measurement on screen, Unix time; None if unknown
         self.comparison = None         # Spectrum drawn over the current one
         self.background_saved = False  # whether it is stored for its device
+        self.timed_run = None          # scheduled measurement: {"seconds", "counts", "folder", "started"}
+        self._timed_choice = {"unit": 0, "minutes": 10.0, "counts": 10000, "erase": True, "save": True,
+                              "folder": os.path.join(os.path.expanduser("~"), "Documents", "GammaNet")}
+        self._timed_path = None        # file saved by the last scheduled measurement
+        self._timed_result = None      # how the last one ended, (text, state), until its strip is closed
+        self.recorder = Recorder()     # spectrogram of the measurement in progress
+        self.alarm = Alarm()
+        self._last_beep = 0.0
         self.bg_run = None             # "Measure background" in progress: {"target_s", "started"}
         self.peak_labels = []
         self.peak_lines = []
+        self.peak_fills = []
         self._frame_count = 0
         self._base_status = "● Disconnected"  # in English; translated when shown
         self._label_font = QFont("Segoe UI", 9)
@@ -1022,6 +1045,7 @@ class GammaSpecApp(QMainWindow):
         self._build_ui()
         self._apply_language()
         self._apply_settings()
+        self._show_sidebar(self.settings["show_sidebar"], animate=False)
         if self.settings["remember_view"]:
             self.slider_smooth.setValue(self.settings["view_smooth"])
             self.slider_log_mult.setValue(self.settings["view_log_mult"])
@@ -1045,9 +1069,14 @@ class GammaSpecApp(QMainWindow):
             app.installTranslator(self._qt_translator)
         self.texts.refresh()
         self.settings_page.texts.refresh()
+        self.rate_page.retranslate()
+        self.spectrogram_page.retranslate()
+        self._update_alarm_strip()
+        self._update_timed_strip()
         self.lbl_status.setText(tr(self._base_status))
         self._update_legend(show_bg=False)
         self._update_compare_button()
+        self._update_sidebar_button()
         self._update_bg_strip()
         self._show_update_strip()
 
@@ -1059,6 +1088,7 @@ class GammaSpecApp(QMainWindow):
             tr("Counts per second") if s["rate_unit"] == "cps" else tr("Counts per minute")
         )
         self._show_rate()
+        self.rate_page.apply_unit()
         self.plot_widget.showGrid(x=s["show_grid"], y=s["show_grid"], alpha=0.10)
         self.refresh_display(force_peaks=True)
 
@@ -1076,9 +1106,42 @@ class GammaSpecApp(QMainWindow):
             QMessageBox.warning(self, tr("Settings"), tr("Could not save settings.json: {e}", e=e))
 
     def _toggle_settings(self, show):
-        self.pages.setCurrentWidget(self.settings_page if show else self.main_page)
+        self._update_page()
         if show:
             self.settings_page.setFocus()
+
+    def _add_function(self, button, page, sections):
+        """Function of the app: its button in the side bar, its page and its options, which show while it is in use."""
+        button.setCheckable(True)
+        button.clicked.connect(lambda: self._show_function(page))
+        self.pages.addWidget(page)
+        self.functions.append((button, page, self.sidebar.add_function(button, sections)))
+
+    def _show_function(self, page):
+        self.current_function = page
+        self.btn_settings.setChecked(False)
+        self._update_page()
+
+    def _update_page(self):
+        in_settings = self.btn_settings.isChecked()
+        self.pages.setCurrentWidget(self.settings_page if in_settings else self.current_function)
+        for button, page, options in self.functions:
+            button.setChecked(page is self.current_function and not in_settings)
+            options.setVisible(page is self.current_function)
+
+    def toggle_sidebar(self):
+        self._show_sidebar(not self.sidebar.is_open)
+        self.settings["show_sidebar"] = self.sidebar.is_open
+        self._save_settings()
+
+    def _show_sidebar(self, show, animate=True):
+        self.sidebar.set_open(show, animate)
+        self._update_sidebar_button()
+
+    def _update_sidebar_button(self):
+        text = tr("Hide the side bar") if self.sidebar.is_open else tr("Show the side bar")
+        self.btn_sidebar.setToolTip(f"{text} (Ctrl+B)")
+        self.btn_sidebar.setAccessibleName(text)
 
     def show_about(self):
         AboutDialog(logo_pixmap(72, self.devicePixelRatioF()), self).exec()
@@ -1284,8 +1347,7 @@ class GammaSpecApp(QMainWindow):
         self.btn_sim.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_sim.clicked.connect(lambda: self.start_acquisition(simulate=True))
 
-        self.btn_open = self.texts.label(QPushButton(), "Open spectrum…")
-        self.btn_open.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_open = self.texts.label(self._side_button("open"), "Open spectrum…")
         self.texts.bind(self.btn_open.setToolTip, "Opens a spectrum saved with a Radiacode (.xml, .csv, .rcspg or .zip) "
                                                   "to analyse it. You can also drop the file on the window")
         self.btn_open.clicked.connect(self.choose_spectrum_file)
@@ -1308,6 +1370,11 @@ class GammaSpecApp(QMainWindow):
                                                         "for this Radiacode")
         self.btn_measure_bg.clicked.connect(self.measure_background)
 
+        self.btn_side_measure_bg = self.texts.label(self._side_button("measure"), "Measure background…")
+        self.texts.bind(self.btn_side_measure_bg.setToolTip, "Measures the background for the time you choose and saves "
+                                                             "it for this Radiacode")
+        self.btn_side_measure_bg.clicked.connect(self.measure_background)
+
         self.btn_finish_bg = self.texts.label(QPushButton(), "Finish now")
         self.btn_finish_bg.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_finish_bg.clicked.connect(self._finish_bg_run)
@@ -1321,13 +1388,11 @@ class GammaSpecApp(QMainWindow):
         self.texts.bind(self.btn_forget_bg.setToolTip, "Stops using this background and deletes the saved one")
         self.btn_forget_bg.clicked.connect(self.forget_background)
 
-        self.btn_set_bg = self.texts.label(QPushButton(), "Use current")
+        self.btn_set_bg = self.texts.label(self._side_button("current"), "Use current")
         self.texts.bind(self.btn_set_bg.setToolTip, "Uses the spectrum being measured as the background")
-        self.btn_set_bg.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_set_bg.clicked.connect(self.set_background)
 
-        self.btn_load_bg = self.texts.label(QPushButton(), "Load file")
-        self.btn_load_bg.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_load_bg = self.texts.label(self._side_button("file"), "Load file")
         self.texts.bind(self.btn_load_bg.setToolTip, "Load a background spectrum from a Radiacode file (.xml, .csv, .rcspg or .zip)")
         self.btn_load_bg.clicked.connect(self.load_background_file)
 
@@ -1389,27 +1454,20 @@ class GammaSpecApp(QMainWindow):
         self.lbl_log_mult_val = QLabel("x1")
         self.lbl_log_mult_val.setObjectName("dim")
 
-        self.btn_export = self.texts.label(QPushButton(), "Save…")
-        self.btn_export.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_export = self.texts.label(self._side_button("save"), "Save…")
         self.texts.bind(self.btn_export.setToolTip, "Saves the spectrum as a Radiacode .xml, which keeps everything, or as "
                                                     "a .csv table")
         self.btn_export.clicked.connect(self.save_spectrum)
 
-        self.btn_cal = self.texts.label(QPushButton(), "Calibration")
-        self.btn_cal.setObjectName("btnMenu")
-        self.btn_cal.setCursor(Qt.CursorShape.PointingHandCursor)
-        cal_menu = QMenu(self.btn_cal)
-        cal_menu.setToolTipsVisible(True)
-        self.btn_cal_th = self.texts.label(cal_menu.addAction(""), "Calibrate with Th-232…")
+        self.btn_cal_th = self.texts.label(self._side_button("calibrate"), "Calibrate with Th-232…")
         self.texts.bind(self.btn_cal_th.setToolTip, "Adjusts the energy calibration using the peaks of natural Th-232 "
                                                     "(238.6, 583.2, 911.2, 2614.5 keV)")
-        self.btn_cal_th.triggered.connect(self.calibrate_th232)
-        self.btn_reset_cal = self.texts.label(cal_menu.addAction(""), "Restore original calibration")
+        self.btn_cal_th.clicked.connect(self.calibrate_th232)
+        self.btn_reset_cal = self.texts.label(self._side_button("restore"), "Restore original calibration")
         self.texts.bind(self.btn_reset_cal.setToolTip, "Deletes calibration.json and goes back to the original "
                                                        "calibration of the Radiacode")
         self.btn_reset_cal.setEnabled(self.custom_cal_coeffs is not None)
-        self.btn_reset_cal.triggered.connect(self.reset_calibration)
-        self.btn_cal.setMenu(cal_menu)
+        self.btn_reset_cal.clicked.connect(self.reset_calibration)
 
         self.btn_recenter = self.texts.label(QPushButton(), "Recentre")
         self.btn_recenter.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1436,30 +1494,28 @@ class GammaSpecApp(QMainWindow):
         self.lbl_smooth_val = QLabel("x1")
         self.lbl_smooth_val.setObjectName("dim")
 
-        self.btn_settings = QPushButton()
-        self.btn_settings.setObjectName("btnGear")
-        self.btn_settings.setIcon(gear_icon(18, self.devicePixelRatioF()))
-        self.btn_settings.setIconSize(QSize(18, 18))
-        self.btn_settings.setFixedSize(32, 32)
+        self.btn_compare = self._side_button("compare")
+        self.texts.bind(self.btn_compare.setToolTip, "Draws another saved spectrum over this one, scaled to the same "
+                                                     "measurement time")
+        self.btn_compare.clicked.connect(self.toggle_comparison)
+
+        self.btn_timed = self.texts.label(self._side_button("timer"), "Scheduled measurement…")
+        self.texts.bind(self.btn_timed.setToolTip, "Stops by itself after the time or the counts you choose, warns you and "
+                                                   "saves the spectrum")
+        self.btn_timed.clicked.connect(self.schedule_measurement)
+
+        self.btn_share = self.texts.label(self._side_button("share"), "Share a spectrum…")
+        self.btn_share.clicked.connect(self.share_spectrum)
+
+        self.btn_settings = self.texts.label(self._side_button("settings", leaves_settings=False), "Settings")
         self.btn_settings.setCheckable(True)
-        self.btn_settings.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.texts.bind(self.btn_settings.setToolTip, "Settings")
-        self.texts.bind(self.btn_settings.setAccessibleName, "Settings")
         self.btn_settings.toggled.connect(self._toggle_settings)
 
-        self.btn_help = QPushButton("?")
-        self.btn_help.setObjectName("btnHelp")
-        self.btn_help.setFixedSize(32, 32)
-        self.btn_help.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.texts.bind(self.btn_help.setToolTip, "Help")
-        self.texts.bind(self.btn_help.setAccessibleName, "Help")
+        self.btn_help = self.texts.label(self._side_button("help", leaves_settings=False), "Help")
         help_menu = QMenu(self.btn_help)
         self.act_feedback = self.texts.label(help_menu.addAction(""), "Send feedback")
         self.act_feedback.setVisible(bool(FEEDBACK_URL))
         self.act_feedback.triggered.connect(lambda: open_page(FEEDBACK_URL, self))
-        self.act_share = self.texts.label(help_menu.addAction(""), "Share a spectrum…")
-        self.act_share.setVisible(bool(SPECTRUM_URL))
-        self.act_share.triggered.connect(self.share_spectrum)
         self.act_donate = self.texts.label(help_menu.addAction(""), "☕ Support GammaNet")
         self.act_donate.setVisible(bool(DONATE_URL))
         self.act_donate.triggered.connect(lambda: open_page(DONATE_URL, self))
@@ -1467,11 +1523,23 @@ class GammaSpecApp(QMainWindow):
         self.act_update.triggered.connect(lambda: self.check_updates(manual=True))
         self.act_about = self.texts.label(help_menu.addAction(""), "About GammaNet")
         self.act_about.triggered.connect(self.show_about)
-        self.btn_help.setMenu(help_menu)
+        # Not setMenu: with it, the style sheet does not align the button with the others
+        self.btn_help.clicked.connect(lambda: help_menu.popup(
+            self.btn_help.mapToGlobal(QPoint(0, -help_menu.sizeHint().height()))))
 
-        # Header: title, status and acquisition actions
+        self.btn_sidebar = QPushButton()
+        self.btn_sidebar.setObjectName("btnSidebar")
+        self.btn_sidebar.setIcon(line_icon("menu", C_TEXT, C_TEXT_OFF, self.devicePixelRatioF(), 20))
+        self.btn_sidebar.setIconSize(QSize(20, 20))
+        self.btn_sidebar.setFixedSize(34, 34)
+        self.btn_sidebar.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_sidebar.clicked.connect(self.toggle_sidebar)
+        QShortcut(QKeySequence("Ctrl+B"), self).activated.connect(self.toggle_sidebar)
+
+        # Header: side bar button, title, status and acquisition actions
         header = QHBoxLayout()
         header.setSpacing(8)
+        header.addWidget(self.btn_sidebar)
         app_logo = QLabel()
         app_logo.setPixmap(logo_pixmap(30, self.devicePixelRatioF()))
         header.addWidget(app_logo)
@@ -1481,12 +1549,40 @@ class GammaSpecApp(QMainWindow):
         header.addSpacing(8)
         header.addWidget(self.lbl_status)
         header.addStretch()
-        for widget in (self.btn_connect, self.btn_sim, self.btn_open, self.btn_stop, self.btn_reset):
-            header.addWidget(widget)
-        header.addWidget(self._separator())
-        for widget in (self.btn_cal, self.btn_export, self.btn_settings, self.btn_help):
+        for widget in (self.btn_connect, self.btn_sim, self.btn_stop, self.btn_reset):
             header.addWidget(widget)
         root_layout.addLayout(header)
+
+        # Below the header, the side bar and the content
+        self.sidebar = Sidebar()
+        self.sidebar.add_bottom_button(self.btn_settings)
+        self.sidebar.add_bottom_button(self.btn_help)
+        self.btn_share.setVisible(bool(SPECTRUM_URL))
+        body = QHBoxLayout()
+        body.setSpacing(0)  # the side bar has its own gap, which slides with it
+        body.addWidget(self.sidebar)
+        content_layout = QVBoxLayout()
+        content_layout.setSpacing(12)
+        body.addLayout(content_layout, stretch=1)
+        root_layout.addLayout(body, stretch=1)
+
+        # Alarm of the rate, also visible from the other functions
+        self.alarm_strip, self.lbl_alarm, alarm_layout = self._make_strip(content_layout)
+        self.btn_alarm_view = self.texts.label(QPushButton(), "See the plot")
+        self.btn_alarm_view.clicked.connect(lambda: self._show_function(self.rate_page))
+        self.btn_alarm_dismiss = self.texts.label(QPushButton(), "Dismiss")
+        self.btn_alarm_dismiss.clicked.connect(self._dismiss_alarm)
+        # Scheduled measurement: in progress or just finished
+        self.timed_strip, self.lbl_timed, timed_layout = self._make_strip(content_layout)
+        self.btn_timed_folder = QPushButton()
+        self.texts.bind(self.btn_timed_folder.setText, "Show in folder")
+        self.btn_timed_folder.clicked.connect(self._show_timed_file)
+        self.btn_timed_close = QPushButton()
+        self.btn_timed_close.clicked.connect(self._close_timed)
+        for strip_layout, btn in ((alarm_layout, self.btn_alarm_view), (alarm_layout, self.btn_alarm_dismiss),
+                                  (timed_layout, self.btn_timed_folder), (timed_layout, self.btn_timed_close)):
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            strip_layout.addWidget(btn)
 
         # New version: only visible when there is one
         self.update_strip = QFrame()
@@ -1509,9 +1605,9 @@ class GammaSpecApp(QMainWindow):
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             update_layout.addWidget(btn)
         self.update_strip.hide()
-        root_layout.addWidget(self.update_strip)
+        content_layout.addWidget(self.update_strip)
 
-        # Below the header, the main view and the settings page alternate
+        # The page of each function and the settings page alternate
         self.main_page = QWidget()
         main_layout = QVBoxLayout(self.main_page)
         main_layout.setContentsMargins(0, 0, 0, 0)
@@ -1520,9 +1616,19 @@ class GammaSpecApp(QMainWindow):
         self.settings_page.changed.connect(self._on_setting_changed)
         self.settings_page.closed.connect(lambda: self.btn_settings.setChecked(False))
         self.pages = QStackedWidget()
-        self.pages.addWidget(self.main_page)
         self.pages.addWidget(self.settings_page)
-        root_layout.addWidget(self.pages, stretch=1)
+        self.functions = []
+        self.btn_spectrum = self.texts.label(self._side_button("spectrum", leaves_settings=False), "Gamma spectrum")
+        self._add_function(self.btn_spectrum, self.main_page, (
+            (self.texts.label(QLabel(), "Spectrum"),
+             (self.btn_open, self.btn_timed, self.btn_export, self.btn_compare, self.btn_share)),
+            (self.texts.label(QLabel(), "Background"), (self.btn_side_measure_bg, self.btn_set_bg, self.btn_load_bg)),
+            (self.texts.label(QLabel(), "Calibration"), (self.btn_cal_th, self.btn_reset_cal)),
+        ))
+        self._build_rate_page()
+        self._build_spectrogram_page()
+        self._show_function(self.main_page)
+        content_layout.addWidget(self.pages, stretch=1)
 
         # Controls: background on the left, view on the right
         controls = QFrame()
@@ -1533,8 +1639,7 @@ class GammaSpecApp(QMainWindow):
         lbl_bg = self.texts.label(QLabel(), "Background")
         lbl_bg.setObjectName("dim")
         for widget in (
-            lbl_bg, self.btn_set_bg, self.btn_load_bg,
-            self.chk_sub_bg, self.chk_show_bg, self.chk_auto_scale, self.spin_bg_scale,
+            lbl_bg, self.chk_sub_bg, self.chk_show_bg, self.chk_auto_scale, self.spin_bg_scale,
         ):
             ctl_layout.addWidget(widget)
         ctl_layout.addStretch()
@@ -1659,13 +1764,6 @@ class GammaSpecApp(QMainWindow):
         plot_header.addWidget(self.lbl_file)
         plot_header.addStretch()
         plot_header.addWidget(self.lbl_legend)
-        self.btn_compare = QPushButton()
-        self.btn_compare.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.texts.bind(self.btn_compare.setToolTip, "Draws another saved spectrum over this one, scaled to the same "
-                                                     "measurement time")
-        self.btn_compare.clicked.connect(self.toggle_comparison)
-        plot_header.addSpacing(8)
-        plot_header.addWidget(self.btn_compare)
         plot_layout.addLayout(plot_header)
 
         empty_page = QWidget()
@@ -1684,11 +1782,42 @@ class GammaSpecApp(QMainWindow):
         self.plot_stack.addWidget(empty_page)
         self.plot_stack.addWidget(self.plot_widget)
         plot_layout.addWidget(self.plot_stack, stretch=1)
-        splitter.addWidget(plot_card)
+
+        # Verdict: what the network and the peaks say together
+        self.verdict_card = QFrame()
+        self.verdict_card.setObjectName("card")
+        verdict_layout = QVBoxLayout(self.verdict_card)
+        verdict_layout.setContentsMargins(14, 10, 14, 10)
+        verdict_layout.setSpacing(4)
+        verdict_row = QHBoxLayout()
+        verdict_row.setSpacing(12)
+        self.lbl_verdict_title = self.texts.label(QLabel(), "Identified isotope(s)")
+        self.lbl_verdict_title.setObjectName("verdictTitle")
+        self.lbl_verdict = QLabel()
+        self.lbl_verdict.setObjectName("verdict")
+        self.lbl_verdict.setWordWrap(True)
+        self.lbl_level = QLabel()
+        self.lbl_level.setObjectName("level")
+        verdict_row.addWidget(self.lbl_verdict, stretch=1)
+        verdict_row.addWidget(self.lbl_level)
+        self.lbl_reasons = QLabel()
+        self.lbl_reasons.setObjectName("dim")
+        self.lbl_reasons.setWordWrap(True)
+        verdict_layout.addWidget(self.lbl_verdict_title)
+        verdict_layout.addLayout(verdict_row)
+        verdict_layout.addWidget(self.lbl_reasons)
+        self.verdict_card.hide()
+        plot_column = QWidget()
+        column_layout = QVBoxLayout(plot_column)
+        column_layout.setContentsMargins(0, 0, 0, 0)
+        column_layout.setSpacing(12)
+        column_layout.addWidget(self.verdict_card)
+        column_layout.addWidget(plot_card, stretch=1)
+        splitter.addWidget(plot_column)
 
         # Side panel: metrics + tables
-        side_panel = QFrame()
-        side_panel.setObjectName("card")
+        side_panel = QWidget()
+        side_panel.setObjectName("sidePanel")
         side_panel.setMinimumWidth(370)
         side_layout = QVBoxLayout(side_panel)
         side_layout.setContentsMargins(14, 12, 14, 12)
@@ -1727,7 +1856,7 @@ class GammaSpecApp(QMainWindow):
         )
         self.ai_table = self._make_table(["Source", "Probability", "Evidence"], {1: 120, 2: 110}, bar_col=1, rows=5)
         self.cand_table = self._make_table(["Isotope", "Confidence", "Lines"], {1: 120, 2: 56}, bar_col=1, rows=5)
-        self.table = self._make_table(["Energy (keV)", "Counts", "Isotope", "ΔE"], {0: 96, 1: 78, 3: 56})
+        self.table = self._make_table(["keV", "Height", "Net area", "Isotope", "ΔE"], {0: 58, 1: 58, 2: 98, 4: 48})
         cand_title = self.texts.label(QLabel(), "Evidence per isotope")
         peaks_title = self.texts.label(QLabel(), "Detected peaks")
         for title_lbl, tbl, stretch in (
@@ -1739,17 +1868,83 @@ class GammaSpecApp(QMainWindow):
             side_layout.addWidget(title_lbl)
             side_layout.addWidget(tbl, stretch)
 
-        splitter.addWidget(side_panel)
+        side_scroll = QScrollArea()  # in a low window it scrolls, instead of making the window taller than the screen
+        side_scroll.setObjectName("card")
+        side_scroll.setWidgetResizable(True)
+        side_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        side_scroll.setMinimumWidth(side_panel.minimumWidth() + 12)
+        side_scroll.setWidget(side_panel)
+        side_scroll.viewport().setAutoFillBackground(False)
+        side_panel.setAutoFillBackground(False)
+        splitter.addWidget(side_scroll)
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 0)
         splitter.setSizes([980, 400])
         main_layout.addWidget(splitter, stretch=1)
+
+    def _build_rate_page(self):
+        self.rate_page = RatePage(self.settings)
+        self.rate_page.changed.connect(self._on_page_setting)
+        self.btn_rate = self.texts.label(self._side_button("rate", leaves_settings=False), "Time plot")
+        self.btn_rate_csv = self.texts.label(self._side_button("save"), "Save as .csv…")
+        self.btn_rate_csv.clicked.connect(self.save_rates)
+        self.btn_rate_clear = self.texts.label(self._side_button("clear"), "Empty the plot")
+        self.btn_rate_clear.clicked.connect(self.rate_page.clear)
+        self._add_function(self.btn_rate, self.rate_page, (
+            (self.texts.label(QLabel(), "Time plot"), (self.btn_rate_csv, self.btn_rate_clear)),
+        ))
+
+    def _build_spectrogram_page(self):
+        self.spectrogram_page = SpectrogramPage(
+            lambda s: self._apply_custom_calibration(s.energies) if s.live else s.energies)
+        self.spectrogram_page.analyse.connect(self._analyse_section)
+        self.btn_spectrogram = self.texts.label(self._side_button("spectrogram", leaves_settings=False), "Spectrogram")
+        self.btn_open_rcspg = self.texts.label(self._side_button("open"), "Open spectrogram…")
+        self.btn_open_rcspg.clicked.connect(self.open_spectrogram)
+        self.btn_save_rcspg = self.texts.label(self._side_button("save"), "Save spectrogram…")
+        self.btn_save_rcspg.clicked.connect(self.save_spectrogram)
+        self._add_function(self.btn_spectrogram, self.spectrogram_page, (
+            (self.texts.label(QLabel(), "Spectrogram"), (self.btn_open_rcspg, self.btn_save_rcspg)),
+        ))
+
+    @staticmethod
+    def _make_strip(layout):
+        """Hidden strip for a notice above the pages: (strip, label, layout for its buttons)."""
+        strip = QFrame()
+        strip.setObjectName("bgStrip")
+        strip_layout = QHBoxLayout(strip)
+        strip_layout.setContentsMargins(12, 6, 8, 6)
+        strip_layout.setSpacing(8)
+        label = QLabel()
+        label.setTextFormat(Qt.TextFormat.RichText)
+        label.setWordWrap(True)
+        strip_layout.addWidget(label, stretch=1)
+        strip.hide()
+        layout.addWidget(strip)
+        return strip, label, strip_layout
+
+    @staticmethod
+    def _set_state(widget, state):
+        """Colours of the style sheet for `state`."""
+        if widget.property("state") != state:
+            widget.setProperty("state", state)
+            widget.style().unpolish(widget)
+            widget.style().polish(widget)
 
     @staticmethod
     def _alpha(color, alpha):
         c = QColor(color)
         c.setAlpha(alpha)
         return c
+
+    def _side_button(self, icon, leaves_settings=True):
+        """Button of the side bar. What most of them do is seen in the main view, so they leave the settings page."""
+        btn = QPushButton()
+        btn.setIcon(line_icon(icon, C_TEXT_DIM, C_TEXT_OFF, self.devicePixelRatioF(), gap=ICON_GAP))
+        btn.setIconSize(QSize(18 + ICON_GAP, 18))
+        if leaves_settings:
+            btn.clicked.connect(lambda: self.btn_settings.setChecked(False))
+        return btn
 
     @staticmethod
     def _separator():
@@ -1791,7 +1986,7 @@ class GammaSpecApp(QMainWindow):
         if rows:
             tbl.setFixedHeight(rows * 25 + 30)
         else:
-            tbl.setMinimumHeight(105)
+            tbl.setMinimumHeight(80)
         return tbl
 
     @staticmethod
@@ -1857,9 +2052,14 @@ class GammaSpecApp(QMainWindow):
         self.worker.reset_done.connect(self._on_reset_done)
         self.worker.spectrum_updated.connect(self.on_new_spectrum)
         self.worker.metrics_updated.connect(self.update_metrics)
+        self.worker.rate_read.connect(self._on_rate)
         self.worker.status_changed.connect(self._update_status)
         self.worker.error_occurred.connect(self.handle_error)
         self.worker.driver_needed.connect(self._offer_usb_driver)
+        self.recorder.reset()
+        self.spectrogram_page.show_spectrogram(None)
+        self.alarm.restart()
+        self._update_alarm_strip()
         self.worker.start()
 
         self.btn_connect.setEnabled(False)
@@ -1877,8 +2077,12 @@ class GammaSpecApp(QMainWindow):
         if self.worker:
             self.worker.stop()
             self.worker = None
+            self.rate_page.history.add_gap()
         self.device_serial = ""
         self._end_bg_run()
+        if self.timed_run is not None:
+            self.timed_run = None
+            self._update_timed_strip()
         self.btn_connect.setEnabled(True)
         self.btn_sim.setEnabled(True)
         self.btn_stop.setEnabled(False)
@@ -1949,12 +2153,16 @@ class GammaSpecApp(QMainWindow):
         spectrum = self._read_spectrum(path, tr("Error opening the spectrum"))
         if spectrum is None or self.bg_run is not None:
             return
+        self._show_spectrum(spectrum)
+        self.spectrogram_page.show_spectrogram(spectrum.spectrogram)
+
+    def _show_spectrum(self, spectrum):
         if self.worker:
             self.stop_acquisition()
             # The last readings may still be queued: they must not arrive after the file and replace it
             QCoreApplication.sendPostedEvents(None, QEvent.Type.MetaCall.value)
         self._set_status("● Saved spectrum", "ok")
-        self.btn_settings.setChecked(False)
+        self._show_function(self.main_page)
 
         self.opened_file, self.measured_at = spectrum.name, spectrum.measured_at
         self.lbl_file.setText(spectrum.name if spectrum.measured_at is None else
@@ -2328,6 +2536,8 @@ class GammaSpecApp(QMainWindow):
     def _on_reset_done(self):
         if self.bg_run is not None:
             self.bg_run["started"] = True
+        if self.timed_run is not None:
+            self.timed_run["started"] = True
         self._update_bg_strip()
 
     def _finish_bg_run(self):
@@ -2404,10 +2614,12 @@ class GammaSpecApp(QMainWindow):
         self.lbl_bg_info.setText(text)
         for btn in (self.btn_finish_bg, self.btn_cancel_bg):
             btn.setVisible(run is not None)
-        self.btn_measure_bg.setVisible(run is None)
+        self.btn_measure_bg.setVisible(run is None and state == "warn")  # otherwise, in the side bar
         self.btn_forget_bg.setVisible(run is None and bg is not None)
-        for btn in (self.btn_set_bg, self.btn_load_bg, self.btn_open):
+        for btn in (self.btn_set_bg, self.btn_load_bg, self.btn_open, self.btn_timed, self.btn_open_rcspg):
             btn.setEnabled(run is None)
+        for btn in (self.btn_side_measure_bg, self.btn_measure_bg):
+            btn.setEnabled(run is None and self.timed_run is None)
         if self.worker is not None:
             self.btn_reset.setEnabled(run is None)
         if self.bg_strip.property("state") != state:
@@ -2516,6 +2728,7 @@ class GammaSpecApp(QMainWindow):
         vb.enableAutoRange(axis="xy", enable=True)
 
     def handle_error(self, msg):
+        self._end_timed_run(finished=False)
         self.stop_acquisition()
         QMessageBox.critical(self, tr("Error"), msg)
 
@@ -2565,6 +2778,22 @@ class GammaSpecApp(QMainWindow):
         for line in self.peak_lines:
             self.plot_widget.removeItem(line)
         self.peak_lines.clear()
+        for item in self.peak_fills:
+            self.plot_widget.removeItem(item)
+        self.peak_fills.clear()
+
+    def _mark_area(self, energies, shown, area, weight, is_log):
+        """Fill the counts of the net area: between the spectrum, as it is `shown`, and the line under the peak."""
+        region = slice(area.first, area.last + 1)
+        top, base = shown[region], area.base * weight[region]
+        if is_log:
+            top, base = np.log10(np.maximum(top, 0.1)), np.log10(np.maximum(base, 0.1))
+        x = energies[region]
+        fill = pg.FillBetweenItem(pg.PlotCurveItem(x, np.maximum(top, base)), pg.PlotCurveItem(x, base),
+                                  brush=pg.mkBrush(self._alpha(C_PEAK, 80)))
+        fill.setZValue(1)
+        self.plot_widget.addItem(fill, ignoreBounds=True)
+        self.peak_fills.append(fill)
 
     def _background_energies(self):
         """With the same device calibration, the custom Th-232 one is valid for the background too."""
@@ -2638,6 +2867,10 @@ class GammaSpecApp(QMainWindow):
         elif new_calibration:
             self._update_bg_strip()
         self.refresh_display()
+        seconds = duration_s if duration_s > 0 else time.monotonic()
+        if self.recorder.add(energies, counts, seconds, self.measured_at, self.device_serial):
+            self._show_recording()
+        self._check_timed_run()
 
     def refresh_display(self, force_peaks=False):
         if self.last_energies is None or self.last_counts is None:
@@ -2663,6 +2896,7 @@ class GammaSpecApp(QMainWindow):
             vis_counts = counts * weight
             vis_bg = (scaled_bg * weight) if scaled_bg is not None else None
         else:
+            weight = np.ones(len(energies))
             vis_counts = counts
             vis_bg = scaled_bg
 
@@ -2710,6 +2944,7 @@ class GammaSpecApp(QMainWindow):
             self.curve.setPen(pg.mkPen(color=C_ACCENT, width=width_map[smooth_level]))
             self.curve.setBrush(pg.mkBrush(self._alpha(C_ACCENT, 45)))
             self.curve.setData(energies, smooth_display, stepMode=None)
+        shown = display_counts if smooth_level == 1 else smooth_display
 
         top = max(float(np.max(display_counts)), 1.0)
         top_y = np.log10(top) + 0.6 if is_log else top * 1.14
@@ -2726,6 +2961,7 @@ class GammaSpecApp(QMainWindow):
             self.table.setRowCount(0)
             self.cand_table.setRowCount(0)
             self.ai_table.setRowCount(0)
+            self._show_verdict(judge([], [], float(np.sum(raw_counts))))
             return
 
         bg_scale = float(self.spin_bg_scale.value())
@@ -2752,6 +2988,7 @@ class GammaSpecApp(QMainWindow):
         # The network was trained with background included: it always gets the raw spectrum
         ai_preds = self._predict_cnn(energies, raw_counts)
         self.ai_table.setRowCount(len(ai_preds))
+        in_background = []
         for r, (label, prob_pct, ev_fallback) in enumerate(ai_preds):
             ev_text = chain_evidence.get(label, ev_fallback) or (tr("peak") if label in matched_iso_names else "-")
             self._set_cell(self.ai_table, r, 0, label_name(label))
@@ -2760,12 +2997,16 @@ class GammaSpecApp(QMainWindow):
                 scaled_bg is not None and prob_pct >= 50.0
                 and may_be_background(label, energies, raw_counts, scaled_bg, bg_scale)
             ):
+                in_background.append(label)
                 self._set_cell(self.ai_table, r, 2, tr("background?"))
                 self.ai_table.item(r, 2).setToolTip(
                     tr("Possibly natural background: its peaks do not clearly exceed those of your background.")
                 )
             else:
                 self._set_cell(self.ai_table, r, 2, ev_text)
+
+        self._show_verdict(judge([(label, pct) for label, pct, _ in ai_preds], candidates, float(np.sum(raw_counts)),
+                                 in_background, has_background=scaled_bg is not None))
 
         top_candidates = candidates[:5]
         self.cand_table.setRowCount(len(top_candidates))
@@ -2777,6 +3018,7 @@ class GammaSpecApp(QMainWindow):
             self._set_cell(self.cand_table, r, 1, f'{cand["confidence"]:.0f}%', percent=cand["confidence"])
             self._set_cell(self.cand_table, r, 2, f'{len(cand["matched_lines"])}/{cand["total_lines"]}')
 
+        areas = peak_areas(energies, raw_counts, peaks, scaled_bg if subtracted else None, bg_scale)
         new_labels = []  # (identified, net counts, label)
         peak_brushes = []
         self.table.setRowCount(len(peaks))
@@ -2788,15 +3030,22 @@ class GammaSpecApp(QMainWindow):
 
             self._set_cell(self.table, row, 0, f"{e_val:.1f}")
             self._set_cell(self.table, row, 1, f"{c_val:,}")
+            area = areas[row]
+            self._set_cell(self.table, row, 2, f"{area.area:,.0f} ± {area.percent:.{0 if area.percent >= 1 else 1}f}%" if area else "-")
+            self.table.item(row, 2).setToolTip(
+                tr("Counts of the peak above the line under it, with their statistical error (1 sigma).")
+                if area else tr("The peak does not stand out enough to measure its area."))
+            if area and self.settings["show_peak_areas"]:
+                self._mark_area(energies, shown, area, weight, is_log)
             if match:
                 iso, line_e, _, diff = match
                 iso = label_name(iso)
-                self._set_cell(self.table, row, 2, f"{iso} ({line_e:.0f})")
-                self._set_cell(self.table, row, 3, f"±{diff:.1f}")
+                self._set_cell(self.table, row, 3, f"{iso} ({line_e:.0f})")
+                self._set_cell(self.table, row, 4, f"±{diff:.1f}")
                 tag_html = f'<b>{iso}</b><br><span style="color:{C_TEXT_DIM}">{e_val:.0f} keV</span>'
             else:
-                self._set_cell(self.table, row, 2, tr("Unknown"))
-                self._set_cell(self.table, row, 3, "-")
+                self._set_cell(self.table, row, 3, tr("Unknown"))
+                self._set_cell(self.table, row, 4, "-")
                 tag_html = f'<span style="color:{C_TEXT_DIM}">{e_val:.0f} keV</span>'
             peak_brushes.append(pg.mkBrush(C_PEAK if match else C_SURFACE))
 
@@ -2828,6 +3077,391 @@ class GammaSpecApp(QMainWindow):
         new_labels.sort(key=lambda item: item[:2], reverse=True)
         self.peak_labels = [item[2] for item in new_labels]
         self._declutter_labels()
+
+    # --- Verdict ---
+    def _show_verdict(self, verdict):
+        """The answer in words: what there is, how sure it is and why."""
+        self.verdict_card.setVisible(self.bg_run is None)  # while the background is measured there is no sample
+        names = lambda findings: ", ".join(label_name(f.label) for f in findings)
+        level, reasons = "", []
+        if verdict.state == "few":
+            title = tr("Not enough counts yet")
+        elif verdict.state == "nothing":
+            title = tr("No source identified")
+            reasons.append(tr("The neural network does not recognise anything with a probability of 50% or more."))
+        elif verdict.state == "background":
+            title = tr("Only natural background")
+            reasons.append(tr("{names}: does not clearly exceed your background.", names=names(verdict.findings)))
+        else:
+            level = verdict.findings[0].level
+            own = [f for f in verdict.findings if not f.background]
+            main = [f for f in own if f.level == level]
+            title = " + ".join(label_name(f.label) for f in main)
+            reasons.append(tr("Neural network: {names}.", names=", ".join(
+                f"{label_name(f.label)} {f.probability:.0f}%" for f in main)))
+            confirmed = [f for f in main if f.peaks]
+            if confirmed:
+                reasons.append(tr("Peaks that support it: {names}.", names=", ".join(
+                    dict.fromkeys(label_name(p) for f in confirmed for p in f.peaks))))
+            if len(confirmed) < len(main):
+                reasons.append(tr("No peak supports {names}.", names=names([f for f in main if not f.peaks])))
+            rest = [f for f in own if f not in main]
+            if rest:
+                reasons.append(tr("Less sure: {names}.", names=names(rest)))
+            shared = [f for f in verdict.findings if f.background]
+            if shared:
+                reasons.append(tr("{names}: does not clearly exceed your background.", names=names(shared)))
+            unchecked = [f for f in own if f.unchecked]
+            if unchecked:
+                reasons.append(tr("{names} may come from the natural background: measure yours to find out.",
+                                  names=names(unchecked)))
+        if verdict.missing_counts:
+            wait = ""
+            if self.worker is not None and self._last_cpm:
+                wait = f" (≈ {clock(verdict.missing_counts / self._last_cpm * 60)})"
+            reasons.append(tr("{n} more counts are needed for a reliable result{wait}.",
+                              n=self._number(verdict.missing_counts), wait=wait))
+        self.lbl_verdict.setText(title)
+        self.lbl_reasons.setText(" ".join(reasons))
+        self.lbl_level.setVisible(bool(level))
+        if level:
+            self.lbl_level.setText({"high": tr("High confidence"), "medium": tr("Medium confidence"),
+                                    "low": tr("Low confidence")}[level])
+            self._set_state(self.lbl_level, level)
+
+    def _number(self, n):
+        return f"{int(n):,}".replace(",", "." if self.settings["language"] == "es" else ",")
+
+    # --- Scheduled measurement ---
+    def schedule_measurement(self):
+        title = tr("Scheduled measurement")
+        if self.worker is None:
+            QMessageBox.information(self, title, tr("Connect the Radiacode over USB first."))
+            return
+        choice = self._timed_choice
+        dlg = QDialog(self)
+        dlg.setWindowTitle(title)
+        dlg.setMinimumWidth(460)
+        layout = QVBoxLayout(dlg)
+        layout.setSpacing(12)
+        row = QHBoxLayout()
+        row.addWidget(QLabel(tr("Stop at")))
+        row.addStretch()
+        minutes = QDoubleSpinBox()
+        minutes.setRange(0.1, 60 * 24 * 7)
+        minutes.setDecimals(1)
+        minutes.setValue(choice["minutes"])
+        counts = QSpinBox()
+        counts.setRange(100, 1_000_000_000)
+        counts.setSingleStep(1000)
+        counts.setGroupSeparatorShown(True)
+        counts.setValue(choice["counts"])
+        unit = QComboBox()
+        unit.addItems([tr("minutes"), tr("counts")])
+        for widget in (minutes, counts, unit):
+            widget.setFixedWidth(130)
+            row.addWidget(widget)
+
+        def show_unit(index):
+            minutes.setVisible(index == 0)
+            counts.setVisible(index == 1)
+        unit.currentIndexChanged.connect(show_unit)
+        unit.setCurrentIndex(choice["unit"])
+        show_unit(choice["unit"])
+        layout.addLayout(row)
+        erase = QCheckBox(tr("Start from zero (erases the spectrum accumulated in the Radiacode)"))
+        erase.setChecked(choice["erase"])
+        layout.addWidget(erase)
+        note = QLabel()
+        note.setObjectName("dim")
+        note.setWordWrap(True)
+        save = QCheckBox(tr("Save the spectrum when it finishes, in:"))
+        save.setChecked(choice["save"])
+        layout.addWidget(save)
+        row = QHBoxLayout()
+        folder = QLabel(choice["folder"])
+        folder.setObjectName("dim")
+        folder.setTextFormat(Qt.TextFormat.PlainText)
+        folder.setWordWrap(True)
+        change = QPushButton(tr("Change…"))
+
+        def choose():
+            path = QFileDialog.getExistingDirectory(dlg, title, folder.text())
+            if path:
+                folder.setText(os.path.normpath(path))
+        change.clicked.connect(choose)
+        save.toggled.connect(change.setEnabled)
+        change.setEnabled(save.isChecked())
+        row.addWidget(folder, stretch=1)
+        row.addWidget(change)
+        layout.addLayout(row)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("Start"))
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("Cancel"))
+        buttons.accepted.connect(dlg.accept)
+        buttons.rejected.connect(dlg.reject)
+        layout.addWidget(note)
+        layout.addWidget(buttons)
+
+        def check():
+            """What is already measured counts too, unless it starts from zero: it could end at once."""
+            seconds, total = self._measured()
+            reached = seconds >= minutes.value() * 60.0 if unit.currentIndex() == 0 else total >= counts.value()
+            by_time = unit.currentIndex() == 0
+            target = minutes.value() * 60.0 if by_time else counts.value()
+            done = 0.0 if erase.isChecked() else seconds if by_time else total
+            lines = [] if erase.isChecked() else [
+                tr("What is already measured counts: {time}, {n} counts.", time=_format_duration(seconds),
+                   n=self._number(total)) + (" " + tr("Choose more than that.") if reached else "")]
+            lines.append(self._finish_time(done, target, by_time))
+            note.setText("\n".join(filter(None, lines)))
+            buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(erase.isChecked() or not reached)
+        for signal in (minutes.valueChanged, counts.valueChanged, unit.currentIndexChanged, erase.toggled):
+            signal.connect(check)
+        timer = QTimer(dlg)  # the measurement goes on while the dialog is open
+        timer.timeout.connect(check)
+        timer.start(1000)
+        check()
+        # The device may have been disconnected while the dialog was open
+        if dlg.exec() != QDialog.DialogCode.Accepted or self.worker is None:
+            return
+        self._timed_choice = {"unit": unit.currentIndex(), "minutes": minutes.value(), "counts": counts.value(),
+                              "erase": erase.isChecked(), "save": save.isChecked(), "folder": folder.text()}
+        self._start_timed_run()
+
+    def _start_timed_run(self):
+        choice = self._timed_choice
+        self.timed_run = {
+            "seconds": choice["minutes"] * 60.0 if choice["unit"] == 0 else None,
+            "counts": choice["counts"] if choice["unit"] == 1 else None,
+            "folder": choice["folder"] if choice["save"] else None,
+            "started": not choice["erase"],
+        }
+        if choice["erase"]:
+            self.worker.request_reset()  # the old readings that are still to come do not count
+        self._update_timed_strip()
+
+    def _measured(self):
+        """(seconds, counts) of the spectrum on screen."""
+        if self.last_counts is None:
+            return 0.0, 0.0
+        return self.last_duration_s or 0.0, float(np.sum(self.last_counts))
+
+    def _timed_progress(self):
+        """(done, target) of the scheduled measurement, in seconds or in counts."""
+        run = self.timed_run
+        seconds, counts = self._measured() if run["started"] else (0.0, 0.0)
+        done = seconds if run["seconds"] else counts
+        return done, run["seconds"] or run["counts"]
+
+    def _finish_time(self, done, target, by_time):
+        """When it will end, by the clock of the computer. With counts, if the rate stays as it is now."""
+        if done >= target or not (by_time or self._last_cpm):
+            return ""
+        now = datetime.now()
+        try:
+            end = now + timedelta(seconds=(target - done) if by_time else (target - done) / self._last_cpm * 60)
+        except OverflowError:
+            return ""
+        end += timedelta(seconds=30)  # to the nearest minute
+        return tr("Approximate end: {time}.",
+                  time=end.strftime("%H:%M" if end.date() == now.date() else "%Y-%m-%d %H:%M"))
+
+    def _check_timed_run(self):
+        if self.timed_run is None:
+            return
+        done, target = self._timed_progress()
+        if self.timed_run["started"] and done >= target:
+            self._end_timed_run(finished=True)
+            self.stop_acquisition()
+        else:
+            self._update_timed_strip()
+
+    def _end_timed_run(self, finished):
+        """Save what has been measured and say so. If it was interrupted by an error, what there is is saved too."""
+        run, self.timed_run = self.timed_run, None
+        if run is None:
+            return
+        self._timed_path = None
+        text = tr("<b>Measurement finished:</b> {time}, {n} counts.") if finished else tr(
+            "<b>Measurement interrupted:</b> {time}, {n} counts.")
+        measured = run["started"] and self.last_counts is not None
+        text = text.format(time=_format_duration(self.last_duration_s) if measured else "0:00:00",
+                           n=self._number(np.sum(self.last_counts)) if measured else "0")
+        state = "ok" if finished else "warn"
+        if run["folder"] and measured:
+            try:
+                path = self._timed_path = self._autosave(run["folder"])
+                text += " " + tr("Saved in {path}", path=html.escape(path))
+            except (OSError, ValueError) as e:
+                state = "warn"
+                text += " " + tr("It could not be saved: {e}", e=html.escape(str(e)))
+        self._update_timed_strip(text, state)
+        QApplication.alert(self)
+        QApplication.beep()
+
+    def _autosave(self, folder):
+        os.makedirs(folder, exist_ok=True)
+        spectrum = self._current_spectrum()
+        base = os.path.join(folder, re.sub(r'[\\/:*?"<>|]', "_", spectrum.name))
+        path, i = base + ".xml", 2
+        while os.path.exists(path):
+            path, i = f"{base}_{i}.xml", i + 1
+        write_xml(path, spectrum)
+        return path
+
+    def _update_timed_strip(self, result=None, state="ok"):
+        """Progress of the scheduled measurement or, with `result`, how it ended, until it is closed."""
+        if result is not None:
+            self._timed_result = (result, state)
+        elif self.timed_run is not None:
+            self._timed_result = None
+        result = self._timed_result
+        self.btn_timed_folder.setVisible(result is not None and self._timed_path is not None)
+        self.timed_strip.setVisible(self.timed_run is not None or result is not None)
+        self.btn_timed.setEnabled(self.timed_run is None and self.bg_run is None)
+        for btn in (self.btn_side_measure_bg, self.btn_measure_bg):
+            btn.setEnabled(self.timed_run is None and self.bg_run is None)
+        if self.timed_run is not None:
+            done, target = self._timed_progress()
+            show = clock if self.timed_run["seconds"] else self._number
+            self.lbl_timed.setText(
+                tr("<b>Scheduled measurement:</b> {done} of {target}.", done=show(done), target=show(target))
+                if self.timed_run["seconds"] else
+                tr("<b>Scheduled measurement:</b> {done} of {target} counts.", done=show(done), target=show(target)))
+            finish = self._finish_time(done, target, bool(self.timed_run["seconds"]))
+            if finish:
+                self.lbl_timed.setText(f"{self.lbl_timed.text()} {finish}")
+            self.btn_timed_close.setText(tr("Cancel"))
+            self._set_state(self.timed_strip, "busy")
+        elif result is not None:
+            self.lbl_timed.setText(result[0])
+            self.btn_timed_close.setText(tr("Close"))
+            self._set_state(self.timed_strip, result[1])
+
+    def _show_timed_file(self):
+        """Open the folder of the saved spectrum, with the file selected where the system allows it."""
+        path = self._timed_path
+        folder = os.path.dirname(path)
+        if not os.path.isdir(folder):
+            QMessageBox.warning(self, tr("Scheduled measurement"), tr("The folder no longer exists: {path}", path=folder))
+        elif os.path.exists(path) and sys.platform == "win32":
+            subprocess.Popen(f'explorer /select,"{os.path.normpath(path)}"')
+        elif os.path.exists(path) and sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", path])
+        else:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
+
+    def _close_timed(self):
+        """Cancel the scheduled end, without stopping the measurement, or close the result."""
+        self.timed_run = self._timed_result = None
+        self._update_timed_strip()
+
+    # --- Time plot and alarm ---
+    def _on_page_setting(self, key, value):
+        self.settings[key] = value
+        self._save_settings()
+
+    def _on_rate(self, when, cpm, dose):
+        self.rate_page.add(when, cpm, dose)
+        if self.alarm.add(when, cpm, dose, self.rate_page.levels()):
+            QApplication.alert(self)
+        if (self.alarm.active and not self.alarm.dismissed and self.settings["alarm_sound"]
+                and time.monotonic() - self._last_beep >= 2.0):
+            self._last_beep = time.monotonic()
+            QApplication.beep()
+        self._update_alarm_strip()
+
+    def _alarm_values(self, values):
+        per_cpm, unit = (1 / 60, "CPS") if self.settings["rate_unit"] == "cps" else (1.0, "CPM")
+        return ", ".join(f"{value:,.3f} µSv/h" if q == "dose" else f"{value * per_cpm:,.0f} {unit}" for q, value in values)
+
+    def _update_alarm_strip(self):
+        alarm = self.alarm
+        self.alarm_strip.setVisible(alarm.started_at is not None and not alarm.dismissed)
+        if alarm.started_at is None:
+            return
+        if alarm.active:
+            text = tr("<b>Alarm:</b> {now}. The limit is {limit}.",
+                      now=self._alarm_values((q, mean) for q, mean, _ in alarm.exceeded),
+                      limit=self._alarm_values((q, level) for q, _, level in alarm.exceeded))
+        else:
+            text = tr("<b>The alarm went off at {time}.</b> Maximum: {values}.",
+                      time=f"{datetime.fromtimestamp(alarm.started_at):%H:%M:%S}",
+                      values=self._alarm_values(alarm.highest.items()))
+        self.lbl_alarm.setText(text)
+        self._set_state(self.alarm_strip, "alarm" if alarm.active else "warn")
+
+    def _dismiss_alarm(self):
+        self.alarm.dismiss()
+        self._update_alarm_strip()
+
+    def save_rates(self):
+        title = tr("Save the time plot")
+        if not self.rate_page.history.rows:
+            QMessageBox.information(self, title, tr("There are no readings to save."))
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, title, f"GammaNet_{datetime.now():%Y-%m-%d_%H-%M-%S}_rate.csv", tr("Table") + " (*.csv)")
+        if path:
+            try:
+                self.rate_page.save_csv(path)
+            except OSError as e:
+                QMessageBox.critical(self, title, str(e))
+
+    # --- Spectrogram ---
+    def _show_recording(self):
+        """Show the recording in progress in its page."""
+        recording = self.recorder.spectrogram
+        if self.spectrogram_page.spectrogram is not recording:
+            self.spectrogram_page.show_spectrogram(recording)
+        else:
+            self.spectrogram_page.refresh()
+
+    def open_spectrogram(self):
+        title = tr("Open spectrogram")
+        path, _ = QFileDialog.getOpenFileName(self, title, "", tr("Radiacode spectrograms ({types})", types="*.rcspg *.zip"))
+        spectrum = self._read_spectrum(path, title) if path else None
+        if spectrum is None or self.bg_run is not None:
+            return
+        if spectrum.spectrogram is None:
+            QMessageBox.information(self, title, tr("This file has no spectrogram. Open it in Gamma spectrum."))
+            return
+        self._show_spectrum(spectrum)
+        self.spectrogram_page.show_spectrogram(spectrum.spectrogram)
+        self._show_function(self.spectrogram_page)
+
+    def save_spectrogram(self):
+        title, spectrogram = tr("Save spectrogram"), self.spectrogram_page.spectrogram
+        if spectrogram is None or not spectrogram.samples:
+            QMessageBox.information(self, title, tr("There is no spectrogram to save."))
+            return
+        name = spectrogram.name or f"GammaNet_{datetime.now():%Y-%m-%d_%H-%M-%S}"
+        data = replace(spectrogram, name=name, samples=list(spectrogram.samples),  # it goes on being recorded
+                       energies=self.spectrogram_page.calibrated(spectrogram))
+        path, _ = QFileDialog.getSaveFileName(self, title, re.sub(r'[\\/:*?"<>|]', "_", name),
+                                              tr("Radiacode spectrograms ({types})", types="*.rcspg"))
+        if not path:
+            return
+        try:
+            write_rcspg(path if path.lower().endswith(".rcspg") else path + ".rcspg", data)
+        except (OSError, ValueError) as e:
+            QMessageBox.critical(self, title, str(e))
+
+    def _analyse_section(self, spectrogram, start, end):
+        """The spectrum of a section in Gamma spectrum, as if it were a file."""
+        section = spectrogram.section(start, end)
+        if section is None or self.bg_run is not None:
+            return
+        if self.worker is not None:
+            answer = QMessageBox.question(self, tr("Identify isotopes"), tr(
+                "To analyse a section, GammaNet stops reading the Radiacode, which keeps accumulating. Continue?"))
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        counts, seconds, ended_at = section
+        name = (spectrogram.name or tr("Spectrogram")) + f" {clock(start)}–{clock(end)}"
+        self._show_spectrum(Spectrum(self.spectrogram_page.calibrated(spectrogram), counts, seconds, name,
+                                     spectrogram.serial, ended_at))
 
     def on_mouse_moved(self, evt):
         pos = evt[0]
