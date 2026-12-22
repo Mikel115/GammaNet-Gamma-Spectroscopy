@@ -32,7 +32,7 @@ def _silence(seconds):
 def samples(name) -> np.ndarray:
     """Between -1 and 1. All of them last less than the 2 seconds after which the alarm repeats them."""
     if name == "double":
-        return np.concatenate([_tone(1480, 0.09), _silence(0.06), _tone(1480, 0.09)])
+        return np.concatenate([_tone(1480, 0.09), _silence(60 / 190 - 0.09), _tone(1480, 0.09)])  # at 190 bpm
     if name == "fast":
         return np.concatenate([part for _ in range(5) for part in (_tone(1480, 0.07), _silence(0.05))])
     if name == "siren":
