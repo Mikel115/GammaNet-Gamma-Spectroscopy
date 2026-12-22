@@ -120,7 +120,7 @@ Shows how the spectrum changes with time. It is recorded by itself while you mea
 
 ### Saved spectra
 
-Press **Open spectrum…** (Ctrl+O), or drop the file on the window. The analysis is the same as in a live measurement.
+Press **Open spectrum…** (Ctrl+O) and drag the file to the rectangle, or look for it with **Browse files…**. You can also drop it on the main window at any time. The analysis is the same as in a live measurement.
 
 | File | Contents |
 |---|---|
@@ -140,9 +140,11 @@ Press **Open spectrum…** (Ctrl+O), or drop the file on the window. The analysi
 
 ### Settings
 
-**Settings**, at the bottom of the side bar, opens the settings page: language, check for updates, reading interval, count rate unit, confirmation before clearing, plot elements and minimum peak significance. Changes apply immediately and are saved in `settings.json` (next to the code or, in the `.exe` version, in `%APPDATA%\GammaNet`). The measurement does not stop while the page is open.
+**Settings**, at the bottom of the side bar, opens the settings page: language, check for updates, welcome window, reading interval, count rate unit, confirmation before clearing, plot elements and minimum peak significance. Changes apply immediately and are saved in `settings.json` (next to the code or, in the `.exe` version, in `%APPDATA%\GammaNet`). The measurement does not stop while the page is open.
 
-### Help
+### Welcome window and help
+
+When it opens, GammaNet shows a welcome window with the same links as the **Help** menu. Untick **Show this window when the app opens** to skip it; it can be turned on again in the settings.
 
 The **Help** menu, at the bottom of the side bar, has **About GammaNet** (version, author and license), **Check for updates** and a link to support the project, **☕ Support GammaNet**, which opens [Ko-fi](https://ko-fi.com/gammanet).
 

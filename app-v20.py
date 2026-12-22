@@ -56,6 +56,7 @@ from background import (
 from cnn import GammaCNN
 from i18n import LANGUAGES, Texts, label_name, set_language, tr
 from isotopes import identify_peak, score_isotopes
+from open_dialog import OpenSpectrumDialog, dropped_file
 from rate_page import Alarm, RatePage
 from share import save_shared_spectrum, shared_spectrum
 from sidebar import ICON_GAP, Sidebar, line_icon
@@ -63,6 +64,7 @@ from spectra import EXTENSIONS, Spectrum, read_spectra, write_rcspg, write_xml
 from spectrogram import Recorder
 from spectrogram_page import SpectrogramPage, clock
 from verdict import judge
+from welcome import WelcomeDialog
 from theme import (
     C_BG, C_SURFACE, C_RAISED, C_BORDER, C_TEXT, C_TEXT_DIM, C_TEXT_OFF, C_ACCENT,
     C_PEAK, C_BACKGROUND, C_COMPARE,
@@ -306,6 +308,7 @@ QLabel#appTitle {{ font-size: 17px; font-weight: 600; }}
 QLabel#panelTitle {{ font-size: 13px; font-weight: 600; padding-top: 4px; }}
 QLabel#dim {{ color: {C_TEXT_DIM}; font-size: 12px; }}
 QLabel#emptyTitle {{ font-size: 18px; font-weight: 600; }}
+QLabel#welcomeTitle {{ font-size: 24px; font-weight: 600; }}
 QLabel#metricTitle {{ color: {C_TEXT_DIM}; font-size: 12px; }}
 QLabel#metricValue {{ font-size: 21px; font-weight: 600; }}
 QLabel#statusBadge {{
@@ -334,6 +337,9 @@ QFrame#bgStrip {{
 QFrame#bgStrip[state="warn"] {{ background-color: #2a2110; border-color: #6f5518; }}
 QFrame#bgStrip[state="alarm"] {{ background-color: #3d1614; border-color: #b3342e; }}
 QFrame#bgStrip[state="ok"] {{ background-color: #14301f; border-color: #246b40; }}
+QFrame#dropZone {{ background-color: {C_SURFACE}; border: 2px dashed #46515f; border-radius: 10px; }}
+QFrame#dropZone[state="over"] {{ background-color: #12263d; border-color: {C_ACCENT}; }}
+QFrame#dropZone[state="bad"] {{ background-color: #2a2110; border-color: #6f5518; }}
 QLabel#verdictTitle {{ font-size: 15px; font-weight: 600; }}
 QLabel#verdict {{ font-size: 16px; font-weight: 500; }}
 QLabel#verdict[state="found"] {{ font-size: 22px; font-weight: 700; color: #a9d0fa; }}
@@ -797,6 +803,7 @@ DEFAULT_SETTINGS = {
     "remember_view": False,
     "min_snr": 3.5,
     "check_updates": True,
+    "show_welcome": True,
     # Last view used; only applied with remember_view
     "view_smooth": 1,
     "view_log": False,
@@ -895,6 +902,7 @@ class SettingsPage(QWidget):
              "When the app opens, asks GitHub whether there is a new version. It sends no data about you or your "
              "measurements.",
              self._check("check_updates")),
+            ("Welcome window", "Shows it when the app opens.", self._check("show_welcome")),
         ))
         self._add_section(layout, "Measurement", (
             ("Reading interval", "Time between spectrum readings.",
@@ -1002,7 +1010,9 @@ class GammaSpecApp(QMainWindow):
         self.resize(1400, 850)
         self.worker = None
         self._driver_install = None
+        self.welcome = None            # WelcomeDialog, while it is open
         self._update_check = None      # UpdateCheck in progress
+        self._update_manual = False    # whether the user asked for it
         self._update_download = None   # UpdateDownload in progress
         self._update_state = None      # what the update strip shows: "available", "downloading" or "ready"
         self._update_release = None    # updater.Release
@@ -1148,8 +1158,23 @@ class GammaSpecApp(QMainWindow):
         self.btn_sidebar.setToolTip(f"{text} (Ctrl+B)")
         self.btn_sidebar.setAccessibleName(text)
 
+    def show_welcome(self):
+        """Open the welcome window over this one, which cannot be used until it is closed."""
+        self.welcome = WelcomeDialog(logo_pixmap(110, self.devicePixelRatioF()), self)
+        # Through the settings page, so that its checkbox agrees
+        self.welcome.show_again_changed.connect(lambda show: self.settings_page.set_values({"show_welcome": show}))
+        self.welcome.check_updates.connect(lambda: self.check_updates(manual=True))
+        self.welcome.about.connect(self.show_about)
+        self.welcome.update_accepted.connect(self._update_step)
+        self.welcome.finished.connect(self._on_welcome_closed)
+        self.welcome.open()
+
+    def _on_welcome_closed(self):
+        self.welcome.deleteLater()
+        self.welcome = None
+
     def show_about(self):
-        AboutDialog(logo_pixmap(72, self.devicePixelRatioF()), self).exec()
+        AboutDialog(logo_pixmap(72, self.devicePixelRatioF()), self.welcome or self).exec()
 
     def _cal_path(self) -> str:
         return os.path.join(user_data_dir(), "calibration.json")
@@ -2112,30 +2137,21 @@ class GammaSpecApp(QMainWindow):
 
     # --- Spectra saved in files ---
     def dragEnterEvent(self, event):
-        if self.bg_run is None and self._dropped_file(event):
+        if self.bg_run is None and dropped_file(event):
             event.acceptProposedAction()
 
     def dropEvent(self, event):
-        path = self._dropped_file(event)
+        path = dropped_file(event)
         if path:
             event.acceptProposedAction()
             # Afterwards, so that the dialogs do not block the program the file comes from
             QTimer.singleShot(0, lambda: self.open_spectrum_file(path))
 
-    @staticmethod
-    def _dropped_file(event):
-        """Path of the file being dropped, if it is a single one that may have spectra."""
-        urls = event.mimeData().urls()
-        path = urls[0].toLocalFile() if len(urls) == 1 else ""
-        return path if path.lower().endswith(EXTENSIONS) else ""
-
     def choose_spectrum_file(self):
-        path, _ = QFileDialog.getOpenFileName(
-            self, tr("Open spectrum"), "",
-            tr("Radiacode spectra ({types})", types=" ".join(f"*{ext}" for ext in EXTENSIONS)),
-        )
-        if path:
-            self.open_spectrum_file(path)
+        dialog = OpenSpectrumDialog(self)
+        if dialog.exec():
+            self.open_spectrum_file(dialog.path)
+        dialog.deleteLater()
 
     def _read_spectrum(self, path, error_title):
         """The spectrum of a file, asking which one if it has several; None if there is none to use."""
@@ -2277,25 +2293,36 @@ class GammaSpecApp(QMainWindow):
     # --- New versions ---
     def check_updates(self, manual=False):
         """Look for a new version. When the app does it by itself, it only speaks if there is one."""
-        if self._update_check is not None or self._update_state in ("downloading", "ready"):
+        if self._update_state in ("downloading", "ready"):
+            return
+        self._update_manual |= manual  # also if the automatic check is still in progress
+        if manual and self.welcome is not None:
+            self.welcome.show_update(tr("Looking for a new version…"))
+        if self._update_check is not None:
             return
         self._update_check = UpdateCheck()
-        self._update_check.done.connect(lambda result: self._on_update_checked(result, manual))
+        self._update_check.done.connect(self._on_update_checked)
         self._update_check.start()
 
-    def _on_update_checked(self, result, manual):
+    def _on_update_checked(self, result):
         self._update_check.wait()  # it has just emitted its result
         self._update_check = None
+        manual, self._update_manual = self._update_manual, False
         if isinstance(result, updater.Release):
             self._update_release = result
             self._update_state = "available"
             self._show_update_strip()
-        elif manual and result is None:
-            QMessageBox.information(self, tr("Check for updates"),
-                                    tr("You have the latest version ({v}).", v=APP_VERSION))
+            if self.welcome is not None:
+                self.welcome.show_update(self.lbl_update.text(), self.btn_update.text())
         elif manual:
-            QMessageBox.warning(self, tr("Check for updates"),
-                                tr("Could not check for a new version: {e}", e=result))
+            text = (tr("You have the latest version ({v}).", v=APP_VERSION) if result is None else
+                    tr("Could not check for a new version: {e}", e=result))
+            if self.welcome is not None:
+                self.welcome.show_update(html.escape(text))
+            elif result is None:
+                QMessageBox.information(self, tr("Check for updates"), text)
+            else:
+                QMessageBox.warning(self, tr("Check for updates"), text)
 
     def _show_update_strip(self):
         state = self._update_state
@@ -3522,6 +3549,8 @@ if __name__ == "__main__":
     loading.advance(100)
     window.show()
     loading.close()
+    if window.settings["show_welcome"]:
+        window.show_welcome()
     if updater.program_dir():
         threading.Thread(target=updater.clean_up, args=(updater.program_dir(),), daemon=True).start()
     if window.settings["check_updates"]:
