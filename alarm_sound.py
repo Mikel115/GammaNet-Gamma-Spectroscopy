@@ -30,7 +30,7 @@ def _silence(seconds):
 
 
 def samples(name) -> np.ndarray:
-    """Between -1 and 1. All of them last less than the 2 seconds after which the alarm repeats them."""
+    """Between -1 and 1. All of them last less than their period()."""
     if name == "double":
         return np.concatenate([_tone(1480, 0.09), _silence(60 / 190 - 0.09), _tone(1480, 0.09)])  # at 190 bpm
     if name == "fast":
@@ -57,6 +57,13 @@ def wav(name, volume=100) -> bytes:
         f.setframerate(RATE)
         f.writeframes((np.clip(samples(name), -1, 1) * (volume / 100) ** 2 * 32767).astype("<i2").tobytes())
     return data.getvalue()
+
+
+def period(name) -> float:
+    """Seconds from the start of a sound to its repetition while the alarm lasts."""
+    if name == "double":
+        return len(samples(name)) / RATE + 1.0  # one second of silence between pairs
+    return 2.0
 
 
 def has_volume(name) -> bool:

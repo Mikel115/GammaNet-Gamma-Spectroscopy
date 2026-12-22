@@ -261,6 +261,27 @@ class Window(unittest.TestCase):
         page.clear()
         self.assertEqual(page._marks, [])
 
+    def test_alarm_sound_repeats_on_its_own(self):
+        w = self.window
+        w._on_page_setting("alarm_dose_on", True)
+        with mock.patch.object(C.app.alarm_sound, "play") as play:
+            for t in range(6):
+                w._on_rate(1e9 + t, 100.0, 0.9)
+            self.assertEqual(play.call_count, 1)  # the readings do not set the rhythm
+            self.assertEqual(w._alarm_timer.interval(), 1406)  # two beeps at 190 bpm and one second of silence
+            w._alarm_timer.stop()
+            w._sound_alarm()
+            self.assertEqual(play.call_count, 2)
+            self.assertTrue(w._alarm_timer.isActive())
+            w._alarm_timer.stop()
+            w._last_rate -= 10.0  # no more readings
+            w._sound_alarm()
+            w._on_rate(1e9 + 6, 100.0, 0.9)
+            self.assertEqual(play.call_count, 3)
+            w.btn_alarm_dismiss.click()
+            w._sound_alarm()
+            self.assertEqual(play.call_count, 3)
+
     def test_choosing_a_sound_plays_and_saves_it(self):
         combo = self.window.rate_page.combo_sound
         with mock.patch.object(C.app.alarm_sound, "play") as play:
@@ -318,7 +339,7 @@ class Window(unittest.TestCase):
         for name in C.app.alarm_sound.SOUNDS:
             if name != "system":
                 data = C.app.alarm_sound.samples(name)
-                self.assertLess(len(data) / C.app.alarm_sound.RATE, 1.9)  # it is repeated every 2 seconds
+                self.assertLess(len(data) / C.app.alarm_sound.RATE, C.app.alarm_sound.period(name) - 0.1)
                 self.assertLessEqual(abs(data).max(), 1.0)
                 self.assertGreater(abs(data).max(), 0.5)
 

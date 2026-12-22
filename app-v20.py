@@ -1046,7 +1046,9 @@ class GammaSpecApp(QMainWindow):
         self._timed_result = None      # how the last one ended, (text, state), until its strip is closed
         self.recorder = Recorder()     # spectrogram of the measurement in progress
         self.alarm = Alarm()
-        self._last_beep = 0.0
+        self._last_rate = 0.0  # time.monotonic() of the last reading
+        self._alarm_timer = QTimer(self, singleShot=True, timerType=Qt.TimerType.PreciseTimer)
+        self._alarm_timer.timeout.connect(self._sound_alarm)
         self.bg_run = None             # "Measure background" in progress: {"target_s", "started"}
         self.peak_labels = []
         self.peak_lines = []
@@ -2109,6 +2111,7 @@ class GammaSpecApp(QMainWindow):
             self.worker.stop()
             self.worker = None
             self.rate_page.history.add_gap()
+            self._alarm_timer.stop()
         self.device_serial = ""
         self._end_bg_run()
         if self.timed_run is not None:
@@ -3408,15 +3411,21 @@ class GammaSpecApp(QMainWindow):
         self._save_settings()
 
     def _on_rate(self, when, cpm, dose):
+        self._last_rate = time.monotonic()
         self.rate_page.add(when, cpm, dose)
         if self.alarm.add(when, cpm, dose, self.rate_page.levels()):
             self.rate_page.mark_alarm(when)
             QApplication.alert(self)
-        if (self.alarm.active and not self.alarm.dismissed and self.settings["alarm_sound"]
-                and time.monotonic() - self._last_beep >= 2.0):
-            self._last_beep = time.monotonic()
-            alarm_sound.play(self.settings["alarm_tone"], self.settings["alarm_volume"])
+        if not self._alarm_timer.isActive():
+            self._sound_alarm()
         self._update_alarm_strip()
+
+    def _sound_alarm(self):
+        """Repeats itself while the alarm lasts, unless the readings stop coming."""
+        if (self.alarm.active and not self.alarm.dismissed and self.settings["alarm_sound"]
+                and time.monotonic() - self._last_rate < 5.0):
+            alarm_sound.play(self.settings["alarm_tone"], self.settings["alarm_volume"])
+            self._alarm_timer.start(round(alarm_sound.period(self.settings["alarm_tone"]) * 1000))
 
     def _alarm_values(self, values):
         per_cpm, unit = (1 / 60, "CPS") if self.settings["rate_unit"] == "cps" else (1.0, "CPM")
