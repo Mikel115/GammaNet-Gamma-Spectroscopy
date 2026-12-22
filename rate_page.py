@@ -4,9 +4,12 @@ import time
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtWidgets import (
+    QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QLabel, QSlider, QVBoxLayout, QWidget
+)
 
+import alarm_sound
 from i18n import Texts, tr
 from theme import C_ACCENT, C_ALARM, C_BORDER, C_COMPARE, C_SURFACE, C_TEXT_DIM
 
@@ -86,6 +89,7 @@ class RatePage(QWidget):
         self.settings = settings
         self.texts = Texts()
         self.history = RateHistory()
+        self._marks = []  # (Unix time, line in each plot) of each time the alarm went off
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
@@ -114,6 +118,35 @@ class RatePage(QWidget):
         self.chk_sound.setChecked(settings["alarm_sound"])
         self.chk_sound.toggled.connect(lambda on: self.changed.emit("alarm_sound", on))
         row.addWidget(self.chk_sound)
+        self.combo_sound = QComboBox()
+        for i, (value, text) in enumerate(alarm_sound.SOUNDS.items()):
+            self.combo_sound.addItem(text, value)
+            self.texts.bind(lambda shown, i=i: self.combo_sound.setItemText(i, shown), text)
+        self.texts.bind(self.combo_sound.setAccessibleName, "Sound of the alarm")
+        self.texts.bind(self.combo_sound.setToolTip, "Choose one to hear it")
+        self.combo_sound.setCurrentIndex(self.combo_sound.findData(settings["alarm_tone"]))
+        self.combo_sound.activated.connect(self._choose_sound)  # also when it is the same one, to hear it again
+        row.addWidget(self.combo_sound)
+        self.slider_volume = QSlider(Qt.Orientation.Horizontal)
+        self.slider_volume.setRange(5, 100)
+        self.slider_volume.setPageStep(10)
+        self.slider_volume.setObjectName("smoothSlider")
+        self.slider_volume.setFixedWidth(90)
+        self.slider_volume.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.slider_volume.setValue(settings["alarm_volume"])
+        self.texts.bind(self.slider_volume.setAccessibleName, "Volume of the alarm")
+        row.addWidget(self.slider_volume)
+        self.lbl_volume = QLabel()
+        self.lbl_volume.setObjectName("dim")
+        self.lbl_volume.setFixedWidth(34)
+        row.addWidget(self.lbl_volume)
+        self._volume_timer = QTimer(self, singleShot=True, interval=400)
+        self._volume_timer.timeout.connect(self._choose_volume)
+        self.slider_volume.valueChanged.connect(self._volume_changed)
+        self.slider_volume.sliderReleased.connect(self._choose_volume)
+        self.slider_volume.valueChanged.connect(self._update_sound_controls)
+        self.chk_sound.toggled.connect(self._update_sound_controls)
+        self._update_sound_controls()
         layout.addWidget(controls)
 
         card = QFrame()
@@ -141,7 +174,7 @@ class RatePage(QWidget):
         spin.setSuffix(suffix)
         spin.setValue(self.settings[key])
         spin.setKeyboardTracking(False)
-        spin.setFixedWidth(130)
+        spin.setFixedWidth(112)
         spin.setEnabled(box.isChecked())
         box.toggled.connect(spin.setEnabled)
         box.toggled.connect(lambda on: self._set(key + "_on", on))
@@ -149,6 +182,31 @@ class RatePage(QWidget):
         row.addWidget(box)
         row.addWidget(spin)
         return spin
+
+    def _choose_sound(self):
+        name = self.combo_sound.currentData()
+        self.changed.emit("alarm_tone", name)
+        self._update_sound_controls()
+        alarm_sound.play(name, self.slider_volume.value())
+
+    def _volume_changed(self):
+        """Dragging is silent until the release. With the keyboard or the wheel there is none: it waits for a pause."""
+        if not self.slider_volume.isSliderDown():
+            self._volume_timer.start()
+
+    def _choose_volume(self):
+        self._volume_timer.stop()
+        self.changed.emit("alarm_volume", self.slider_volume.value())
+        alarm_sound.play(self.combo_sound.currentData(), self.slider_volume.value())
+
+    def _update_sound_controls(self):
+        on = self.chk_sound.isChecked()
+        adjustable = alarm_sound.has_volume(self.combo_sound.currentData())
+        self.combo_sound.setEnabled(on)
+        self.slider_volume.setEnabled(on and adjustable)
+        self.slider_volume.setToolTip(tr("Volume of the alarm") if adjustable else
+                                      tr("The volume of this one is changed in the system"))
+        self.lbl_volume.setText(f"{self.slider_volume.value()}%" if adjustable else "")
 
     def _set(self, key, value):
         self.changed.emit(key, value)
@@ -189,6 +247,7 @@ class RatePage(QWidget):
 
     def retranslate(self):
         self.texts.refresh()
+        self._update_sound_controls()
         self.refresh()
 
     def levels(self):
@@ -199,12 +258,44 @@ class RatePage(QWidget):
         if self.isVisible():
             self.refresh()
 
+    def mark_alarm(self, when):
+        """Vertical line, with the time, at the reading that made the alarm go off."""
+        lines = []
+        for plot in (self.plot_cpm, self.plot_dose):
+            line = pg.InfiniteLine(when, angle=90, pen=pg.mkPen(C_ALARM, width=1.5),
+                                   label=time.strftime("%H:%M:%S", time.localtime(when)),
+                                   labelOpts={"position": 0.94, "color": C_ALARM})
+            plot.addItem(line, ignoreBounds=True)
+            lines.append(line)
+        self._marks.append((when, lines))
+        if self.isVisible():
+            self.refresh()
+
+    def _remove_marks(self, before=np.inf):
+        for when, lines in self._marks:
+            if when < before:
+                for line, plot in zip(lines, (self.plot_cpm, self.plot_dose)):
+                    plot.removeItem(line)
+        self._marks = [mark for mark in self._marks if mark[0] >= before]
+
+    def _place_marks(self, start, end):
+        """Hides the times that would overlap: of several alarms close together, the last one keeps it."""
+        room = 70 * (end - start) / max(self.plot_cpm.getViewBox().width(), 1.0)  # seconds that a time takes up
+        next_shown = np.inf
+        for when, lines in reversed(self._marks):
+            shown = next_shown - when >= room
+            if shown:
+                next_shown = when
+            for line in lines:
+                line.label.setVisible(shown)
+
     def showEvent(self, event):
         super().showEvent(event)
         self.refresh()
 
     def clear(self):
         self.history.clear()
+        self._remove_marks()
         self.refresh()
 
     def refresh(self):
@@ -213,6 +304,10 @@ class RatePage(QWidget):
         end = rows[-1][0] if rows else time.time()
         data = self.history.since(end - window if window else None)
         start = end - window if window else (rows[0][0] if rows else end - 300)
+        if rows:
+            self._remove_marks(before=rows[0][0])
+        self._place_marks(start, max(end, start + 60))
+        headroom = 1.2 if any(when >= start for when, _ in self._marks) else 1.1  # room for the times of the alarms
         for column, label, plot, curve, line, name, unit, factor, digits in (
             (1, self.lbl_cpm, self.plot_cpm, self.curve_cpm, self.line_cpm, tr("Count rate"),
              "CPS" if self._per_cpm < 1 else "CPM", self._per_cpm, 1 if self._per_cpm < 1 else 0),
@@ -235,7 +330,7 @@ class RatePage(QWidget):
                 if level * factor < 3 * top:  # one that is far above would flatten the curve
                     top = max(top, level * factor)
             plot.setXRange(start, max(end, start + 60), padding=0.01)
-            plot.setYRange(0.0, max(top, 1e-3) * 1.1, padding=0)
+            plot.setYRange(0.0, max(top, 1e-3) * headroom, padding=0)
 
     def save_csv(self, path):
         with open(path, "w", newline="", encoding="utf-8") as f:

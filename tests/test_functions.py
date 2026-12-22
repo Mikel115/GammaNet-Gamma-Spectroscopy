@@ -3,6 +3,7 @@ import datetime
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -230,7 +231,8 @@ class Window(unittest.TestCase):
         self.assertIs(self.window.worker, self.worker)
         self.assertTrue(self.window.timed_strip.isHidden())
 
-    def test_alarm_strip_shows_from_any_function(self):
+    @mock.patch.object(C.app.alarm_sound, "play")
+    def test_alarm_strip_shows_from_any_function(self, _play):
         w = self.window
         w._on_page_setting("alarm_dose_on", True)
         for t in range(3):
@@ -243,6 +245,103 @@ class Window(unittest.TestCase):
         w.btn_alarm_dismiss.click()
         self.assertTrue(w.alarm_strip.isHidden())
         self.assertTrue(C.app.load_settings()["alarm_dose_on"])
+
+    def test_alarm_is_marked_in_the_plot(self):
+        w, page = self.window, self.window.rate_page
+        w._on_page_setting("alarm_dose_on", True)
+        with mock.patch.object(C.app.alarm_sound, "play") as play:
+            for t, dose in enumerate([0.1] * 5 + [0.9] * 5 + [0.1] * 5 + [0.9] * 5):
+                w._on_rate(1e9 + t, 100.0, dose)
+        self.assertEqual(play.call_args.args, ("double", 30))
+        marks = [when - 1e9 for when, _ in page._marks]
+        self.assertEqual(marks, [6, 16])  # also the second time, although the notice of the first is still there
+        self.assertEqual([line.value() for line in page._marks[0][1]], [1e9 + 6] * 2)
+        page._place_marks(1e9, 1e9 + 100_000)  # so close together that only the last time fits
+        self.assertEqual([lines[0].label.isVisible() for _, lines in page._marks], [False, True])
+        page.clear()
+        self.assertEqual(page._marks, [])
+
+    def test_alarm_sound_repeats_on_its_own(self):
+        w = self.window
+        w._on_page_setting("alarm_dose_on", True)
+        with mock.patch.object(C.app.alarm_sound, "play") as play:
+            for t in range(6):
+                w._on_rate(1e9 + t, 100.0, 0.9)
+            self.assertEqual(play.call_count, 1)  # the readings do not set the rhythm
+            self.assertEqual(w._alarm_timer.interval(), 1406)  # two beeps at 190 bpm and one second of silence
+            w._alarm_timer.stop()
+            w._sound_alarm()
+            self.assertEqual(play.call_count, 2)
+            self.assertTrue(w._alarm_timer.isActive())
+            w._alarm_timer.stop()
+            w._last_rate -= 10.0  # no more readings
+            w._sound_alarm()
+            w._on_rate(1e9 + 6, 100.0, 0.9)
+            self.assertEqual(play.call_count, 3)
+            w.btn_alarm_dismiss.click()
+            w._sound_alarm()
+            self.assertEqual(play.call_count, 3)
+
+    def test_choosing_a_sound_plays_and_saves_it(self):
+        combo = self.window.rate_page.combo_sound
+        with mock.patch.object(C.app.alarm_sound, "play") as play:
+            combo.setCurrentIndex(combo.findData("siren"))
+            combo.activated.emit(combo.currentIndex())
+        play.assert_called_once_with("siren", 30)
+        self.assertEqual(C.app.load_settings()["alarm_tone"], "siren")
+
+    @unittest.skipUnless(sys.platform == "win32", "the calculated sounds are only played on Windows")
+    def test_volume(self):
+        page, sound = self.window.rate_page, C.app.alarm_sound
+        with mock.patch.object(sound, "play") as play:
+            page.slider_volume.setSliderDown(True)
+            for value in range(79, 39, -1):
+                page.slider_volume.setSliderPosition(value)
+            self.assertFalse(page._volume_timer.isActive())  # silent while it is dragged, however slowly
+            play.assert_not_called()
+            page.slider_volume.setSliderDown(False)
+            play.assert_called_once_with("double", 40)
+            page.slider_volume.triggerAction(page.slider_volume.SliderAction.SliderSingleStepAdd)  # as the keyboard does
+            self.assertTrue(page._volume_timer.isActive())
+            page.slider_volume.setValue(40)
+            page._volume_timer.timeout.emit()
+            self.assertEqual(play.call_count, 2)
+            self.assertFalse(page._volume_timer.isActive())
+        self.assertEqual((page.lbl_volume.text(), C.app.load_settings()["alarm_volume"]), ("40%", 40))
+        page.combo_sound.setCurrentIndex(page.combo_sound.findData("system"))
+        page._update_sound_controls()
+        self.assertFalse(page.slider_volume.isEnabled())  # that one has the volume of Windows
+        loudness = [abs(np.frombuffer(sound.wav("double", v)[44:], "<i2").astype(int)).max() for v in (5, 50, 100)]
+        self.assertTrue(0 < loudness[0] < loudness[1] < loudness[2] <= 32767)
+
+    @unittest.skipUnless(sys.platform == "win32", "the calculated sounds are only played on Windows")
+    def test_sounds_do_not_pile_up(self):
+        sound, played = C.app.alarm_sound, []
+        started, go_on = threading.Event(), threading.Event()
+
+        def fake(data):
+            played.append(data)
+            started.set()
+            go_on.wait(5)
+
+        with mock.patch.object(sound, "_play_wav", fake):
+            sound.play("double", 10)
+            self.assertTrue(started.wait(5))
+            for volume in (20, 30, 40):
+                sound.play("double", volume)
+            go_on.set()
+            for thread in threading.enumerate():
+                if thread.name.endswith("(_play_waiting)"):
+                    thread.join(5)
+        self.assertEqual(played, [sound.wav("double", 10), sound.wav("double", 40)])
+
+    def test_sounds(self):
+        for name in C.app.alarm_sound.SOUNDS:
+            if name != "system":
+                data = C.app.alarm_sound.samples(name)
+                self.assertLess(len(data) / C.app.alarm_sound.RATE, C.app.alarm_sound.period(name) - 0.1)
+                self.assertLessEqual(abs(data).max(), 1.0)
+                self.assertGreater(abs(data).max(), 0.5)
 
     def test_recording_and_analysis_of_a_section(self):
         w = self.window

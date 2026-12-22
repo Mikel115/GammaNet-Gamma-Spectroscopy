@@ -112,7 +112,7 @@ It stops the measurement at the time or the number of counts you choose, shows a
 
 ### Time plot and alarm
 
-Count rate and dose of each reading, as the Radiacode gives them: it already smooths them, but follows sudden changes. Useful to look for sources. The alarm compares the mean of the last three readings with the level you set, and shows and sounds from any of the functions. It is only a help: it does not replace a calibrated dosimeter. **Save as .csv** keeps the readings.
+Count rate and dose of each reading, as the Radiacode gives them: it already smooths them, but follows sudden changes. Useful to look for sources. The alarm compares the mean of the last three readings with the level you set, and shows and sounds from any of the functions. A vertical line marks in the plot when it went off, and you can choose among several sounds: selecting one plays it. Next to them is the volume. It is only a help: it does not replace a calibrated dosimeter. **Save as .csv** keeps the readings.
 
 ### Spectrogram
 
