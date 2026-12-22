@@ -135,6 +135,8 @@ ES = {
         "{names} puede venir del fondo natural: mide el tuyo para saberlo.",
     "{n} more counts are needed for a reliable result{wait}.":
         "Faltan {n} cuentas para un resultado fiable{wait}.",
+    "Show in folder": "Mostrar en la carpeta",
+    "The folder no longer exists: {path}": "La carpeta ya no existe: {path}",
     "Isotope identification": "Identificación de isótopos",
     "High confidence": "Confianza alta",
     "Medium confidence": "Confianza media",

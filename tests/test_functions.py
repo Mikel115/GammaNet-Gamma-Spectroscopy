@@ -155,6 +155,16 @@ class Window(unittest.TestCase):
         name, = os.listdir(os.path.join(self.dir, "saved"))
         s, = read_spectra(os.path.join(self.dir, "saved", name))
         np.testing.assert_array_equal(s.counts, FLAT * 2)
+        self.assertFalse(w.btn_timed_folder.isHidden())
+        with (mock.patch.object(C.app.subprocess, "Popen") as run,
+              mock.patch.object(C.app.QDesktopServices, "openUrl") as open_url):
+            w.btn_timed_folder.click()
+            self.assertEqual(run.call_count + open_url.call_count, 1)
+            if sys.platform == "win32":
+                self.assertEqual(run.call_args.args[0], f'explorer /select,"{os.path.join(self.dir, "saved", name)}"')
+            os.remove(os.path.join(self.dir, "saved", name))
+            w.btn_timed_folder.click()  # without the file, the folder
+            open_url.assert_called()
         w.btn_timed_close.click()
         self.assertTrue(w.timed_strip.isHidden())
 
@@ -202,6 +212,7 @@ class Window(unittest.TestCase):
         self.window.on_new_spectrum(E, FLAT * 2, 20.0)
         self.assertIsNone(self.window.timed_run)
         self.assertFalse(os.path.exists(os.path.join(self.dir, "saved")))
+        self.assertTrue(self.window.btn_timed_folder.isHidden())
 
     def test_an_error_saves_what_there_is(self):
         self.schedule(unit=0, minutes=60.0, erase=False)

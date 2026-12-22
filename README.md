@@ -104,7 +104,7 @@ The table of detected peaks gives the net area of each one with its statistical 
 
 ### Scheduled measurement
 
-It stops the measurement at the time or the number of counts you choose, shows at about what time it will end, warns you and, if you want, saves the spectrum as `.xml`. If the connection fails before, it saves what there is. If you do not start from zero, what is already measured counts too. The Radiacode itself goes on accumulating.
+It stops the measurement at the time or the number of counts you choose, shows at about what time it will end, warns you and, if you want, saves the spectrum as `.xml`; **Show in folder** takes you to it. If the connection fails before, it saves what there is. If you do not start from zero, what is already measured counts too. The Radiacode itself goes on accumulating.
 
 ### Time plot and alarm
 

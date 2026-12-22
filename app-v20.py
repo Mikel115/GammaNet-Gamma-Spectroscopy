@@ -23,6 +23,7 @@ import csv
 import html
 import json
 import re
+import subprocess
 import threading
 import time
 from dataclasses import replace
@@ -38,10 +39,10 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate, QStyle, QSpinBox, QComboBox, QInputDialog, QScrollArea
 )
 from PySide6.QtCore import (
-    QCoreApplication, QEvent, QLibraryInfo, QLocale, QPoint, QRectF, QSize, Qt, QThread, QTimer, QTranslator, Signal
+    QCoreApplication, QEvent, QLibraryInfo, QLocale, QPoint, QRectF, QSize, Qt, QThread, QTimer, QTranslator, QUrl, Signal
 )
 from PySide6.QtGui import (
-    QColor, QFont, QIcon, QKeySequence, QPainter, QPalette, QPixmap, QShortcut
+    QColor, QDesktopServices, QFont, QIcon, QKeySequence, QPainter, QPalette, QPixmap, QShortcut
 )
 from PySide6.QtSvg import QSvgRenderer
 import pyqtgraph as pg
@@ -1019,6 +1020,7 @@ class GammaSpecApp(QMainWindow):
         self.timed_run = None          # scheduled measurement: {"seconds", "counts", "folder", "started"}
         self._timed_choice = {"unit": 0, "minutes": 10.0, "counts": 10000, "erase": True, "save": True,
                               "folder": os.path.join(os.path.expanduser("~"), "Documents", "GammaNet")}
+        self._timed_path = None        # file saved by the last scheduled measurement
         self._timed_result = None      # how the last one ended, (text, state), until its strip is closed
         self.recorder = Recorder()     # spectrogram of the measurement in progress
         self.alarm = Alarm()
@@ -1568,10 +1570,13 @@ class GammaSpecApp(QMainWindow):
         self.btn_alarm_dismiss.clicked.connect(self._dismiss_alarm)
         # Scheduled measurement: in progress or just finished
         self.timed_strip, self.lbl_timed, timed_layout = self._make_strip(content_layout)
+        self.btn_timed_folder = QPushButton()
+        self.texts.bind(self.btn_timed_folder.setText, "Show in folder")
+        self.btn_timed_folder.clicked.connect(self._show_timed_file)
         self.btn_timed_close = QPushButton()
         self.btn_timed_close.clicked.connect(self._close_timed)
         for strip_layout, btn in ((alarm_layout, self.btn_alarm_view), (alarm_layout, self.btn_alarm_dismiss),
-                                  (timed_layout, self.btn_timed_close)):
+                                  (timed_layout, self.btn_timed_folder), (timed_layout, self.btn_timed_close)):
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             strip_layout.addWidget(btn)
 
@@ -3273,6 +3278,7 @@ class GammaSpecApp(QMainWindow):
         run, self.timed_run = self.timed_run, None
         if run is None:
             return
+        self._timed_path = None
         text = tr("<b>Measurement finished:</b> {time}, {n} counts.") if finished else tr(
             "<b>Measurement interrupted:</b> {time}, {n} counts.")
         measured = run["started"] and self.last_counts is not None
@@ -3281,7 +3287,7 @@ class GammaSpecApp(QMainWindow):
         state = "ok" if finished else "warn"
         if run["folder"] and measured:
             try:
-                path = self._autosave(run["folder"])
+                path = self._timed_path = self._autosave(run["folder"])
                 text += " " + tr("Saved in {path}", path=html.escape(path))
             except (OSError, ValueError) as e:
                 state = "warn"
@@ -3307,6 +3313,7 @@ class GammaSpecApp(QMainWindow):
         elif self.timed_run is not None:
             self._timed_result = None
         result = self._timed_result
+        self.btn_timed_folder.setVisible(result is not None and self._timed_path is not None)
         self.timed_strip.setVisible(self.timed_run is not None or result is not None)
         self.btn_timed.setEnabled(self.timed_run is None and self.bg_run is None)
         for btn in (self.btn_side_measure_bg, self.btn_measure_bg):
@@ -3327,6 +3334,19 @@ class GammaSpecApp(QMainWindow):
             self.lbl_timed.setText(result[0])
             self.btn_timed_close.setText(tr("Close"))
             self._set_state(self.timed_strip, result[1])
+
+    def _show_timed_file(self):
+        """Open the folder of the saved spectrum, with the file selected where the system allows it."""
+        path = self._timed_path
+        folder = os.path.dirname(path)
+        if not os.path.isdir(folder):
+            QMessageBox.warning(self, tr("Scheduled measurement"), tr("The folder no longer exists: {path}", path=folder))
+        elif os.path.exists(path) and sys.platform == "win32":
+            subprocess.Popen(f'explorer /select,"{os.path.normpath(path)}"')
+        elif os.path.exists(path) and sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", path])
+        else:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
 
     def _close_timed(self):
         """Cancel the scheduled end, without stopping the measurement, or close the result."""
