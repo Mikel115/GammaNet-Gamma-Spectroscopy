@@ -44,22 +44,28 @@ def samples(name) -> np.ndarray:
     raise ValueError(name)
 
 
-def wav(name) -> bytes:
+def wav(name, volume=100) -> bytes:
+    """`volume`: percentage. It is squared because the ear does not perceive the amplitude in a linear way."""
     data = io.BytesIO()
     with wave.open(data, "wb") as f:
         f.setnchannels(1)
         f.setsampwidth(2)
         f.setframerate(RATE)
-        f.writeframes((np.clip(samples(name), -1, 1) * 0.7 * 32767).astype("<i2").tobytes())
+        f.writeframes((np.clip(samples(name), -1, 1) * (volume / 100) ** 2 * 32767).astype("<i2").tobytes())
     return data.getvalue()
 
 
-def play(name):
-    """Returns at once. Only Windows can play the calculated ones; elsewhere, it is the sound of the system."""
-    if name == "system" or sys.platform != "win32":
+def has_volume(name) -> bool:
+    """Only Windows can play the calculated sounds; elsewhere, all of them are the one of the system."""
+    return name != "system" and sys.platform == "win32"
+
+
+def play(name, volume=100):
+    """Returns at once."""
+    if not has_volume(name):
         QApplication.beep()
         return
-    threading.Thread(target=_play_wav, args=(wav(name),), daemon=True).start()
+    threading.Thread(target=_play_wav, args=(wav(name, volume),), daemon=True).start()
 
 
 def _play_wav(data):

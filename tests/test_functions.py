@@ -251,7 +251,7 @@ class Window(unittest.TestCase):
         with mock.patch.object(C.app.alarm_sound, "play") as play:
             for t, dose in enumerate([0.1] * 5 + [0.9] * 5 + [0.1] * 5 + [0.9] * 5):
                 w._on_rate(1e9 + t, 100.0, dose)
-        self.assertEqual(play.call_args.args, ("double",))
+        self.assertEqual(play.call_args.args, ("double", 80))
         marks = [when - 1e9 for when, _ in page._marks]
         self.assertEqual(marks, [6, 16])  # also the second time, although the notice of the first is still there
         self.assertEqual([line.value() for line in page._marks[0][1]], [1e9 + 6] * 2)
@@ -265,8 +265,24 @@ class Window(unittest.TestCase):
         with mock.patch.object(C.app.alarm_sound, "play") as play:
             combo.setCurrentIndex(combo.findData("siren"))
             combo.activated.emit(combo.currentIndex())
-        play.assert_called_once_with("siren")
+        play.assert_called_once_with("siren", 80)
         self.assertEqual(C.app.load_settings()["alarm_tone"], "siren")
+
+    @unittest.skipUnless(sys.platform == "win32", "the calculated sounds are only played on Windows")
+    def test_volume(self):
+        page, sound = self.window.rate_page, C.app.alarm_sound
+        with mock.patch.object(sound, "play") as play:
+            page.slider_volume.setValue(30)
+            page.slider_volume.setValue(40)
+            page._volume_timer.stop()
+            page._volume_timer.timeout.emit()
+        play.assert_called_once_with("double", 40)
+        self.assertEqual((page.lbl_volume.text(), C.app.load_settings()["alarm_volume"]), ("40%", 40))
+        page.combo_sound.setCurrentIndex(page.combo_sound.findData("system"))
+        page._update_sound_controls()
+        self.assertFalse(page.slider_volume.isEnabled())  # that one has the volume of Windows
+        loudness = [abs(np.frombuffer(sound.wav("double", v)[44:], "<i2").astype(int)).max() for v in (5, 50, 100)]
+        self.assertTrue(0 < loudness[0] < loudness[1] < loudness[2] <= 32767)
 
     def test_sounds(self):
         for name in C.app.alarm_sound.SOUNDS:

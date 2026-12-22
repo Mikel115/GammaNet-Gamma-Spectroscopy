@@ -189,6 +189,8 @@ ES = {
     "Sound": "Sonido",
     "Sound of the alarm": "Sonido de la alarma",
     "Choose one to hear it": "Elige uno para escucharlo",
+    "Volume of the alarm": "Volumen de la alarma",
+    "The volume of this one is changed in the system": "El volumen de este se cambia en el sistema",
     "Double beep": "Doble pitido",
     "Fast beeps": "Pitidos rápidos",
     "Siren": "Sirena",

@@ -4,8 +4,10 @@ import time
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtWidgets import (
+    QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QLabel, QSlider, QVBoxLayout, QWidget
+)
 
 import alarm_sound
 from i18n import Texts, tr
@@ -123,10 +125,27 @@ class RatePage(QWidget):
         self.texts.bind(self.combo_sound.setAccessibleName, "Sound of the alarm")
         self.texts.bind(self.combo_sound.setToolTip, "Choose one to hear it")
         self.combo_sound.setCurrentIndex(self.combo_sound.findData(settings["alarm_tone"]))
-        self.combo_sound.setEnabled(self.chk_sound.isChecked())
-        self.chk_sound.toggled.connect(self.combo_sound.setEnabled)
         self.combo_sound.activated.connect(self._choose_sound)  # also when it is the same one, to hear it again
         row.addWidget(self.combo_sound)
+        self.slider_volume = QSlider(Qt.Orientation.Horizontal)
+        self.slider_volume.setRange(5, 100)
+        self.slider_volume.setPageStep(10)
+        self.slider_volume.setObjectName("smoothSlider")
+        self.slider_volume.setFixedWidth(90)
+        self.slider_volume.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.slider_volume.setValue(settings["alarm_volume"])
+        self.texts.bind(self.slider_volume.setAccessibleName, "Volume of the alarm")
+        row.addWidget(self.slider_volume)
+        self.lbl_volume = QLabel()
+        self.lbl_volume.setObjectName("dim")
+        self.lbl_volume.setFixedWidth(34)
+        row.addWidget(self.lbl_volume)
+        self._volume_timer = QTimer(self, singleShot=True, interval=250)  # it plays once the slider stops
+        self._volume_timer.timeout.connect(self._choose_volume)
+        self.slider_volume.valueChanged.connect(self._volume_timer.start)
+        self.slider_volume.valueChanged.connect(self._update_sound_controls)
+        self.chk_sound.toggled.connect(self._update_sound_controls)
+        self._update_sound_controls()
         layout.addWidget(controls)
 
         card = QFrame()
@@ -154,7 +173,7 @@ class RatePage(QWidget):
         spin.setSuffix(suffix)
         spin.setValue(self.settings[key])
         spin.setKeyboardTracking(False)
-        spin.setFixedWidth(130)
+        spin.setFixedWidth(112)
         spin.setEnabled(box.isChecked())
         box.toggled.connect(spin.setEnabled)
         box.toggled.connect(lambda on: self._set(key + "_on", on))
@@ -166,7 +185,21 @@ class RatePage(QWidget):
     def _choose_sound(self):
         name = self.combo_sound.currentData()
         self.changed.emit("alarm_tone", name)
-        alarm_sound.play(name)
+        self._update_sound_controls()
+        alarm_sound.play(name, self.slider_volume.value())
+
+    def _choose_volume(self):
+        self.changed.emit("alarm_volume", self.slider_volume.value())
+        alarm_sound.play(self.combo_sound.currentData(), self.slider_volume.value())
+
+    def _update_sound_controls(self):
+        on = self.chk_sound.isChecked()
+        adjustable = alarm_sound.has_volume(self.combo_sound.currentData())
+        self.combo_sound.setEnabled(on)
+        self.slider_volume.setEnabled(on and adjustable)
+        self.slider_volume.setToolTip(tr("Volume of the alarm") if adjustable else
+                                      tr("The volume of this one is changed in the system"))
+        self.lbl_volume.setText(f"{self.slider_volume.value()}%" if adjustable else "")
 
     def _set(self, key, value):
         self.changed.emit(key, value)
@@ -207,6 +240,7 @@ class RatePage(QWidget):
 
     def retranslate(self):
         self.texts.refresh()
+        self._update_sound_controls()
         self.refresh()
 
     def levels(self):

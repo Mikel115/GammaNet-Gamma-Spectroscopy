@@ -817,6 +817,7 @@ DEFAULT_SETTINGS = {
     "alarm_cpm": 3000.0,
     "alarm_sound": True,
     "alarm_tone": "double",
+    "alarm_volume": 80,      # %
 }
 SETTINGS_CHOICES = {"language": tuple(LANGUAGES), "rate_unit": ("cpm", "cps"),
                     "alarm_tone": tuple(alarm_sound.SOUNDS)}
@@ -827,6 +828,7 @@ SETTINGS_RANGES = {
     "view_log_mult": (1, 5),
     "alarm_dose": (0.001, 1e7),
     "alarm_cpm": (0.1, 1e9),
+    "alarm_volume": (5, 100),
 }
 
 
@@ -3413,7 +3415,7 @@ class GammaSpecApp(QMainWindow):
         if (self.alarm.active and not self.alarm.dismissed and self.settings["alarm_sound"]
                 and time.monotonic() - self._last_beep >= 2.0):
             self._last_beep = time.monotonic()
-            alarm_sound.play(self.settings["alarm_tone"])
+            alarm_sound.play(self.settings["alarm_tone"], self.settings["alarm_volume"])
         self._update_alarm_strip()
 
     def _alarm_values(self, values):
