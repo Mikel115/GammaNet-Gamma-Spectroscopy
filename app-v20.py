@@ -817,7 +817,7 @@ DEFAULT_SETTINGS = {
     "alarm_cpm": 3000.0,
     "alarm_sound": True,
     "alarm_tone": "double",
-    "alarm_volume": 80,      # %
+    "alarm_volume": 30,      # %
 }
 SETTINGS_CHOICES = {"language": tuple(LANGUAGES), "rate_unit": ("cpm", "cps"),
                     "alarm_tone": tuple(alarm_sound.SOUNDS)}

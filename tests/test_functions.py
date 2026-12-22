@@ -252,7 +252,7 @@ class Window(unittest.TestCase):
         with mock.patch.object(C.app.alarm_sound, "play") as play:
             for t, dose in enumerate([0.1] * 5 + [0.9] * 5 + [0.1] * 5 + [0.9] * 5):
                 w._on_rate(1e9 + t, 100.0, dose)
-        self.assertEqual(play.call_args.args, ("double", 80))
+        self.assertEqual(play.call_args.args, ("double", 30))
         marks = [when - 1e9 for when, _ in page._marks]
         self.assertEqual(marks, [6, 16])  # also the second time, although the notice of the first is still there
         self.assertEqual([line.value() for line in page._marks[0][1]], [1e9 + 6] * 2)
@@ -266,7 +266,7 @@ class Window(unittest.TestCase):
         with mock.patch.object(C.app.alarm_sound, "play") as play:
             combo.setCurrentIndex(combo.findData("siren"))
             combo.activated.emit(combo.currentIndex())
-        play.assert_called_once_with("siren", 80)
+        play.assert_called_once_with("siren", 30)
         self.assertEqual(C.app.load_settings()["alarm_tone"], "siren")
 
     @unittest.skipUnless(sys.platform == "win32", "the calculated sounds are only played on Windows")
