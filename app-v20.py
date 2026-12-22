@@ -803,7 +803,6 @@ DEFAULT_SETTINGS = {
     "remember_view": False,
     "min_snr": 3.5,
     "check_updates": True,
-    "show_welcome": True,
     # Last view used; only applied with remember_view
     "view_smooth": 1,
     "view_log": False,
@@ -902,7 +901,6 @@ class SettingsPage(QWidget):
              "When the app opens, asks GitHub whether there is a new version. It sends no data about you or your "
              "measurements.",
              self._check("check_updates")),
-            ("Welcome window", "Shows it when the app opens.", self._check("show_welcome")),
         ))
         self._add_section(layout, "Measurement", (
             ("Reading interval", "Time between spectrum readings.",
@@ -1161,8 +1159,6 @@ class GammaSpecApp(QMainWindow):
     def show_welcome(self):
         """Open the welcome window over this one, which cannot be used until it is closed."""
         self.welcome = WelcomeDialog(logo_pixmap(110, self.devicePixelRatioF()), self)
-        # Through the settings page, so that its checkbox agrees
-        self.welcome.show_again_changed.connect(lambda show: self.settings_page.set_values({"show_welcome": show}))
         self.welcome.check_updates.connect(lambda: self.check_updates(manual=True))
         self.welcome.about.connect(self.show_about)
         self.welcome.update_accepted.connect(self._update_step)
@@ -3549,8 +3545,7 @@ if __name__ == "__main__":
     loading.advance(100)
     window.show()
     loading.close()
-    if window.settings["show_welcome"]:
-        window.show_welcome()
+    window.show_welcome()
     if updater.program_dir():
         threading.Thread(target=updater.clean_up, args=(updater.program_dir(),), daemon=True).start()
     if window.settings["check_updates"]:

@@ -1,5 +1,4 @@
 """Welcome window and dialog to open a spectrum. Run with: python -m unittest discover tests"""
-import json
 import os
 import sys
 import tempfile
@@ -24,8 +23,7 @@ class DialogsTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()  # the user's settings.json is neither read nor changed
         self.addCleanup(folder.cleanup)
-        self.settings_path = os.path.join(folder.name, "settings.json")
-        patch = mock.patch.object(C.app, "SETTINGS_PATH", self.settings_path)
+        patch = mock.patch.object(C.app, "SETTINGS_PATH", os.path.join(folder.name, "settings.json"))
         patch.start()
         self.addCleanup(patch.stop)
         self.addCleanup(i18n.set_language, "en")
@@ -68,16 +66,10 @@ class DialogsTest(unittest.TestCase):
                 self.window.btn_open.click()
             self.assertEqual(open_file.call_args_list, opened)
 
-    def test_welcome_can_be_turned_off_and_on_again(self):
-        self.assertTrue(self.window.settings["show_welcome"])
+    def test_start_closes_the_welcome(self):
         self.window.show_welcome()
-        self.window.welcome.chk_show.setChecked(False)
-        with open(self.settings_path, encoding="utf-8") as f:
-            self.assertFalse(json.load(f)["show_welcome"])
         self.window.welcome.btn_start.click()
         self.assertIsNone(self.window.welcome)
-        self.window.settings_page.restore_defaults()
-        self.assertTrue(self.window.settings["show_welcome"])
 
     def test_links_of_the_welcome(self):
         self.window.show_welcome()

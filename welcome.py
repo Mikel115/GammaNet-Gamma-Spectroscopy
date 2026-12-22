@@ -1,14 +1,12 @@
 """Welcome window: it opens over the app when it starts, with the logo and the links of the help menu."""
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QCheckBox, QDialog, QGridLayout, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QGridLayout, QLabel, QPushButton, QVBoxLayout
 
 from about import APP_VERSION, DONATE_URL, FEEDBACK_URL, open_page
 from i18n import tr
 
 
 class WelcomeDialog(QDialog):
-    show_again_changed = Signal(bool)
     check_updates = Signal()
     update_accepted = Signal()
     about = Signal()
@@ -65,16 +63,6 @@ class WelcomeDialog(QDialog):
         self.btn_update = self._button("", self._accept_update)
         self.btn_update.hide()
         layout.addWidget(self.btn_update, alignment=Qt.AlignmentFlag.AlignHCenter)
-
-        layout.addSpacing(8)
-        self.chk_show = QCheckBox(tr("Show this window when the app opens"))
-        palette = self.chk_show.palette()  # an empty checkbox would not stand out on the background
-        palette.setColor(QPalette.ColorRole.Base, QColor("#3a4350"))
-        self.chk_show.setPalette(palette)
-        self.chk_show.setChecked(True)
-        self.chk_show.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.chk_show.toggled.connect(self.show_again_changed)
-        layout.addWidget(self.chk_show, alignment=Qt.AlignmentFlag.AlignHCenter)
 
     @staticmethod
     def _button(text, action):
