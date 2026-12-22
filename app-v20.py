@@ -3139,7 +3139,7 @@ class GammaSpecApp(QMainWindow):
         self.lbl_reasons.setText(" ".join(reasons))
         self.lbl_level.setVisible(bool(level) or beta_seen)
         if beta_seen:
-            self.lbl_level.setText(tr("Not identified"))
+            self.lbl_level.setText(tr("Isotope not identified"))
             self._set_state(self.lbl_level, "beta")
         if level:
             self.lbl_level.setText({"high": tr("High confidence"), "medium": tr("Medium confidence"),

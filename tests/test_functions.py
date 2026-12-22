@@ -281,7 +281,7 @@ class Window(unittest.TestCase):
     def test_beta_does_not_look_like_an_isotope(self):
         w = self.window
         w._show_verdict(judge([], [], 20000, has_background=True, beta=True), 0.84)
-        self.assertEqual((w.verdict_card.property("state"), w.lbl_level.text()), ("beta", i18n.tr("Not identified")))
+        self.assertEqual((w.verdict_card.property("state"), w.lbl_level.text()), ("beta", i18n.tr("Isotope not identified")))
         w._show_verdict(judge([("Cs-137", 99.0)], [], 20000))
         self.assertEqual((w.verdict_card.property("state"), w.lbl_verdict_title.text()), ("found", i18n.tr("Identified isotope(s)")))
 

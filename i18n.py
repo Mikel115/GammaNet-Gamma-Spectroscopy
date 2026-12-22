@@ -126,7 +126,7 @@ ES = {
     "The neural network does not recognise anything with a probability of 50% or more.":
         "La red neuronal no reconoce nada con una probabilidad del 50 % o más.",
     "Excess without gamma peaks": "Exceso sin picos gamma",
-    "Not identified": "Sin identificar",
+    "Isotope not identified": "Isótopo sin identificar",
     "Possible pure β emitter": "Posible emisor β puro",
     "{percent}% more counts than your background, without peaks that explain them. Typical of beta emitters such as Sr-90, but it can also be a shielded gamma source.":
         "{percent} % más de cuentas que tu fondo, sin picos que lo expliquen. Es típico de emisores beta como el Sr-90, pero también puede ser una fuente gamma blindada.",
