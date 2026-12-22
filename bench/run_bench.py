@@ -255,7 +255,7 @@ def own_background_section(w, spectra, background):
                     fp[mode].append(bool(found - cnn_ok - ALWAYS_OK))
                     if mode == "raw":
                         marks += [(k in cnn_ok, B.may_be_background(k, e, s, bg, scale)) for k in found & set(B.NATURAL_LINES)]
-                for mode, v, kw in (("raw", s, {}), ("old", net, {}), ("new", net, {"scaled_bg": bg, "bg_scale": scale})):
+                for mode, v, kw in (("raw", s, {}), ("old", net, {}), ("new", s, {"scaled_bg": bg, "bg_scale": scale})):
                     cand, _ = C.rules_predict(e, v, **kw)
                     found = {x["isotope"] for x in cand if x["confidence"] >= RULES_THR} - ALWAYS_OK - ARTIFACT_LABELS
                     rules[mode].append((bool(found & rules_ok), len(found - rules_ok)))

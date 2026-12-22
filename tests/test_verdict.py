@@ -46,6 +46,12 @@ class VerdictTest(unittest.TestCase):
         self.assertTrue(judge(network[:1], found, 20000).findings[0].unchecked)
         self.assertFalse(judge(network[:1], found, 20000, has_background=True).findings[0].unchecked)
 
+    def test_beta_goes_before_the_network(self):
+        self.assertEqual(judge([("Cs-137", 3.0)], [], 20000, has_background=True, beta=True).state, "beta")
+        self.assertEqual(judge([("K-40", 99.0)], [], 20000, ["K-40"], True, beta=True).state, "beta")
+        self.assertEqual(judge([("Cs-137", 99.0)], [], 20000, has_background=True, beta=True).state, "beta")
+        self.assertEqual(judge([], [], 999, has_background=True, beta=True).state, "few")
+
 
 if __name__ == "__main__":
     unittest.main()

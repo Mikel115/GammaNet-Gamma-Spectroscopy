@@ -6,7 +6,7 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from background import fwhm_kev, peak_areas  # noqa: E402
+from background import beta_excess, fwhm_kev, peak_areas, significant_peaks  # noqa: E402
 
 E = -6.0 + 2.4 * np.arange(1020) + 4e-4 * np.arange(1020) ** 2
 WIDTH = np.gradient(E)
@@ -54,6 +54,41 @@ class Areas(unittest.TestCase):
         self.assertEqual(peak_areas(E, CONTINUUM, [channel(700.0)]), [None])
         self.assertEqual(peak_areas(E, CONTINUUM, [0, len(E) - 1]), [None, None])
         self.assertEqual(peak_areas(E, CONTINUUM, []), [])
+
+
+class Noise(unittest.TestCase):
+    def test_noise_of_a_continuum_is_not_a_peak(self):
+        rng = np.random.default_rng(2)
+        found = [len(significant_peaks(E, rng.poisson(CONTINUUM))[0]) for _ in range(50)]
+        self.assertLess(np.mean(found), 0.1)
+
+    def test_real_peaks_are_kept(self):
+        spectrum = np.random.default_rng(3).poisson(CONTINUUM + peak(352.0, 3000.0) + peak(662.0, 3000.0))
+        peaks, heights, areas = significant_peaks(E, spectrum)
+        np.testing.assert_allclose(E[peaks], [352.0, 662.0], atol=12.0)
+        self.assertEqual(len(heights), len(areas))
+        for area in areas:
+            self.assertAlmostEqual(area.area / 3000.0, 1.0, delta=0.2)
+
+
+class Beta(unittest.TestCase):
+    """The background is measured for ten times as long."""
+    BG = CONTINUUM
+    BETAS = 25.0 * np.exp(-E.clip(0) / 350.0) * WIDTH
+
+    def excess(self, source, scale=1.0):
+        return beta_excess(E, np.random.default_rng(4).poisson(scale * (self.BG + source)), scale * self.BG, 0.1 * scale)
+
+    def test_excess_without_peaks(self):
+        self.assertAlmostEqual(self.excess(self.BETAS), self.BETAS.sum() / self.BG.sum(), delta=0.05)
+
+    def test_a_peak_explains_it(self):
+        self.assertIsNone(self.excess(self.BETAS + peak(662.0, 4000.0)))
+
+    def test_small_or_uncertain_excess(self):
+        self.assertIsNone(self.excess(0.0 * E))
+        self.assertIsNone(self.excess(0.2 * self.BETAS))
+        self.assertIsNone(self.excess(self.BETAS, 0.05))
 
 
 if __name__ == "__main__":

@@ -50,8 +50,8 @@ import pyqtgraph as pg
 import updater
 from about import APP_VERSION, DONATE_URL, FEEDBACK_URL, SPECTRUM_URL, AboutDialog, open_page
 from background import (
-    MAX_AGE_DAYS, MIN_BACKGROUND_S, Background, config_dir, delete_background, detect_peaks, load_background,
-    may_be_background, peak_areas, rebin, save_background,
+    MAX_AGE_DAYS, MIN_BACKGROUND_S, Background, beta_excess, config_dir, delete_background, load_background,
+    may_be_background, rebin, save_background, significant_peaks,
 )
 from cnn import GammaCNN
 from i18n import LANGUAGES, Texts, label_name, set_language, tr
@@ -2966,8 +2966,8 @@ class GammaSpecApp(QMainWindow):
 
         bg_scale = float(self.spin_bg_scale.value())
         subtracted = scaled_bg is not None and self.chk_sub_bg.isChecked()
-        peaks, net_peak_c = detect_peaks(
-            energies, counts, min_snr=self.settings["min_snr"],
+        peaks, net_peak_c, areas = significant_peaks(
+            energies, raw_counts, min_snr=self.settings["min_snr"],
             scaled_bg=scaled_bg if subtracted else None, bg_scale=bg_scale,
         )
 
@@ -3005,8 +3005,9 @@ class GammaSpecApp(QMainWindow):
             else:
                 self._set_cell(self.ai_table, r, 2, ev_text)
 
+        beta = beta_excess(energies, raw_counts, scaled_bg, bg_scale) if scaled_bg is not None else None
         self._show_verdict(judge([(label, pct) for label, pct, _ in ai_preds], candidates, float(np.sum(raw_counts)),
-                                 in_background, has_background=scaled_bg is not None))
+                                 in_background, has_background=scaled_bg is not None, beta=beta is not None), beta)
 
         top_candidates = candidates[:5]
         self.cand_table.setRowCount(len(top_candidates))
@@ -3018,7 +3019,6 @@ class GammaSpecApp(QMainWindow):
             self._set_cell(self.cand_table, r, 1, f'{cand["confidence"]:.0f}%', percent=cand["confidence"])
             self._set_cell(self.cand_table, r, 2, f'{len(cand["matched_lines"])}/{cand["total_lines"]}')
 
-        areas = peak_areas(energies, raw_counts, peaks, scaled_bg if subtracted else None, bg_scale)
         new_labels = []  # (identified, net counts, label)
         peak_brushes = []
         self.table.setRowCount(len(peaks))
@@ -3079,8 +3079,8 @@ class GammaSpecApp(QMainWindow):
         self._declutter_labels()
 
     # --- Verdict ---
-    def _show_verdict(self, verdict):
-        """The answer in words: what there is, how sure it is and why."""
+    def _show_verdict(self, verdict, beta=None):
+        """The answer in words: what there is, how sure it is and why. `beta`: the result of beta_excess."""
         self.verdict_card.setVisible(self.bg_run is None)  # while the background is measured there is no sample
         names = lambda findings: ", ".join(label_name(f.label) for f in findings)
         level, reasons = "", []
@@ -3089,6 +3089,10 @@ class GammaSpecApp(QMainWindow):
         elif verdict.state == "nothing":
             title = tr("No source identified")
             reasons.append(tr("The neural network does not recognise anything with a probability of 50% or more."))
+        elif verdict.state == "beta":
+            title = tr("Possible pure beta emitter")
+            reasons.append(tr("There are {percent}% more counts than in your background and no peak explains them, as with "
+                              "Sr-90/Y-90. A shielded gamma source can look the same.", percent=f"{100 * beta:.0f}"))
         elif verdict.state == "background":
             title = tr("Only natural background")
             reasons.append(tr("{names}: does not clearly exceed your background.", names=names(verdict.findings)))
