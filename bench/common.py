@@ -7,7 +7,7 @@ to measure exactly what the user sees:
   - Th-232 self-calibration: app.compute_th232_calibration
   - CNN prediction:          app.GammaSpecApp._predict_cnn (called without a window)
   - rules:                   isotopes.score_isotopes
-  - peak detection:          background.detect_peaks
+  - peak detection:          background.significant_peaks
 """
 import importlib.util
 import json
@@ -34,7 +34,7 @@ def _load_app_module():
 
 
 app = _load_app_module()
-from background import detect_peaks  # noqa: E402
+from background import significant_peaks  # noqa: E402
 from isotopes import score_isotopes  # noqa: E402
 
 # True label of each real file -> CNN class. Class names are in Spanish, as in gamma_labels.json.
@@ -123,7 +123,8 @@ def cnn_probs(energies, counts):
 # Rules (same peak detection as the app)
 # ------------------------------------------------------------------
 def rules_predict(energies, counts, scaled_bg=None, bg_scale=1.0):
-    idx, peak_c = detect_peaks(energies, counts, scaled_bg=scaled_bg, bg_scale=bg_scale)
+    """`counts` is the raw spectrum, also when there is a background to subtract."""
+    idx, peak_c, _ = significant_peaks(energies, counts, scaled_bg=scaled_bg, bg_scale=bg_scale)
     peak_e = energies[idx]
     if len(peak_e) == 0:
         return [], peak_e

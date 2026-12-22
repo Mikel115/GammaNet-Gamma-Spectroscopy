@@ -50,8 +50,8 @@ import pyqtgraph as pg
 import updater
 from about import APP_VERSION, DONATE_URL, FEEDBACK_URL, SPECTRUM_URL, AboutDialog, open_page
 from background import (
-    MAX_AGE_DAYS, MIN_BACKGROUND_S, Background, config_dir, delete_background, detect_peaks, load_background,
-    may_be_background, peak_areas, rebin, save_background,
+    MAX_AGE_DAYS, MIN_BACKGROUND_S, Background, beta_excess, config_dir, delete_background, load_background,
+    may_be_background, rebin, save_background, significant_peaks,
 )
 from cnn import GammaCNN
 from i18n import LANGUAGES, Texts, label_name, set_language, tr
@@ -336,11 +336,16 @@ QFrame#bgStrip[state="alarm"] {{ background-color: #3d1614; border-color: #b3342
 QFrame#bgStrip[state="ok"] {{ background-color: #14301f; border-color: #246b40; }}
 QLabel#verdictTitle {{ font-size: 15px; font-weight: 600; }}
 QLabel#verdict {{ font-size: 16px; font-weight: 500; }}
+QLabel#verdict[state="found"] {{ font-size: 22px; font-weight: 700; color: #a9d0fa; }}
+QFrame#card[state="beta"] {{ background-color: #1a1826; border-color: #4f4378; }}
+QLabel#verdictTitle[state="beta"] {{ color: #b5a6dc; }}
+QLabel#verdict[state="beta"] {{ font-size: 20px; font-weight: 600; }}
 QLabel#level {{ border-radius: 10px; padding: 2px 10px; font-size: 12px; font-weight: 600;
     background-color: {C_RAISED}; color: {C_TEXT_DIM}; }}
 QLabel#level[state="high"] {{ background-color: #14301f; color: #5fd38a; }}
 QLabel#level[state="medium"] {{ background-color: #3a260c; color: #f5a03c; }}
 QLabel#level[state="low"] {{ background-color: #3d1a1a; color: #ff7b72; }}
+QLabel#level[state="beta"] {{ background-color: #2b2540; color: #b5a6dc; }}
 QFrame#bgStrip[state="busy"] {{ background-color: #12263d; border-color: #24558a; }}
 QPushButton {{
     background-color: {C_RAISED};
@@ -1791,7 +1796,7 @@ class GammaSpecApp(QMainWindow):
         verdict_layout.setSpacing(4)
         verdict_row = QHBoxLayout()
         verdict_row.setSpacing(12)
-        self.lbl_verdict_title = self.texts.label(QLabel(), "Identified isotope(s)")
+        self.lbl_verdict_title = QLabel()
         self.lbl_verdict_title.setObjectName("verdictTitle")
         self.lbl_verdict = QLabel()
         self.lbl_verdict.setObjectName("verdict")
@@ -2966,8 +2971,8 @@ class GammaSpecApp(QMainWindow):
 
         bg_scale = float(self.spin_bg_scale.value())
         subtracted = scaled_bg is not None and self.chk_sub_bg.isChecked()
-        peaks, net_peak_c = detect_peaks(
-            energies, counts, min_snr=self.settings["min_snr"],
+        peaks, net_peak_c, areas = significant_peaks(
+            energies, raw_counts, min_snr=self.settings["min_snr"],
             scaled_bg=scaled_bg if subtracted else None, bg_scale=bg_scale,
         )
 
@@ -3005,8 +3010,9 @@ class GammaSpecApp(QMainWindow):
             else:
                 self._set_cell(self.ai_table, r, 2, ev_text)
 
+        beta = beta_excess(energies, raw_counts, scaled_bg, bg_scale) if scaled_bg is not None else None
         self._show_verdict(judge([(label, pct) for label, pct, _ in ai_preds], candidates, float(np.sum(raw_counts)),
-                                 in_background, has_background=scaled_bg is not None))
+                                 in_background, has_background=scaled_bg is not None, beta=beta is not None), beta)
 
         top_candidates = candidates[:5]
         self.cand_table.setRowCount(len(top_candidates))
@@ -3018,7 +3024,6 @@ class GammaSpecApp(QMainWindow):
             self._set_cell(self.cand_table, r, 1, f'{cand["confidence"]:.0f}%', percent=cand["confidence"])
             self._set_cell(self.cand_table, r, 2, f'{len(cand["matched_lines"])}/{cand["total_lines"]}')
 
-        areas = peak_areas(energies, raw_counts, peaks, scaled_bg if subtracted else None, bg_scale)
         new_labels = []  # (identified, net counts, label)
         peak_brushes = []
         self.table.setRowCount(len(peaks))
@@ -3079,8 +3084,8 @@ class GammaSpecApp(QMainWindow):
         self._declutter_labels()
 
     # --- Verdict ---
-    def _show_verdict(self, verdict):
-        """The answer in words: what there is, how sure it is and why."""
+    def _show_verdict(self, verdict, beta=None):
+        """The answer in words: what there is, how sure it is and why. `beta`: the result of beta_excess."""
         self.verdict_card.setVisible(self.bg_run is None)  # while the background is measured there is no sample
         names = lambda findings: ", ".join(label_name(f.label) for f in findings)
         level, reasons = "", []
@@ -3089,6 +3094,10 @@ class GammaSpecApp(QMainWindow):
         elif verdict.state == "nothing":
             title = tr("No source identified")
             reasons.append(tr("The neural network does not recognise anything with a probability of 50% or more."))
+        elif verdict.state == "beta":
+            title = tr("Possible pure β emitter")
+            reasons.append(tr("{percent}% more counts than your background, without peaks that explain them. Typical of beta "
+                              "emitters such as Sr-90, but it can also be a shielded gamma source.", percent=f"{100 * beta:.0f}"))
         elif verdict.state == "background":
             title = tr("Only natural background")
             reasons.append(tr("{names}: does not clearly exceed your background.", names=names(verdict.findings)))
@@ -3121,9 +3130,17 @@ class GammaSpecApp(QMainWindow):
                 wait = f" (≈ {clock(verdict.missing_counts / self._last_cpm * 60)})"
             reasons.append(tr("{n} more counts are needed for a reliable result{wait}.",
                               n=self._number(verdict.missing_counts), wait=wait))
+        beta_seen = verdict.state == "beta"  # nothing is identified: it must not look like an isotope
+        self.lbl_verdict_title.setText(tr("Excess without gamma peaks") if beta_seen
+                                       else tr("Identified isotope(s)"))
+        for widget in (self.verdict_card, self.lbl_verdict_title, self.lbl_verdict):
+            self._set_state(widget, verdict.state if verdict.state in ("beta", "found") else "")
         self.lbl_verdict.setText(title)
         self.lbl_reasons.setText(" ".join(reasons))
-        self.lbl_level.setVisible(bool(level))
+        self.lbl_level.setVisible(bool(level) or beta_seen)
+        if beta_seen:
+            self.lbl_level.setText(tr("Isotope not identified"))
+            self._set_state(self.lbl_level, "beta")
         if level:
             self.lbl_level.setText({"high": tr("High confidence"), "medium": tr("Medium confidence"),
                                     "low": tr("Low confidence")}[level])

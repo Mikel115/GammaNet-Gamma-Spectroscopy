@@ -19,6 +19,7 @@ MAX_AGE_DAYS = 30
 MIN_BACKGROUND_S = 600         # shorter backgrounds are too noisy to be saved by the assistant
 MAX_CAL_SHIFT_KEV = 5.0        # largest tolerated energy difference below 1500 keV
 FORMAT_VERSION = 1
+MIN_AREA_SIGMA = 3.0           # a peak with a smaller area, in units of its error, is taken as noise
 
 
 def config_dir() -> str:
@@ -202,6 +203,26 @@ def peak_areas(energies, counts, peaks, scaled_bg=None, bg_scale=1.0):
     return areas
 
 
+def significant_peaks(energies, counts, min_snr=3.5, scaled_bg=None, bg_scale=1.0):
+    """
+    Peaks of the raw spectrum `counts` whose net area is at least MIN_AREA_SIGMA times its error:
+    (channel indices, counts above the local baseline, areas).
+
+    detect_peaks only looks at the height, and on a steep continuum it takes noise for peaks. The least
+    significant one is discarded each time, because without it the region of its neighbours changes.
+    """
+    net = counts if scaled_bg is None else np.clip(counts - scaled_bg, 0.0, None)
+    peaks, heights = detect_peaks(energies, net, min_snr, scaled_bg, bg_scale)
+    while len(peaks):
+        areas = peak_areas(energies, counts, peaks, scaled_bg, bg_scale)
+        sigmas = [a.area / a.error if a else 0.0 for a in areas]
+        worst = int(np.argmin(sigmas))
+        if sigmas[worst] >= MIN_AREA_SIGMA:
+            return peaks, heights, areas
+        peaks, heights = np.delete(peaks, worst), np.delete(heights, worst)
+    return peaks, heights, []
+
+
 def _group_areas(net, noise, peaks, first, last):
     """Areas of one peak, or of several that overlap, over the line that joins both ends of the group."""
     lo, hi = first[0], last[-1]
@@ -269,3 +290,30 @@ def excess_sigma(label, energies, counts, scaled_bg, bg_scale):
 def may_be_background(label, energies, counts, scaled_bg, bg_scale) -> bool:
     """Whether a natural class could be just the background (no significant excess over it)."""
     return label in NATURAL_LINES and excess_sigma(label, energies, counts, scaled_bg, bg_scale) < MIN_EXCESS_SIGMA
+
+
+# ------------------------------------------------------------------
+# Pure beta emitters: an excess without peaks
+# ------------------------------------------------------------------
+# Set with real spectra of radium, thorium and uranium diluted in a background: above both limits, their peaks
+# are always seen. The background itself changes by a few percent, so a small excess proves nothing.
+MIN_BETA_SIGMA = 40.0
+MIN_BETA_EXCESS = 0.30
+MIN_BETA_KEV = 40.0  # below, the threshold of the detector gives the continuum the shape of a peak
+
+
+def beta_excess(energies, counts, scaled_bg, bg_scale) -> float | None:
+    """
+    Excess over the background, as a fraction of it, if it is large and no peak explains it; None otherwise.
+
+    This is what a pure beta emitter such as Sr-90/Y-90 gives: betas that enter the detector and
+    bremsstrahlung, both continuous. It does not tell which one it is, and a gamma source behind a thick
+    shield can look the same. `counts` is the raw spectrum.
+    """
+    band = energies >= MIN_BETA_KEV
+    total, bg = float(np.sum(counts[band])), float(np.sum(scaled_bg[band]))
+    excess = total - bg
+    if bg <= 0.0 or excess < MIN_BETA_EXCESS * bg or excess < MIN_BETA_SIGMA * np.sqrt(total + bg * bg_scale):
+        return None
+    peaks, _, _ = significant_peaks(energies, counts, scaled_bg=scaled_bg, bg_scale=bg_scale)
+    return None if np.any(energies[peaks] >= MIN_BETA_KEV) else float(np.sum(counts) / np.sum(scaled_bg)) - 1.0

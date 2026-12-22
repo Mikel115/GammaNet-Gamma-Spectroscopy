@@ -36,15 +36,16 @@ class Finding:
 
 @dataclass
 class Verdict:
-    state: str                 # "few" counts, "nothing" seen, only "background", or "found"
+    state: str                 # "few" counts, "nothing" seen, only "background", possible "beta" emitter, or "found"
     findings: list = field(default_factory=list)  # the surest first
     missing_counts: int = 0    # how many more would make it more reliable
 
 
-def judge(predictions, candidates, total_counts, in_background=(), has_background=False) -> Verdict:
+def judge(predictions, candidates, total_counts, in_background=(), has_background=False, beta=False) -> Verdict:
     """
     `predictions`: (class, probability in %) pairs of the network. `candidates`: the result of score_isotopes.
-    `in_background`: classes that do not clearly exceed the user's background.
+    `in_background`: classes that do not clearly exceed the user's background. `beta`: whether there is a large
+    excess over it without any peak. It goes before the network, which sometimes sees gamma sources in it.
     """
     missing = max(0, int(RELIABLE_COUNTS - total_counts))
     if total_counts < MIN_COUNTS:
@@ -64,6 +65,8 @@ def judge(predictions, candidates, total_counts, in_background=(), has_backgroun
         if background or total_counts < FEW_COUNTS:
             rank = 0
         findings.append(Finding(label, LEVELS[rank], pct, peaks, background, unchecked))
+    if beta:
+        return Verdict("beta", findings, missing)
     if not findings:
         return Verdict("nothing", missing_counts=missing)
     findings.sort(key=lambda f: (f.background, -LEVELS.index(f.level), -round(f.probability / 10), f.label in NATURAL))

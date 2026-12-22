@@ -98,9 +98,13 @@ It joins the neural network and the peaks. The network decides, because it makes
 
 Below 1,000 counts it says nothing. It also says how many counts are missing, and whether what it sees may be just the natural background.
 
+### Possible pure β emitter
+
+Emitters such as Sr-90/Y-90 give no useful gamma peaks, only a continuous excess: betas that enter the detector and bremsstrahlung. If your background is loaded, the excess is large (at least 30% and 40 sigma) and there is no peak above 40 keV, the verdict is **Possible pure β emitter**, in a card of its own because no isotope has been identified, whatever the network says: in short measurements it sometimes sees gamma sources in that continuum. It does not say which isotope it is, and a gamma source behind a thick shield can look the same. It has only been tried with one source, the Sr-90 check source of a DP-5V.
+
 ### Area of the peaks
 
-The table of detected peaks gives the net area of each one with its statistical error (1 sigma), as in `5,240 ± 2%`, and the plot colours the part that has been added up (it can be turned off in the settings). It is what stands above a straight line under the peak, so with peaks that overlap it is only approximate. It is not used to identify isotopes, and it is not an activity: that would need the efficiency of the detector. `-` means that the peak does not stand out enough.
+The table of detected peaks gives the net area of each one with its statistical error (1 sigma), as in `5,240 ± 2%`, and the plot colours the part that has been added up (it can be turned off in the settings). It is what stands above a straight line under the peak, so with peaks that overlap it is only approximate. Peaks whose area is less than 3 times its error are taken as noise: they are not shown and do not count as evidence of any isotope. The area is not an activity: that would need the efficiency of the detector.
 
 ### Scheduled measurement
 
