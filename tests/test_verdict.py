@@ -5,7 +5,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from gammanet.isotopes import identify_peak, score_isotopes  # noqa: E402
+from gammanet.isotopes import fits_result, identify_peak, score_isotopes  # noqa: E402
 from gammanet.verdict import judge, supported_isotopes  # noqa: E402
 
 
@@ -79,6 +79,15 @@ class PeakLabels(unittest.TestCase):
         self.assertEqual(self.labels({751.1: 500}, "Fallout (Fisión persistente)"), ["Zr-95"])
         self.assertEqual(self.labels({65.4: 500, 315.0: 900, 468.0: 400}, "Ir-192"), ["Ir-192"] * 3)
         self.assertEqual(self.labels({60.0: 9000, **self.THORIUM}, "Serie Th-232", "Am-241")[0], "Am-241")
+
+    def test_the_evidence_table_follows_the_same_rule(self):
+        supported = supported_isotopes(judge([("Serie Th-232", 99.0)], [], 20000))
+        self.assertTrue(fits_result("Pb-212", 10.0, supported))
+        self.assertFalse(fits_result("Ra-224", 99.0, supported))  # hidden under Pb-212
+        self.assertFalse(fits_result("La-140", 51.0, supported))  # a fission product
+        self.assertTrue(fits_result("K-40", 40.0, supported))
+        self.assertFalse(fits_result("K-40", 39.0, supported))
+        self.assertTrue(fits_result("La-140", 51.0, None))        # without a result, the peaks decide
 
     def test_the_natural_background_is_always_possible(self):
         self.assertEqual(self.labels({661.0: 900, 1460.0: 100}, "Cs-137"), ["Cs-137", "K-40"])

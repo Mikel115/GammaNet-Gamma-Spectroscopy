@@ -526,6 +526,17 @@ _ARTEFACTS = {"Aniq. e+e-", "Pb X-ray"}
 SUPPORTED_TOLERANCE = 0.03
 
 
+def fits_result(isotope: str, confidence: float, supported: set | None) -> bool:
+    """
+    Whether `isotope`, with that `confidence` from `score_isotopes`, can be shown without contradicting the result.
+
+    `supported` is the set of isotopes of the result, which always fit, or None if there is no result: then
+    everything fits. Of the rest, only the artefacts and the natural background seen in the peaks do.
+    """
+    return (supported is None or isotope in supported or isotope in _ARTEFACTS
+            or (isotope in _NATURAL and confidence >= PEAK_CONFIDENCE))
+
+
 def _closest_line(energy_kev, tol, isotopes, scores):
     best_match = None
     best_rank = float("-inf")
@@ -568,8 +579,6 @@ def identify_peak(energy_kev: float, tolerance_kev: float | None = None, candida
             return match
     allowed = None
     if candidate_scores is not None or supported is not None:
-        allowed = {iso for iso, confidence in scores.items() if confidence >= PEAK_CONFIDENCE}
-        if supported is not None:
-            allowed &= _NATURAL
-        allowed |= _ARTEFACTS
+        allowed = _ARTEFACTS | {iso for iso, confidence in scores.items()
+                                if confidence >= PEAK_CONFIDENCE and fits_result(iso, confidence, supported)}
     return _closest_line(energy_kev, tol, allowed, scores)

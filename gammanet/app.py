@@ -39,7 +39,7 @@ from gammanet.background import (
 )
 from gammanet.cnn import GammaCNN
 from gammanet.i18n import LANGUAGES, Texts, label_name, set_language, tr
-from gammanet.isotopes import identify_peak, score_isotopes
+from gammanet.isotopes import fits_result, identify_peak, score_isotopes
 from gammanet.open_dialog import OpenSpectrumDialog, dropped_file
 from gammanet.paths import LABELS_PATH, LOGO_PATH, MODEL_PATH, ROOT
 from gammanet.rate_page import Alarm, RatePage
@@ -3031,7 +3031,9 @@ class GammaSpecApp(QMainWindow):
         self._show_verdict(verdict, beta)
         supported = supported_isotopes(verdict)
 
-        top_candidates = candidates[:5] if enough else []
+        # Like the labels of the peaks, this table cannot contradict the result
+        fitting = [c for c in candidates if fits_result(c["isotope"], c["confidence"], supported)]
+        top_candidates = fitting[:5] if enough else []
         self.cand_table.setRowCount(len(top_candidates))
         for r, cand in enumerate(top_candidates):
             iso_name = cand["isotope"]
