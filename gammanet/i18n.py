@@ -130,6 +130,7 @@ ES = {
     "The 'radiacode' library is not installed.": "La librería 'radiacode' no está instalada.",
     "Settings": "Ajustes",
     "Not enough counts yet": "Faltan cuentas",
+    "Nothing identified yet": "Nada identificado todavía",
     "No source identified": "Ninguna fuente identificada",
     "The neural network does not recognise anything with a probability of 50% or more.":
         "La red neuronal no reconoce nada con una probabilidad del 50 % o más.",
@@ -146,6 +147,8 @@ ES = {
     "Less sure: {names}.": "Menos seguro: {names}.",
     "{names} may come from the natural background: measure yours to find out.":
         "{names} puede venir del fondo natural: mide el tuyo para saberlo.",
+    "{n} more counts are needed for a first result{wait}.":
+        "Faltan {n} cuentas para un primer resultado{wait}.",
     "{n} more counts are needed for a reliable result{wait}.":
         "Faltan {n} cuentas para un resultado fiable{wait}.",
     "Show in folder": "Mostrar en la carpeta",

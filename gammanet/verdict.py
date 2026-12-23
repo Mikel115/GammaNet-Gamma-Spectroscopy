@@ -5,11 +5,13 @@ The network decides, because in the benchmark with real spectra it makes far few
 peaks confirm it or lower the confidence. The rules alone never name a source: with few counts, or in rich spectra
 such as Ra-226, they match isotopes that are not there.
 """
+import math
 from dataclasses import dataclass, field
 
-MIN_COUNTS = 1000         # below, nothing is said
-FEW_COUNTS = 3000         # below, the confidence is always low
-RELIABLE_COUNTS = 10000   # below, it is never high
+# Total counts, background included. A strong sample reaches them in seconds and a weak one in several minutes, so they
+# also set the time. Chosen by diluting real spectra of radium, thorium and uranium in a real background.
+MIN_COUNTS = 5000         # below, nothing is said
+RELIABLE_COUNTS = 20000   # below, the confidence is never high, and seeing nothing is not a final answer
 SEEN_PCT = 50.0           # probability from which the network says that something is there
 SURE_PCT = 80.0
 PEAK_CONFIDENCE = 40.0    # confidence of the rules from which an isotope confirms the network
@@ -38,7 +40,7 @@ class Finding:
 class Verdict:
     state: str                 # "few" counts, "nothing" seen, only "background", possible "beta" emitter, or "found"
     findings: list = field(default_factory=list)  # the surest first
-    missing_counts: int = 0    # how many more would make it more reliable
+    missing_counts: int = 0    # how many more are needed: for a first answer if "few", for a reliable one otherwise
 
 
 def judge(predictions, candidates, total_counts, in_background=(), has_background=False, beta=False) -> Verdict:
@@ -47,9 +49,9 @@ def judge(predictions, candidates, total_counts, in_background=(), has_backgroun
     `in_background`: classes that do not clearly exceed the user's background. `beta`: whether there is a large
     excess over it without any peak. It goes before the network, which sometimes sees gamma sources in it.
     """
-    missing = max(0, int(RELIABLE_COUNTS - total_counts))
     if total_counts < MIN_COUNTS:
-        return Verdict("few", missing_counts=missing)
+        return Verdict("few", missing_counts=math.ceil(MIN_COUNTS - total_counts))
+    missing = max(0, math.ceil(RELIABLE_COUNTS - total_counts))
     confident = {c["isotope"] for c in candidates if c["confidence"] >= PEAK_CONFIDENCE}
     findings = []
     for label, pct in predictions:
@@ -62,7 +64,7 @@ def judge(predictions, candidates, total_counts, in_background=(), has_backgroun
         unchecked = label in NATURAL and not has_background
         if missing:
             rank = min(rank, 1)
-        if background or total_counts < FEW_COUNTS:
+        if background:
             rank = 0
         findings.append(Finding(label, LEVELS[rank], pct, peaks, background, unchecked))
     if beta:
