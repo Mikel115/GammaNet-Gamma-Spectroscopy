@@ -267,15 +267,27 @@ ES = {
     "● Connected over USB": "● Conectado por USB",
     "Counts per second": "Cuentas por segundo",
     "Counts per minute": "Cuentas por minuto",
-    "Th-232 calibration": "Calibración Th-232",
+    "Energy calibration": "Calibración de energía",
     "There is no spectrum to calibrate.": "No hay ningún espectro cargado para calibrar.",
-    "Check the Th-232 self-calibration": "Verificar autocalibración Th-232",
+    "Choose only the sources that you are measuring:": "Elige solo las fuentes que estás midiendo:",
+    "Source": "Fuente",
+    "Line (keV)": "Línea (keV)",
+    "not found": "no encontrada",
+    "No line above 500 keV is clear enough. Measure for longer or nearer. Am-241 is only useful together with another source.":
+        "Ninguna línea por encima de 500 keV se ve con claridad. Mide durante más tiempo o más cerca. El Am-241 solo "
+        "sirve junto con otra fuente.",
+    "Mean error of these lines: {before} % before, {after} % after.":
+        "Error medio de estas líneas: {before} % antes, {after} % después.",
+    "These peaks do not fit well with the sources chosen: check them before applying it.":
+        "Estos picos no encajan bien con las fuentes elegidas: compruébalas antes de aplicarla.",
+    "With so few lines, all the energies are corrected by the same factor. Those far from the lines may get worse.":
+        "Con tan pocas líneas, todas las energías se corrigen con el mismo factor. Las que estén lejos de esas líneas "
+        "pueden empeorar.",
+    "Above the last line it may get worse. Th-232 reaches 2614.5 keV.":
+        "Por encima de la última línea puede empeorar. El Th-232 llega hasta 2614.5 keV.",
     "Isotope": "Isótopo",
-    "Reference": "Teórica",
-    "Channel": "Canal",
     "Before": "Antes",
     "After": "Después",
-    "Residual": "Residuo",
     "Apply and save": "Aplicar y guardar",
     "Cancel": "Cancelar",
     "Warning": "Aviso",
@@ -320,9 +332,10 @@ ES = {
     "The calibration of this spectrum does not fit in a Radiacode .xml file. Save it as .csv.":
         "La calibración de este espectro no cabe en un .xml de Radiacode. Guárdalo como .csv.",
     "Calibration": "Calibración",
-    "Calibrate with Th-232…": "Calibrar con Th-232…",
-    "Adjusts the energy calibration using the peaks of natural Th-232 (238.6, 583.2, 911.2, 2614.5 keV)":
-        "Ajusta la calibración energética usando los picos de Th-232 natural (238.6, 583.2, 911.2, 2614.5 keV)",
+    "Calibrate with a source…": "Calibrar con una fuente…",
+    "Corrects the energies with the lines of the sources being measured: Th-232, Ra-226, K-40, Cs-137, Co-60, Eu-152, Na-22 or Am-241":
+        "Corrige las energías con las líneas de las fuentes que se están midiendo: Th-232, Ra-226, K-40, Cs-137, Co-60, "
+        "Eu-152, Na-22 o Am-241",
     "Restore original calibration": "Restaurar calibración original",
     "Deletes calibration.json and goes back to the original calibration of the Radiacode":
         "Elimina calibration.json y vuelve a la calibración original del Radiacode",
@@ -409,8 +422,6 @@ ES = {
     "Possibly natural background: its peaks do not clearly exceed those of your background.":
         "Posible fondo natural: sus picos no superan de forma clara a los de tu fondo.",
     "Unknown": "Desconocido",
-    "Only {n} reliable Th-232 peak(s) found.\nAt least 2 are needed (ideally 3–4: 238.6, 583.2, 911.2 and 2614.5 keV).\nMake sure you have accumulated enough counts.":
-        "Solo se encontró {n} pico(s) fiable(s) de Th-232.\nSe necesitan al menos 2 (idealmente 3–4: 238.6, 583.2, 911.2 y 2614.5 keV).\nAsegúrate de tener suficiente estadística acumulada.",
     "USB connection error: {e}": "Error de conexión USB: {e}",
     "USB driver": "Controlador USB",
     "Windows found the Radiacode, but GammaNet cannot open it: it needs the WinUSB driver.\n\nInstall it now? GammaNet installs it as Zadig does, and Windows will ask for administrator permission. The driver changes for every program on this computer: the official Radiacode app may stop seeing it over USB (Bluetooth keeps working) until you roll the driver back in Device Manager.":
@@ -452,8 +463,6 @@ ES = {
     "The background will be used now, but it could not be saved: {e}":
         "El fondo se usará ahora, pero no se pudo guardar: {e}",
     "Could not delete the saved background: {e}": "No se pudo borrar el fondo guardado: {e}",
-    "Polynomial fit of degree {degree} with {n} Th-232 peaks.":
-        "Ajuste polinómico de grado {degree} con {n} picos de Th-232.",
     "At least {n} minutes are needed for the background to be useful.":
         "Hacen falta al menos {n} minutos para que el fondo sirva.",
     "<b>Measuring the background:</b> {done} of {target}. Keep all sources away.":

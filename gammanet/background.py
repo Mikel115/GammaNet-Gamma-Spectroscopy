@@ -38,7 +38,7 @@ def config_dir() -> str:
 
 @dataclass
 class Background:
-    energies: np.ndarray        # device calibration, without the custom Th-232 one
+    energies: np.ndarray        # device calibration, without the custom one
     counts: np.ndarray
     live_time_s: float | None
     serial: str | None = None

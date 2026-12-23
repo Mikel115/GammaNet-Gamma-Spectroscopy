@@ -37,6 +37,7 @@ from gammanet.background import (
     MAX_AGE_DAYS, MIN_BACKGROUND_S, Background, beta_excess, config_dir, delete_background, load_background,
     may_be_background, rebin, save_background, significant_peaks,
 )
+from gammanet.calibration_dialog import CalibrationDialog
 from gammanet.cnn import GammaCNN
 from gammanet.i18n import LANGUAGES, Texts, label_name, set_language, tr
 from gammanet.isotopes import identify_peak, score_isotopes
@@ -78,152 +79,6 @@ DAUGHTER_TO_CHAIN = {
     "Bi-214": "Serie Ra-226 / U-238",
     "Pb-210": "Serie Ra-226 / U-238",
 }
-
-# Anchor lines for self-calibration with natural Th-232: (name, energy_keV, search_window_keV)
-TH232_CAL_LINES = [
-    ("Pb-212", 238.6, 22.0),
-    ("Tl-208", 583.2, 32.0),
-    ("Ac-228", 911.2, 36.0),
-    ("Tl-208", 2614.5, 65.0),
-]
-
-
-def _gauss_plus_line(x, amp, mu, sigma, m, b):
-    return amp * np.exp(-0.5 * ((x - mu) / np.maximum(sigma, 1e-3)) ** 2) + m * x + b
-
-
-def _refine_peak_channel(counts: np.ndarray, ch_idx: int, half_win: int) -> float:
-    """Refine the sub-channel position of a peak with a Gaussian + linear background (or a weighted centroid)."""
-    from scipy.optimize import curve_fit  # only to calibrate: it would delay the start
-
-    n = len(counts)
-    lo = max(0, ch_idx - half_win)
-    hi = min(n, ch_idx + half_win + 1)
-    if hi - lo < 6:
-        return float(ch_idx)
-
-    xs = np.arange(lo, hi, dtype=float)
-    ys = counts[lo:hi].astype(float)
-
-    b0 = float(0.5 * (ys[0] + ys[-1]))
-    amp0 = max(1.0, float(ys[ch_idx - lo]) - b0)
-    sigma0 = max(1.5, half_win * 0.35)
-
-    try:
-        popt, _ = curve_fit(
-            _gauss_plus_line,
-            xs,
-            ys,
-            p0=[amp0, float(ch_idx), sigma0, 0.0, b0],
-            bounds=(
-                [0.0, lo + 1.0, 0.5, -np.inf, -np.inf],
-                [np.inf, hi - 2.0, half_win * 1.5, np.inf, np.inf],
-            ),
-            maxfev=2000,
-        )
-        mu = float(popt[1])
-        if lo <= mu <= hi - 1:
-            return mu
-    except Exception:
-        pass
-
-    base = np.linspace(ys[0], ys[-1], len(ys))
-    net = np.clip(ys - base, 0.0, None)
-    s = float(np.sum(net))
-    if s > 0:
-        return float(np.sum(xs * net) / s)
-    return float(ch_idx)
-
-
-def compute_th232_calibration(energies: np.ndarray, counts: np.ndarray):
-    """
-    Find the main photopeaks of natural Th-232 starting from the current energies,
-    refine their sub-channel position and fit a quadratic polynomial (with >= 3 peaks)
-    or a linear one (with 2 peaks).
-    """
-    if len(counts) > 10:
-        e_work = energies[:-4]
-        c_work = counts[:-4]
-    else:
-        e_work = energies
-        c_work = counts
-
-    smoothed = gaussian_filter1d(c_work.astype(float), sigma=1.2, mode="nearest")
-    n = len(smoothed)
-    de_per_ch = max(0.5, float(np.median(np.abs(np.diff(e_work))))) if n > 1 else 3.0
-
-    found = []
-    for name, ref_e, win_kev in TH232_CAL_LINES:
-        mask = (e_work >= ref_e - win_kev) & (e_work <= ref_e + win_kev)
-        if not np.any(mask):
-            continue
-        idxs = np.where(mask)[0]
-        local_vals = smoothed[idxs]
-        local_max_pos = int(np.argmax(local_vals))
-        ch_peak = int(idxs[local_max_pos])
-        peak_val = float(smoothed[ch_peak])
-        base_est = float(0.5 * (local_vals[0] + local_vals[-1]))
-        net = peak_val - base_est
-        snr = net / np.sqrt(max(base_est, 1.0))
-
-        min_snr = 2.0 if ref_e > 2000 else 3.0
-        min_net = 4.0 if ref_e > 2000 else 10.0
-        if net < min_net or snr < min_snr:
-            continue
-
-        half_win = max(6, min(28, int(round(win_kev * 0.65 / de_per_ch))))
-        ch_sub = _refine_peak_channel(smoothed, ch_peak, half_win)
-        e_before = float(np.interp(ch_sub, np.arange(n, dtype=float), e_work))
-
-        found.append({
-            "name": name,
-            "ref_e": float(ref_e),
-            "ch": ch_sub,
-            "e_before": e_before,
-            "snr": snr,
-        })
-
-    if len(found) < 2:
-        raise ValueError(
-            tr("Only {n} reliable Th-232 peak(s) found.\n"
-               "At least 2 are needed (ideally 3–4: 238.6, 583.2, 911.2 and 2614.5 keV).\n"
-               "Make sure you have accumulated enough counts.", n=len(found))
-        )
-
-    chs = np.array([f["ch"] for f in found], dtype=float)
-    refs = np.array([f["ref_e"] for f in found], dtype=float)
-    befores = np.array([f["e_before"] for f in found], dtype=float)
-
-    degree = 2 if len(found) >= 3 else 1
-    poly = np.polyfit(chs, refs, deg=degree)
-    if degree == 2:
-        a2, a1, a0 = float(poly[0]), float(poly[1]), float(poly[2])
-    else:
-        a2, a1, a0 = 0.0, float(poly[0]), float(poly[1])
-
-    afters = a0 + a1 * chs + a2 * (chs ** 2)
-    rmse_before = float(np.sqrt(np.mean((befores - refs) ** 2)))
-    rmse_after = float(np.sqrt(np.mean((afters - refs) ** 2)))
-
-    rows = []
-    for f_item, e_after in zip(found, afters):
-        rows.append({
-            "name": f_item["name"],
-            "ref_e": f_item["ref_e"],
-            "ch": f_item["ch"],
-            "e_before": f_item["e_before"],
-            "e_after": float(e_after),
-            "err_before": f_item["e_before"] - f_item["ref_e"],
-            "err_after": float(e_after) - f_item["ref_e"],
-        })
-
-    return {
-        "coeffs": (a0, a1, a2),
-        "degree": degree,
-        "rows": rows,
-        "rmse_before": rmse_before,
-        "rmse_after": rmse_after,
-    }
 
 # Safely load the libusb backend on Windows
 try:
@@ -1042,7 +897,8 @@ class GammaSpecApp(QMainWindow):
         self._label_font = QFont("Segoe UI", 9)
         self.cnn_model = None
         self.cnn_labels = []
-        self.custom_cal_coeffs = None  # (a0, a1, a2) if a Th-232 calibration is active
+        self._identified = []          # classes of the last verdict
+        self.custom_cal_coeffs = None  # (a0, a1, a2) if there is a custom calibration
         self._load_cnn_model()
         self._load_custom_calibration()
 
@@ -1188,79 +1044,28 @@ class GammaSpecApp(QMainWindow):
         ch = np.arange(len(energies), dtype=float)
         return a0 + a1 * ch + a2 * (ch ** 2)
 
-    def calibrate_th232(self):
-        if self.last_energies is None or self.last_counts is None:
-            QMessageBox.information(self, tr("Th-232 calibration"), tr("There is no spectrum to calibrate."))
+    def calibrate_energy(self):
+        if self.device_energies is None or self.last_counts is None:
+            QMessageBox.information(self, tr("Energy calibration"), tr("There is no spectrum to calibrate."))
             return
-
-        counts = self._get_effective_counts()
+        # With the raw counts: subtracting the background would also take away its K-40, which is useful here
+        dialog = CalibrationDialog(self.device_energies, self.last_counts, self._identified, self)
+        # The device may have been changed for a file while the dialog was open
+        if not dialog.exec() or self.opened_file:
+            return
+        found = dialog.calibration
+        self.custom_cal_coeffs = found.coefficients
         try:
-            res = compute_th232_calibration(self.last_energies, counts)
-        except Exception as e:
-            QMessageBox.warning(self, tr("Th-232 calibration"), str(e))
-            return
-
-        dlg = QDialog(self)
-        dlg.setWindowTitle(tr("Check the Th-232 self-calibration"))
-        dlg.resize(740, 320)
-        layout = QVBoxLayout(dlg)
-
-        a0, a1, a2 = res["coeffs"]
-        lbl = QLabel(
-            tr("Polynomial fit of degree {degree} with {n} Th-232 peaks.", degree=res["degree"], n=len(res["rows"]))
-            + f"\nRMSE: {res['rmse_before']:.2f} keV  →  {res['rmse_after']:.2f} keV\n"
-            f"a0 = {a0:.4f} | a1 = {a1:.6f} | a2 = {a2:.8e}"
-        )
-        layout.addWidget(lbl)
-
-        tbl = QTableWidget(len(res["rows"]), 6)
-        tbl.setHorizontalHeaderLabels([
-            tr("Isotope"), tr("Reference"), tr("Channel"), tr("Before"), tr("After"), tr("Residual"),
-        ])
-        tbl.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        tbl.verticalHeader().setVisible(False)
-        tbl.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        for i, row in enumerate(res["rows"]):
-            tbl.setItem(i, 0, QTableWidgetItem(row["name"]))
-            tbl.setItem(i, 1, QTableWidgetItem(f"{row['ref_e']:.1f}"))
-            tbl.setItem(i, 2, QTableWidgetItem(f"{row['ch']:.2f}"))
-            tbl.setItem(i, 3, QTableWidgetItem(f"{row['e_before']:.1f} ({row['err_before']:+.1f})"))
-            tbl.setItem(i, 4, QTableWidgetItem(f"{row['e_after']:.1f}"))
-            tbl.setItem(i, 5, QTableWidgetItem(f"{row['err_after']:+.2f}"))
-        layout.addWidget(tbl)
-
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("Apply and save"))
-        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("Cancel"))
-        buttons.accepted.connect(dlg.accept)
-        buttons.rejected.connect(dlg.reject)
-        layout.addWidget(buttons)
-
-        if dlg.exec() == QDialog.DialogCode.Accepted:
-            self.custom_cal_coeffs = (a0, a1, a2)
-            try:
-                os.makedirs(user_data_dir(), exist_ok=True)
-                with open(self._cal_path(), "w", encoding="utf-8") as f:
-                    json.dump(
-                        {
-                            "a0": a0,
-                            "a1": a1,
-                            "a2": a2,
-                            "degree": res["degree"],
-                            "rmse_after_kev": res["rmse_after"],
-                            "source": "Th-232 natural",
-                        },
-                        f,
-                        indent=2,
-                    )
-            except Exception as e:
-                QMessageBox.warning(self, tr("Warning"), tr("Could not save calibration.json: {e}", e=e))
-
-            self.last_energies = self._apply_custom_calibration(self.last_energies)
-            self.btn_reset_cal.setEnabled(True)
-            self.refresh_display(force_peaks=True)
+            os.makedirs(user_data_dir(), exist_ok=True)
+            with open(self._cal_path(), "w", encoding="utf-8") as f:
+                json.dump({**dict(zip(("a0", "a1", "a2"), found.coefficients)), "kind": found.kind,
+                           "sources": sorted({p.source for p in found.peaks}),
+                           "error_after_percent": found.error("after")}, f, indent=2)
+        except OSError as e:
+            QMessageBox.warning(self, tr("Warning"), tr("Could not save calibration.json: {e}", e=e))
+        self.last_energies = self._apply_custom_calibration(self.device_energies)
+        self.btn_reset_cal.setEnabled(True)
+        self.refresh_display(force_peaks=True)
 
     def reset_calibration(self):
         self.custom_cal_coeffs = None
@@ -1473,10 +1278,10 @@ class GammaSpecApp(QMainWindow):
                                                     "a .csv table")
         self.btn_export.clicked.connect(self.save_spectrum)
 
-        self.btn_cal_th = self.texts.label(self._side_button("calibrate"), "Calibrate with Th-232…")
-        self.texts.bind(self.btn_cal_th.setToolTip, "Adjusts the energy calibration using the peaks of natural Th-232 "
-                                                    "(238.6, 583.2, 911.2, 2614.5 keV)")
-        self.btn_cal_th.clicked.connect(self.calibrate_th232)
+        self.btn_calibrate = self.texts.label(self._side_button("calibrate"), "Calibrate with a source…")
+        self.texts.bind(self.btn_calibrate.setToolTip, "Corrects the energies with the lines of the sources being measured: "
+                                                    "Th-232, Ra-226, K-40, Cs-137, Co-60, Eu-152, Na-22 or Am-241")
+        self.btn_calibrate.clicked.connect(self.calibrate_energy)
         self.btn_reset_cal = self.texts.label(self._side_button("restore"), "Restore original calibration")
         self.texts.bind(self.btn_reset_cal.setToolTip, "Deletes calibration.json and goes back to the original "
                                                        "calibration of the Radiacode")
@@ -1637,7 +1442,7 @@ class GammaSpecApp(QMainWindow):
             (self.texts.label(QLabel(), "Spectrum"),
              (self.btn_open, self.btn_timed, self.btn_export, self.btn_compare, self.btn_share)),
             (self.texts.label(QLabel(), "Background"), (self.btn_side_measure_bg, self.btn_set_bg, self.btn_load_bg)),
-            (self.texts.label(QLabel(), "Calibration"), (self.btn_cal_th, self.btn_reset_cal)),
+            (self.texts.label(QLabel(), "Calibration"), (self.btn_calibrate, self.btn_reset_cal)),
         ))
         self._build_rate_page()
         self._build_spectrogram_page()
@@ -2173,7 +1978,7 @@ class GammaSpecApp(QMainWindow):
         self.opened_file, self.measured_at = spectrum.name, spectrum.measured_at
         self.lbl_file.setText(spectrum.name if spectrum.measured_at is None else
                               f"{spectrum.name} · {datetime.fromtimestamp(spectrum.measured_at):%Y-%m-%d %H:%M}")
-        self.btn_cal_th.setEnabled(False)
+        self.btn_calibrate.setEnabled(False)
         self.device_energies = self.last_energies = spectrum.energies
         self.spectrum_origin = (spectrum.serial or "", False)
         self.last_counts = spectrum.counts
@@ -2225,7 +2030,7 @@ class GammaSpecApp(QMainWindow):
         """A measurement replaces the spectrum of the file."""
         self.opened_file = ""
         self.lbl_file.clear()
-        self.btn_cal_th.setEnabled(True)
+        self.btn_calibrate.setEnabled(True)
         self._last_cpm = None
         self._show_rate()
         if self.background is not None:
@@ -2813,7 +2618,7 @@ class GammaSpecApp(QMainWindow):
         self.peak_fills.append(fill)
 
     def _background_energies(self):
-        """With the same device calibration, the custom Th-232 one is valid for the background too."""
+        """With the same device calibration, the custom one is valid for the background too."""
         bg = self.background
         return self._apply_custom_calibration(bg.energies) if bg.same_calibration(self.device_energies) else bg.energies
 
@@ -3104,6 +2909,7 @@ class GammaSpecApp(QMainWindow):
     # --- Verdict ---
     def _show_verdict(self, verdict, beta=None):
         """The answer in words: what there is, how sure it is and why. `beta`: the result of beta_excess."""
+        self._identified = [f.label for f in verdict.findings if not f.background]
         self.verdict_card.setVisible(self.bg_run is None)  # while the background is measured there is no sample
         names = lambda findings: ", ".join(label_name(f.label) for f in findings)
         level, reasons = "", []

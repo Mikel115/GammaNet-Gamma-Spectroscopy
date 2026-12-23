@@ -29,7 +29,7 @@ def detector_model(serial: str) -> str | None:
 def shared_spectrum(energies, counts, live_time_s, background=None, custom_calibration=None, app_version="",
                     serial="") -> dict:
     """
-    `energies` is the device's own calibration; `custom_calibration`, the Th-232 coefficients if there are any.
+    `energies` is the device's own calibration; `custom_calibration`, its coefficients if the user has made one.
     Only the model is taken from `serial`.
     """
     data = {"format": "gammanet-spectrum", "version": FORMAT_VERSION, "app_version": app_version,

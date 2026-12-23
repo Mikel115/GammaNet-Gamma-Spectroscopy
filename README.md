@@ -28,7 +28,7 @@ GammaNet is a desktop application that reads the gamma spectrum of a Radiacode o
 - Gives the five most likely sources according to the CNN, which distinguishes 30 classes: single isotopes, natural series (Th-232, U-238, Ra-226), purified uranium, and fission or activation mixtures.
 - Detects peaks and compares them with 196 gamma and X-ray lines from 51 labels (isotopes and artefacts).
 - Remembers your own background for each Radiacode and subtracts it, scaled by time. It can be measured in the app or loaded from a file.
-- Recalibrates the energy with a natural Th-232 sample.
+- Recalibrates the energy with Th-232, Ra-226, K-40, Cs-137, Co-60, Eu-152 or Na-22 sources.
 - Tells you when there is a new version and, on Windows, installs it.
 - Is available in English and Spanish.
 
@@ -131,7 +131,7 @@ Press **Open spectrum…** (Ctrl+O) and drag the file to the rectangle, or look 
 
 - The background is the one saved in the file or, if there is none, the one you have stored for the device with that serial number.
 - If the file does not say how long the measurement took, the background is not subtracted until you set the factor by hand.
-- A file is shown with its own calibration. The Th-232 one is only applied to live measurements.
+- A file is shown with its own calibration. The one you make in GammaNet is only applied to live measurements.
 - Opening a file stops reading the Radiacode, which keeps accumulating. Press **Connect USB** to go back to it.
 
 **Compare** draws another saved spectrum over the current one, scaled to the same measurement time (or to the same counts, if a time is unknown). If the background is being subtracted, it is subtracted from both.
@@ -161,11 +161,24 @@ It is stored for that serial number in your user configuration folder (`%APPDATA
 
 With a background, the plot and the rules use the subtracted spectrum. The CNN always gets the raw one, because subtracting gave more false positives in most of our short measurements. If it detects K-40 or a natural series whose peaks do not clearly exceed your background, the table says **background?**. In measurements under about a minute this also happens with real sources.
 
-### Th-232 calibration
+### Energy calibration
 
-With a live measurement of natural Th-232 on screen (not a saved file), open **Calibration** and choose **Calibrate with Th-232**. The app looks for the 238.6, 583.2, 911.2 and 2614.5 keV lines, and shows the error before and after so you can decide whether to apply it. It is saved in `calibration.json`, in the same folder as the settings; **Restore original calibration** removes it.
+With a live measurement of a known source on screen (not a saved file), open **Calibration**, choose **Calibrate with a source** and check the sources that you are measuring. The app looks for their lines and shows the error before and after, so you can decide whether to apply it. Each time it starts from the calibration of the device. It is saved in `calibration.json`, in the same folder as the settings; **Restore original calibration** removes it.
 
-Check it with another source: in our test it reduced the error with Th-232, but worsened three of the four lines measured in Ra-226.
+| Source | Lines (keV) |
+|---|---|
+| Th-232, with its daughters | 238.6, 583.2, 911.2, 2614.5 |
+| Ra-226, with its daughters | 186.2, 351.9, 609.3, 1120.3, 1764.5 |
+| Eu-152 | 121.8, 344.3, 778.9, 1408.0 |
+| Co-60 | 1173.2, 1332.5 |
+| Na-22 | 511.0, 1274.5 |
+| Cs-137 | 661.7 |
+| K-40 | 1460.8 |
+| Am-241, only together with another source | 59.5 |
+
+With lines from low energies to above 2000 keV (Th-232), a new curve is fitted. With fewer, the calibration of the device is kept and corrected with a straight line, or with a single factor. Two sources can be measured at the same time; the lines that they would hide from each other are not used.
+
+Do not expect it to be exact at all the energies: in our Radiacode 110 the peaks are up to 1.5% away from their energies, and not in the same direction, so no simple curve corrects them all. Measured with ten lines of Th-232, Ra-226 and K-40, the mean error went from 0.89% to 0.91% calibrating with Th-232, to 0.74% with Ra-226 and to 1.81% with K-40 alone. It is worth it if your lines are clearly displaced.
 
 ## Results
 
@@ -228,6 +241,7 @@ The main files in `gammanet/`:
 | `background.py` | Storage and use of the user's background, and peak detection |
 | `isotopes.py` | Line library and identification rules |
 | `cnn.py` | Runs the CNN with NumPy |
+| `calibration.py`, `calibration_dialog.py` | Energy calibration with known sources |
 | `model/` | Trained model, in the form the app reads, and its classes |
 | `verdict.py` | Verdict: joins the CNN and the peaks |
 | `spectra.py` | Reading and writing of spectrum files |

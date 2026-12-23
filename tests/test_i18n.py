@@ -37,7 +37,7 @@ class Translations(unittest.TestCase):
     def test_every_text_in_the_code_is_translated(self):
         nodes = []
         for name in ("app.py", "about.py", "spectra.py", "updater.py", "rate_page.py", "spectrogram_page.py",
-                     "open_dialog.py", "welcome.py"):
+                     "open_dialog.py", "welcome.py", "calibration_dialog.py"):
             with open(os.path.join(REPO, "gammanet", name), encoding="utf-8") as f:
                 nodes += ast.walk(ast.parse(f.read()))
         found = set()
