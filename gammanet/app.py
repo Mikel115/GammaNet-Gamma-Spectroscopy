@@ -48,7 +48,7 @@ from gammanet.sidebar import ICON_GAP, Sidebar, line_icon
 from gammanet.spectra import EXTENSIONS, Spectrum, read_spectra, write_rcspg, write_xml
 from gammanet.spectrogram import Recorder
 from gammanet.spectrogram_page import SpectrogramPage, clock
-from gammanet.verdict import MIN_COUNTS, judge
+from gammanet.verdict import MIN_COUNTS, judge, supported_isotopes
 from gammanet.welcome import WelcomeDialog
 from gammanet.theme import (
     C_BG, C_SURFACE, C_RAISED, C_BORDER, C_TEXT, C_TEXT_DIM, C_TEXT_OFF, C_ACCENT,
@@ -3026,8 +3026,10 @@ class GammaSpecApp(QMainWindow):
                 self._set_cell(self.ai_table, r, 2, ev_text)
 
         beta = beta_excess(energies, raw_counts, scaled_bg, bg_scale) if scaled_bg is not None else None
-        self._show_verdict(judge([(label, pct) for label, pct, _ in ai_preds], candidates, total_counts,
-                                 in_background, has_background=scaled_bg is not None, beta=beta is not None), beta)
+        verdict = judge([(label, pct) for label, pct, _ in ai_preds], candidates, total_counts,
+                        in_background, has_background=scaled_bg is not None, beta=beta is not None)
+        self._show_verdict(verdict, beta)
+        supported = supported_isotopes(verdict)
 
         top_candidates = candidates[:5] if enough else []
         self.cand_table.setRowCount(len(top_candidates))
@@ -3046,7 +3048,7 @@ class GammaSpecApp(QMainWindow):
             e_val = energies[idx]
             c_val = int(counts[idx])
             y_pos = np.log10(display_counts[idx]) if is_log else display_counts[idx]
-            match = identify_peak(e_val, candidate_scores=candidate_scores)
+            match = identify_peak(e_val, candidate_scores=candidate_scores, supported=supported)
 
             self._set_cell(self.table, row, 0, f"{e_val:.1f}")
             self._set_cell(self.table, row, 1, f"{c_val:,}")

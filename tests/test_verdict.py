@@ -5,7 +5,8 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from gammanet.verdict import judge  # noqa: E402
+from gammanet.isotopes import identify_peak, score_isotopes  # noqa: E402
+from gammanet.verdict import judge, supported_isotopes  # noqa: E402
 
 
 def peaks(**confidences):
@@ -51,6 +52,41 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(judge([("K-40", 99.0)], [], 20000, ["K-40"], True, beta=True).state, "beta")
         self.assertEqual(judge([("Cs-137", 99.0)], [], 20000, has_background=True, beta=True).state, "beta")
         self.assertEqual(judge([], [], 4999, has_background=True, beta=True).state, "few")
+
+
+class PeakLabels(unittest.TestCase):
+    """The label of a peak cannot contradict the result. Peaks (keV: height) taken from the real spectra."""
+    THORIUM = {65.4: 1774, 241.7: 1000, 334.9: 286, 582.4: 152, 917.6: 71}
+
+    @staticmethod
+    def labels(peaks, *classes, counts=20000):
+        candidates = score_isotopes(list(peaks), list(peaks.values()))
+        supported = supported_isotopes(judge([(c, 99.0) for c in classes], candidates, counts))
+        scores = {c["isotope"]: c["confidence"] for c in candidates}
+        matches = [identify_peak(e, candidate_scores=scores, supported=supported) for e in peaks]
+        return [m and m[0] for m in matches]
+
+    def test_thorium(self):  # the first one, X-rays of the tungsten of the rod, was labelled Ir-192
+        labels = self.labels(self.THORIUM, "Serie Th-232")
+        self.assertIsNone(labels[0])
+        self.assertEqual(labels[1:], ["Pb-212", "Ac-228", "Tl-208", "Ac-228"])
+
+    def test_radium(self):  # they were labelled Zr-95 (751) and Zn-65 (1113)
+        peaks = {241.7: 500, 295.6: 700, 352.2: 1000, 607.8: 500, 751.1: 60, 1113.5: 60}
+        self.assertEqual(self.labels(peaks, "Serie Ra-226"), ["Pb-214"] * 3 + ["Bi-214"] * 3)
+
+    def test_the_isotopes_of_the_result_go_first(self):
+        self.assertEqual(self.labels({751.1: 500}, "Fallout (Fisión persistente)"), ["Zr-95"])
+        self.assertEqual(self.labels({65.4: 500, 315.0: 900, 468.0: 400}, "Ir-192"), ["Ir-192"] * 3)
+        self.assertEqual(self.labels({60.0: 9000, **self.THORIUM}, "Serie Th-232", "Am-241")[0], "Am-241")
+
+    def test_the_natural_background_is_always_possible(self):
+        self.assertEqual(self.labels({661.0: 900, 1460.0: 100}, "Cs-137"), ["Cs-137", "K-40"])
+
+    def test_without_a_result_the_peaks_decide(self):
+        self.assertEqual(self.labels({661.0: 900}), ["Cs-137"])
+        self.assertEqual(self.labels({661.0: 900}, "Cs-137", counts=1000), ["Cs-137"])
+        self.assertNotIn("Ir-192", self.labels(self.THORIUM))  # 9% of confidence
 
 
 if __name__ == "__main__":

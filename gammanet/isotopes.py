@@ -515,13 +515,43 @@ def score_isotopes(peak_energies, peak_counts=None, tolerance_kev: float | None 
     return results
 
 
-def identify_peak(energy_kev: float, tolerance_kev: float | None = None, candidate_scores: dict | None = None):
+# Confidence of score_isotopes from which an isotope counts as seen in the peaks
+PEAK_CONFIDENCE = 40.0
+# They can label a peak whatever the result says: the natural background is in every spectrum, and the artefacts
+# are not a source. Ra-224 is left out because its line is hidden under that of Pb-212, much stronger
+_NATURAL = {"K-40"}.union(*DECAY_CHAINS.values()) - {"Ra-224"}
+_ARTEFACTS = {"Aniq. e+e-", "Pb X-ray"}
+# The isotopes of the result are known to be there, so their lines can be somewhat further from the peak than in
+# _default_tolerance (0.022): in a real Ra-226 spectrum, the 768 keV line of Bi-214 appears at 751 keV
+SUPPORTED_TOLERANCE = 0.03
+
+
+def _closest_line(energy_kev, tol, isotopes, scores):
+    best_match = None
+    best_rank = float("-inf")
+    for iso, line_e, desc in ((i, e, d) for i, lines in _RULE_LINES.items() for e, _, d in lines):
+        diff = abs(energy_kev - line_e)
+        if diff <= tol and (isotopes is None or iso in isotopes):
+            rank = 1.0 - (diff / max(tol, 1e-6)) + 0.90 * (scores.get(iso, 0.0) / 100.0)
+            if rank > best_rank:
+                best_rank = rank
+                best_match = (iso, line_e, desc, diff)
+    return best_match
+
+
+def identify_peak(energy_kev: float, tolerance_kev: float | None = None, candidate_scores: dict | None = None,
+                  supported: set | None = None):
     """
     Find the most likely gamma line for `energy_kev`.
 
     If `candidate_scores` is given (a dict `{isotope: confidence}` obtained from
     `score_isotopes`), it breaks ties and favours isotopes with several confirmed lines
-    or consistency within a natural chain (e.g. Tl-208 versus Cs-134 at ~575 keV).
+    or consistency within a natural chain (e.g. Tl-208 versus Cs-134 at ~575 keV). Isotopes
+    below PEAK_CONFIDENCE are left out: the rest of the spectrum does not show them.
+
+    `supported` is the set of isotopes of the result (`verdict.supported_isotopes`), or None if there is no
+    result. They go first, whatever their confidence. Of the rest, only the natural background and the
+    artefacts can label a peak, so that no label contradicts the result.
 
     Returns a tuple:
         (isotope, reference_energy, description, abs_difference)
@@ -530,19 +560,16 @@ def identify_peak(energy_kev: float, tolerance_kev: float | None = None, candida
     if energy_kev < MIN_PEAK_KEV:
         return None
     tol = _default_tolerance(energy_kev) if tolerance_kev is None else tolerance_kev
-    best_match = None
-    best_rank = float("-inf")
-
-    for iso, line_e, desc in ((i, e, d) for i, lines in _RULE_LINES.items() for e, _, d in lines):
-        diff = abs(energy_kev - line_e)
-        if diff <= tol:
-            prox = 1.0 - (diff / max(tol, 1e-6))
-            iso_bonus = 0.0
-            if candidate_scores and iso in candidate_scores:
-                iso_bonus = 0.90 * (candidate_scores[iso] / 100.0)
-            rank = prox + iso_bonus
-            if rank > best_rank:
-                best_rank = rank
-                best_match = (iso, line_e, desc, diff)
-
-    return best_match
+    scores = candidate_scores or {}
+    if supported:
+        wide = max(tol, min(28.0, SUPPORTED_TOLERANCE * energy_kev)) if tolerance_kev is None else tol
+        match = _closest_line(energy_kev, wide, supported, scores)
+        if match:
+            return match
+    allowed = None
+    if candidate_scores is not None or supported is not None:
+        allowed = {iso for iso, confidence in scores.items() if confidence >= PEAK_CONFIDENCE}
+        if supported is not None:
+            allowed &= _NATURAL
+        allowed |= _ARTEFACTS
+    return _closest_line(energy_kev, tol, allowed, scores)
