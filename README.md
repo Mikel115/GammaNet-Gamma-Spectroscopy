@@ -163,7 +163,7 @@ With a background, the plot and the rules use the subtracted spectrum. The CNN a
 
 ### Energy calibration
 
-With a live measurement of a known source on screen (not a saved file), open **Calibration**, choose **Calibrate with a source** and check the sources that you are measuring. The app looks for their lines and shows the error before and after, so you can decide whether to apply it. Each time it starts from the calibration of the device. It is saved in `calibration.json`, in the same folder as the settings; **Restore original calibration** removes it.
+With a live measurement of a known source on screen (not a saved file), open **Calibration**, then **Calibrate with a source**, and choose the one that you are measuring. The app looks for its lines and shows the error before and after, so you can decide whether to apply it. Each time it starts from the calibration of the device. It is saved in `calibration.json`, in the same folder as the settings; **Restore original calibration** removes it.
 
 | Source | Lines (keV) |
 |---|---|
@@ -174,9 +174,8 @@ With a live measurement of a known source on screen (not a saved file), open **C
 | Na-22 | 511.0, 1274.5 |
 | Cs-137 | 661.7 |
 | K-40 | 1460.8 |
-| Am-241, only together with another source | 59.5 |
 
-With lines from low energies to above 2000 keV (Th-232), a new curve is fitted. With fewer, the calibration of the device is kept and corrected with a straight line, or with a single factor. Two sources can be measured at the same time; the lines that they would hide from each other are not used.
+With lines from low energies to above 2000 keV (Th-232), a new curve is fitted. With fewer, the calibration of the device is kept and corrected with a straight line, or with a single factor.
 
 Do not expect it to be exact at all the energies: in our Radiacode 110 the peaks are up to 1.5% away from their energies, and not in the same direction, so no simple curve corrects them all. Measured with ten lines of Th-232, Ra-226 and K-40, the mean error went from 0.89% to 0.91% calibrating with Th-232, to 0.74% with Ra-226 and to 1.81% with K-40 alone. It is worth it if your lines are clearly displaced.
 

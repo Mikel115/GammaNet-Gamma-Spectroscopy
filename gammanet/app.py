@@ -238,6 +238,20 @@ QPushButton#sideButton {{
 QPushButton#sideButton:hover:enabled {{ background-color: #2a323d; }}
 QPushButton#sideButton:focus {{ border-color: {C_ACCENT}; }}
 QPushButton#sideButton:checked {{ background-color: #17365a; color: #a9d0fa; }}
+QRadioButton {{ spacing: 8px; }}
+QRadioButton::indicator {{
+    width: 12px;
+    height: 12px;
+    border: 2px solid #6b7684;
+    border-radius: 8px;
+}}
+QRadioButton::indicator:hover, QRadioButton::indicator:focus {{ border-color: {C_ACCENT}; }}
+QRadioButton::indicator:checked {{
+    width: 6px;
+    height: 6px;
+    border: 5px solid {C_ACCENT};
+    background-color: #ffffff;
+}}
 QMenu {{
     background-color: {C_RAISED};
     border: 1px solid {C_BORDER};
@@ -1279,8 +1293,8 @@ class GammaSpecApp(QMainWindow):
         self.btn_export.clicked.connect(self.save_spectrum)
 
         self.btn_calibrate = self.texts.label(self._side_button("calibrate"), "Calibrate with a source…")
-        self.texts.bind(self.btn_calibrate.setToolTip, "Corrects the energies with the lines of the sources being measured: "
-                                                    "Th-232, Ra-226, K-40, Cs-137, Co-60, Eu-152, Na-22 or Am-241")
+        self.texts.bind(self.btn_calibrate.setToolTip, "Corrects the energies with the lines of the source being measured: "
+                                                    "Th-232, Ra-226, K-40, Cs-137, Co-60, Eu-152 or Na-22")
         self.btn_calibrate.clicked.connect(self.calibrate_energy)
         self.btn_reset_cal = self.texts.label(self._side_button("restore"), "Restore original calibration")
         self.texts.bind(self.btn_reset_cal.setToolTip, "Deletes calibration.json and goes back to the original "

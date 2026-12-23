@@ -269,17 +269,15 @@ ES = {
     "Counts per minute": "Cuentas por minuto",
     "Energy calibration": "Calibración de energía",
     "There is no spectrum to calibrate.": "No hay ningún espectro cargado para calibrar.",
-    "Choose only the sources that you are measuring:": "Elige solo las fuentes que estás midiendo:",
-    "Source": "Fuente",
+    "Choose the source that you are measuring:": "Elige la fuente que estás midiendo:",
     "Line (keV)": "Línea (keV)",
     "not found": "no encontrada",
-    "No line above 500 keV is clear enough. Measure for longer or nearer. Am-241 is only useful together with another source.":
-        "Ninguna línea por encima de 500 keV se ve con claridad. Mide durante más tiempo o más cerca. El Am-241 solo "
-        "sirve junto con otra fuente.",
+    "No line above 500 keV is clear enough. Measure for longer or nearer.":
+        "Ninguna línea por encima de 500 keV se ve con claridad. Mide durante más tiempo o más cerca.",
     "Mean error of these lines: {before} % before, {after} % after.":
         "Error medio de estas líneas: {before} % antes, {after} % después.",
-    "These peaks do not fit well with the sources chosen: check them before applying it.":
-        "Estos picos no encajan bien con las fuentes elegidas: compruébalas antes de aplicarla.",
+    "These peaks do not fit well with the source chosen: check it before applying it.":
+        "Estos picos no encajan bien con la fuente elegida: compruébala antes de aplicarla.",
     "With so few lines, all the energies are corrected by the same factor. Those far from the lines may get worse.":
         "Con tan pocas líneas, todas las energías se corrigen con el mismo factor. Las que estén lejos de esas líneas "
         "pueden empeorar.",
@@ -333,9 +331,9 @@ ES = {
         "La calibración de este espectro no cabe en un .xml de Radiacode. Guárdalo como .csv.",
     "Calibration": "Calibración",
     "Calibrate with a source…": "Calibrar con una fuente…",
-    "Corrects the energies with the lines of the sources being measured: Th-232, Ra-226, K-40, Cs-137, Co-60, Eu-152, Na-22 or Am-241":
-        "Corrige las energías con las líneas de las fuentes que se están midiendo: Th-232, Ra-226, K-40, Cs-137, Co-60, "
-        "Eu-152, Na-22 o Am-241",
+    "Corrects the energies with the lines of the source being measured: Th-232, Ra-226, K-40, Cs-137, Co-60, Eu-152 or Na-22":
+        "Corrige las energías con las líneas de la fuente que se está midiendo: Th-232, Ra-226, K-40, Cs-137, Co-60, "
+        "Eu-152 o Na-22",
     "Restore original calibration": "Restaurar calibración original",
     "Deletes calibration.json and goes back to the original calibration of the Radiacode":
         "Elimina calibration.json y vuelve a la calibración original del Radiacode",
