@@ -93,3 +93,14 @@ def supported_isotopes(verdict):
     if verdict.state not in ("found", "background"):
         return None
     return set().union(*(CLASS_ISOTOPES.get(f.label, {f.label}) for f in verdict.findings))
+
+
+def shown_candidates(candidates, matches, supported):
+    """
+    Candidates of the rules for the table: with a result, only its isotopes and those that label a peak. The rest match
+    lines by coincidence. `matches`: what identify_peak gives for each peak. `supported`: see supported_isotopes.
+    """
+    if supported is None:
+        return candidates
+    shown = supported | {match[0] for match in matches if match}
+    return [c for c in candidates if c["isotope"] in shown]
