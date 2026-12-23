@@ -48,7 +48,7 @@ from gammanet.sidebar import ICON_GAP, Sidebar, line_icon
 from gammanet.spectra import EXTENSIONS, Spectrum, read_spectra, write_rcspg, write_xml
 from gammanet.spectrogram import Recorder
 from gammanet.spectrogram_page import SpectrogramPage, clock
-from gammanet.verdict import judge
+from gammanet.verdict import MIN_COUNTS, judge
 from gammanet.welcome import WelcomeDialog
 from gammanet.theme import (
     C_BG, C_SURFACE, C_RAISED, C_BORDER, C_TEXT, C_TEXT_DIM, C_TEXT_OFF, C_ACCENT,
@@ -3003,7 +3003,10 @@ class GammaSpecApp(QMainWindow):
                 chain_evidence[chain_name] = ", ".join(hits)
 
         # The network was trained with background included: it always gets the raw spectrum
-        ai_preds = self._predict_cnn(energies, raw_counts)
+        # and it is not asked until there are enough counts, because before that its answer is mostly noise
+        total_counts = float(np.sum(raw_counts))
+        enough = total_counts >= MIN_COUNTS
+        ai_preds = self._predict_cnn(energies, raw_counts) if enough else []
         self.ai_table.setRowCount(len(ai_preds))
         in_background = []
         for r, (label, prob_pct, ev_fallback) in enumerate(ai_preds):
@@ -3023,10 +3026,10 @@ class GammaSpecApp(QMainWindow):
                 self._set_cell(self.ai_table, r, 2, ev_text)
 
         beta = beta_excess(energies, raw_counts, scaled_bg, bg_scale) if scaled_bg is not None else None
-        self._show_verdict(judge([(label, pct) for label, pct, _ in ai_preds], candidates, float(np.sum(raw_counts)),
+        self._show_verdict(judge([(label, pct) for label, pct, _ in ai_preds], candidates, total_counts,
                                  in_background, has_background=scaled_bg is not None, beta=beta is not None), beta)
 
-        top_candidates = candidates[:5]
+        top_candidates = candidates[:5] if enough else []
         self.cand_table.setRowCount(len(top_candidates))
         for r, cand in enumerate(top_candidates):
             iso_name = cand["isotope"]
@@ -3104,7 +3107,7 @@ class GammaSpecApp(QMainWindow):
         if verdict.state == "few":
             title = tr("Not enough counts yet")
         elif verdict.state == "nothing":
-            title = tr("No source identified")
+            title = tr("Nothing identified yet") if verdict.missing_counts else tr("No source identified")
             reasons.append(tr("The neural network does not recognise anything with a probability of 50% or more."))
         elif verdict.state == "beta":
             title = tr("Possible pure β emitter")
@@ -3140,8 +3143,10 @@ class GammaSpecApp(QMainWindow):
             wait = ""
             if self.worker is not None and self._last_cpm:
                 wait = f" (≈ {clock(verdict.missing_counts / self._last_cpm * 60)})"
-            reasons.append(tr("{n} more counts are needed for a reliable result{wait}.",
-                              n=self._number(verdict.missing_counts), wait=wait))
+            n = self._number(verdict.missing_counts)
+            reasons.append(tr("{n} more counts are needed for a first result{wait}.", n=n, wait=wait)
+                           if verdict.state == "few" else
+                           tr("{n} more counts are needed for a reliable result{wait}.", n=n, wait=wait))
         beta_seen = verdict.state == "beta"  # nothing is identified: it must not look like an isotope
         self.lbl_verdict_title.setText(tr("Excess without gamma peaks") if beta_seen
                                        else tr("Identified isotope(s)"))

@@ -17,8 +17,8 @@ class VerdictTest(unittest.TestCase):
         return [(f.label, f.level) for f in verdict.findings]
 
     def test_nothing_is_said_with_few_counts(self):
-        verdict = judge([("Cs-137", 99.0)], peaks(Cs_137=90), 999)
-        self.assertEqual((verdict.state, verdict.findings, verdict.missing_counts), ("few", [], 9001))
+        verdict = judge([("Cs-137", 99.0)], peaks(Cs_137=90), 4999)
+        self.assertEqual((verdict.state, verdict.findings, verdict.missing_counts), ("few", [], 1))
 
     def test_the_peaks_raise_the_confidence(self):
         self.assertEqual(self.levels(judge([("Cs-137", 99.0)], peaks(Cs_137=90), 20000)), [("Cs-137", "high")])
@@ -26,7 +26,7 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(self.levels(judge([("Cs-137", 60.0)], [], 20000)), [("Cs-137", "low")])
 
     def test_the_counts_limit_it(self):
-        for counts, level in ((2000, "low"), (5000, "medium"), (10000, "high")):
+        for counts, level in ((5000, "medium"), (19999, "medium"), (20000, "high")):
             self.assertEqual(self.levels(judge([("Cs-137", 99.0)], peaks(Cs_137=90), counts)), [("Cs-137", level)])
 
     def test_the_peaks_alone_do_not_name_a_source(self):
@@ -50,7 +50,7 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(judge([("Cs-137", 3.0)], [], 20000, has_background=True, beta=True).state, "beta")
         self.assertEqual(judge([("K-40", 99.0)], [], 20000, ["K-40"], True, beta=True).state, "beta")
         self.assertEqual(judge([("Cs-137", 99.0)], [], 20000, has_background=True, beta=True).state, "beta")
-        self.assertEqual(judge([], [], 999, has_background=True, beta=True).state, "few")
+        self.assertEqual(judge([], [], 4999, has_background=True, beta=True).state, "few")
 
 
 if __name__ == "__main__":

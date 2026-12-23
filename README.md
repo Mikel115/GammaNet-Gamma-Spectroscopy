@@ -79,7 +79,7 @@ python main.py
 
 1. Press **Connect USB**. Without a detector, open a [saved spectrum](#saved-spectra), or press **Simulation** to try the app.
 2. Measure your own background the first time (see [below](#your-own-background)). The app loads it by itself whenever you connect that Radiacode.
-3. Place the sample and let counts accumulate. Below about 10,000 counts, the results are unreliable.
+3. Place the sample and let counts accumulate. The first result comes at 5,000 counts, and below about 20,000 the results are unreliable.
 4. Read the verdict above the plot: what there is, how sure it is and why. The tables on the right have the details.
 
 **Clear** also erases the spectrum accumulated in the Radiacode. Save it first if you want to keep it.
@@ -92,11 +92,11 @@ The button with three lines, in the top left corner, shows and hides the side ba
 
 It joins the neural network and the peaks. The network decides, because it makes far fewer mistakes than the peak rules in the [benchmark](bench/README.md), and the peaks confirm it:
 
-- **High**: the network gives at least 80%, the peaks support it and there are at least 10,000 counts.
-- **Medium**: one of the two is missing, or there are between 3,000 and 10,000 counts.
-- **Low**: both are missing, or there are fewer than 3,000 counts.
+- **High**: the network gives at least 80%, the peaks support it and there are at least 20,000 counts.
+- **Medium**: one of the two is missing, or there are fewer than 20,000 counts.
+- **Low**: both are missing.
 
-Below 1,000 counts it says nothing. It also says how many counts are missing, and whether what it sees may be just the natural background.
+Below 5,000 counts it says nothing, so a weak sample takes several minutes and a strong one takes seconds. It also says how many counts are missing, and whether what it sees may be just the natural background.
 
 ### Possible pure β emitter
 

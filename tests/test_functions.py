@@ -377,6 +377,21 @@ class Window(unittest.TestCase):
             self.assertIn("Cs-137", w.lbl_verdict.text())
             self.assertIn(text, w.lbl_level.text())
 
+    def test_nothing_is_predicted_until_there_are_enough_counts(self):
+        w = self.window
+        shape = 2000 * np.exp(-0.5 * ((E - 661.7) / 22) ** 2) + 60 * np.exp(-E.clip(0) / 300)
+        for total, rows, title in ((4500, 0, "Not enough counts yet"), (5500, 5, "Cs-137")):
+            w.on_new_spectrum(E, np.round(shape * total / shape.sum()), 60.0)
+            w.refresh_display(force_peaks=True)
+            self.assertEqual((w.ai_table.rowCount(), w.lbl_verdict.text()), (rows, i18n.tr(title)))
+            self.assertEqual(w.cand_table.rowCount() > 0, rows > 0)
+
+    def test_seeing_nothing_is_not_final_with_few_counts(self):
+        w = self.window
+        for total, title in ((5000, "Nothing identified yet"), (20000, "No source identified")):
+            w._show_verdict(judge([], [], total))
+            self.assertEqual(w.lbl_verdict.text(), i18n.tr(title))
+
     def test_beta_does_not_look_like_an_isotope(self):
         w = self.window
         w._show_verdict(judge([], [], 20000, has_background=True, beta=True), 0.84)
