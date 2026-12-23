@@ -518,8 +518,8 @@ def score_isotopes(peak_energies, peak_counts=None, tolerance_kev: float | None 
 # Confidence of score_isotopes from which an isotope counts as seen in the peaks
 PEAK_CONFIDENCE = 40.0
 # They can label a peak whatever the result says: the natural background is in every spectrum, and the artefacts
-# are not a source
-_NATURAL = {"K-40"}.union(*DECAY_CHAINS.values())
+# are not a source. Ra-224 is left out because its line is hidden under that of Pb-212, much stronger
+_NATURAL = {"K-40"}.union(*DECAY_CHAINS.values()) - {"Ra-224"}
 _ARTEFACTS = {"Aniq. e+e-", "Pb X-ray"}
 # The isotopes of the result are known to be there, so their lines can be somewhat further from the peak than in
 # _default_tolerance (0.022): in a real Ra-226 spectrum, the 768 keV line of Bi-214 appears at 751 keV

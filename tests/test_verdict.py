@@ -69,7 +69,7 @@ class PeakLabels(unittest.TestCase):
     def test_thorium(self):  # the first one, X-rays of the tungsten of the rod, was labelled Ir-192
         labels = self.labels(self.THORIUM, "Serie Th-232")
         self.assertIsNone(labels[0])
-        self.assertEqual(labels[2:], ["Ac-228", "Tl-208", "Ac-228"])
+        self.assertEqual(labels[1:], ["Pb-212", "Ac-228", "Tl-208", "Ac-228"])
 
     def test_radium(self):  # they were labelled Zr-95 (751) and Zn-65 (1113)
         peaks = {241.7: 500, 295.6: 700, 352.2: 1000, 607.8: 500, 751.1: 60, 1113.5: 60}

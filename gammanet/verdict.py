@@ -24,9 +24,10 @@ CONFIRMED_BY = {
     "Serie U-238": {"Th-234", "Pa-234m", "Ra-226", "Pb-214", "Bi-214"},
     "Uranio purificado (sin Ra)": {"Th-234", "Pa-234m", "U-235"},
 }
-# Isotopes that each of those classes contains, as in the training: any of them can be behind a peak
+# Isotopes that each of those classes contains, as in the training: any of them can be behind a peak. Except Ra-224:
+# its line cannot be told apart from that of Pb-212, which is about 11 times stronger in the series
 CLASS_ISOTOPES = {
-    "Serie Th-232": DECAY_CHAINS["Th-232"],
+    "Serie Th-232": DECAY_CHAINS["Th-232"] - {"Ra-224"},
     "Serie Ra-226": {"Ra-226", "Pb-214", "Bi-214", "Pb-210"},
     "Serie U-238": DECAY_CHAINS["U-238"] | {"U-235"},
     "Uranio purificado (sin Ra)": {"Th-234", "Pa-234m", "U-235"},
