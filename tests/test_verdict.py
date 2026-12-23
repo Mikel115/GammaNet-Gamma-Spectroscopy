@@ -6,7 +6,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from gammanet.isotopes import identify_peak, score_isotopes  # noqa: E402
-from gammanet.verdict import judge, supported_isotopes  # noqa: E402
+from gammanet.verdict import judge, shown_candidates, supported_isotopes  # noqa: E402
 
 
 def peaks(**confidences):
@@ -87,6 +87,14 @@ class PeakLabels(unittest.TestCase):
         self.assertEqual(self.labels({661.0: 900}), ["Cs-137"])
         self.assertEqual(self.labels({661.0: 900}, "Cs-137", counts=1000), ["Cs-137"])
         self.assertNotIn("Ir-192", self.labels(self.THORIUM))  # 9% of confidence
+
+    def test_the_table_agrees_with_the_labels(self):
+        candidates = peaks(Ra_224=99, Ac_228=88, Pb_212=75, La_140=51, K_40=60)
+        matches = [("Pb-212", 238.6, "", 3.1), ("K-40", 1460.8, "", 1.0), None]
+        supported = supported_isotopes(judge([("Serie Th-232", 99.0)], candidates, 20000))
+        shown = [c["isotope"] for c in shown_candidates(candidates, matches, supported)]
+        self.assertEqual(shown, ["Ac-228", "Pb-212", "K-40"])
+        self.assertEqual(shown_candidates(candidates, matches, None), candidates)
 
 
 if __name__ == "__main__":
