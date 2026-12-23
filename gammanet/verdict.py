@@ -8,13 +8,14 @@ such as Ra-226, they match isotopes that are not there.
 import math
 from dataclasses import dataclass, field
 
+from gammanet.isotopes import DECAY_CHAINS, PEAK_CONFIDENCE
+
 # Total counts, background included. A strong sample reaches them in seconds and a weak one in several minutes, so they
 # also set the time. Chosen by diluting real spectra of radium, thorium and uranium in a real background.
 MIN_COUNTS = 5000         # below, nothing is said
 RELIABLE_COUNTS = 20000   # below, the confidence is never high, and seeing nothing is not a final answer
 SEEN_PCT = 50.0           # probability from which the network says that something is there
 SURE_PCT = 80.0
-PEAK_CONFIDENCE = 40.0    # confidence of the rules from which an isotope confirms the network
 NATURAL = {"K-40", "Serie Th-232", "Serie Ra-226", "Serie U-238"}
 # Isotopes whose peaks confirm a class that is not just one isotope
 CONFIRMED_BY = {
@@ -22,6 +23,17 @@ CONFIRMED_BY = {
     "Serie Ra-226": {"Ra-226", "Pb-214", "Bi-214"},
     "Serie U-238": {"Th-234", "Pa-234m", "Ra-226", "Pb-214", "Bi-214"},
     "Uranio purificado (sin Ra)": {"Th-234", "Pa-234m", "U-235"},
+}
+# Isotopes that each of those classes contains, as in the training: any of them can be behind a peak
+CLASS_ISOTOPES = {
+    "Serie Th-232": DECAY_CHAINS["Th-232"],
+    "Serie Ra-226": {"Ra-226", "Pb-214", "Bi-214", "Pb-210"},
+    "Serie U-238": DECAY_CHAINS["U-238"] | {"U-235"},
+    "Uranio purificado (sin Ra)": {"Th-234", "Pa-234m", "U-235"},
+    "Fallout (Fisión reciente)": {"I-131", "Te-132", "I-132", "Mo-99", "Tc-99m", "Ba-140", "La-140", "Xe-133",
+                                  "Ru-103", "Ce-141"},
+    "Fallout (Fisión persistente)": {"Cs-137", "Cs-134", "Zr-95", "Nb-95", "Ru-106", "Ce-144", "Sb-125"},
+    "Activación / Material fisible": {"Co-60", "Mn-54", "Eu-152", "Eu-154", "U-235", "Am-241", "Pu-239"},
 }
 LEVELS = ("low", "medium", "high")
 
@@ -73,3 +85,10 @@ def judge(predictions, candidates, total_counts, in_background=(), has_backgroun
         return Verdict("nothing", missing_counts=missing)
     findings.sort(key=lambda f: (f.background, -LEVELS.index(f.level), -round(f.probability / 10), f.label in NATURAL))
     return Verdict("background" if all(f.background for f in findings) else "found", findings, missing)
+
+
+def supported_isotopes(verdict):
+    """Isotopes that the result contains, for the labels of the peaks (see identify_peak). None if there is no result."""
+    if verdict.state not in ("found", "background"):
+        return None
+    return set().union(*(CLASS_ISOTOPES.get(f.label, {f.label}) for f in verdict.findings))
