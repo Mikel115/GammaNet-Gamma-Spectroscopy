@@ -186,7 +186,7 @@ class Window(Files):
         self.assertEqual(w.lbl_cpm_value.text(), f"{CS137.sum() / 10:,.0f}")
         self.assertIn("My background", w.lbl_bg_info.text())
         self.assertIsNone(B.load_background("TEST-1"))  # only for this spectrum
-        self.assertFalse(w.btn_cal_th.isEnabled())
+        self.assertFalse(w.btn_calibrate.isEnabled())
         # The next one has no background of its own: that of the previous file is not used
         self.open("b.xml", xml(result()))
         self.assertIsNone(w.background)
@@ -209,7 +209,7 @@ class Window(Files):
         self.messages.information.assert_called_once()
         w.on_new_spectrum(ENERGIES, CS137, 600.0)  # a measurement goes back to normal
         np.testing.assert_allclose(w._get_effective_counts(), (CS137 - 0.7).clip(0), atol=1e-3)
-        self.assertEqual((w.opened_file, w.lbl_file.text(), w.btn_cal_th.isEnabled()), ("", "", True))
+        self.assertEqual((w.opened_file, w.lbl_file.text(), w.btn_calibrate.isEnabled()), ("", "", True))
 
     def test_a_measurement_in_progress_does_not_replace_the_file(self):
         w = self.window
