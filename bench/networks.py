@@ -21,7 +21,7 @@ import public_spectra  # noqa: E402
 from gammanet.network import Network  # noqa: E402
 from gammanet.spectra import read_spectra  # noqa: E402
 
-RA, U = public_spectra.RA, public_spectra.U
+RA, U, BETA = public_spectra.RA, public_spectra.U, "Emisor beta puro (Sr-90)"
 NATURAL = {"K-40", "Serie Th-232", RA, U}
 COUNTS = (1000, 3000, 10000, 30000, 100000)
 
@@ -30,7 +30,10 @@ def own_cases():
     """Our own spectra, which are not in the repository: (name, spectrum, truths, acceptable, background)."""
     folder = os.path.join(BENCH_DIR, "data")
     files = {"Thorium rod": ("Thorium-232.xml", ("Serie Th-232",)), "Radium": ("Radium-226.xml", ({RA, U},)),
-             "Uranium glass": ("Uranio.xml", (public_spectra.PURIFIED,)), "Background": ("Fondo.xml", ())}
+             "Uranium glass": ("Uranio.xml", (public_spectra.PURIFIED,)), "Background": ("Fondo.xml", ()),
+             "Uranium glass, 2": ("GammaNet_2026-12-22_13-39-34.xml", (public_spectra.PURIFIED,)),
+             "Sr-90": ("GammaNet_2026-12-22_14-51-44.xml", (BETA,)),
+             "Sr-90, 1 cm of plastic": ("GammaNet_2026-12-22_15-22-34.xml", (BETA,))}
     background = os.path.join(folder, "Fondo.xml")
     if not os.path.exists(background):
         return []
