@@ -1,7 +1,7 @@
 """
 Sensitivity of a network with simulated spectra of one source: how often it names the source and something else.
 
-    python bench/simulated.py network.npz [--minutes 10] [--detector 0] [--limits]
+    python bench/simulated.py network.npz [--minutes 10] [--detector 1] [--limits]
 
 The spectra come from the simulator of the training, with other scenes. --limits uses mixtures at random, as in the
 training, to choose the probability from which a class is named. Needs PyTorch.
@@ -61,12 +61,12 @@ def show(result, excess=EXCESS):
             f"{'%3.0f /%3.0f' % (100 * np.nanmean(rows[:, i, 0]), 100 * rows[:, i, 1].mean()):>12s}" for i in range(rows.shape[1])))
 
 
-def limits(predict, simulator, n=65536, batch=2048):
+def limits(predict, simulator, detector=None, n=65536, batch=2048):
     """What is right and wrong for each limit of the probability, and whether the probabilities mean what they say."""
     p, y, known, counts, excess = [], [], [], [], []
     for _ in range(n // batch):
         simulator.refresh(scenes=8)
-        b = simulator.batch(batch)
+        b = simulator.batch(batch, detector)
         p.append(predict(b))
         y.append(b.labels.cpu().numpy() > 0)
         known.append(b.factor.cpu().numpy() > 0)
@@ -101,16 +101,16 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("network")
     p.add_argument("--minutes", type=float, default=10.0)
-    p.add_argument("--detector", type=int, default=0, help="0: Radiacode 110; 1: 101, 102 and 103; 2: 103G")
+    p.add_argument("--detector", type=int, help="0: Radiacode 110; 1: 101, 102 and 103; 2: 103G. By default, 0, and with --limits all of them")
     p.add_argument("--spectra", type=int, default=128, help="of each class and excess")
     p.add_argument("--limits", action="store_true")
     args = p.parse_args()
     device = "cuda" if torch.cuda.is_available() else "cpu"
     simulator, predict = Simulator(device, 4242, scenes=8, backgrounds=48), Predictor(args.network, device)
     if args.limits:
-        limits(predict, simulator)
+        limits(predict, simulator, args.detector)
     else:
-        show(table(predict, simulator, args.minutes, args.detector, args.spectra))
+        show(table(predict, simulator, args.minutes, args.detector or 0, args.spectra))
 
 
 if __name__ == "__main__":

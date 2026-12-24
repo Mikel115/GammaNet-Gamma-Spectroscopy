@@ -1,11 +1,12 @@
 """
 Compare the networks with real spectra: hits and false names for each spectrum and number of counts.
 
-    python bench/networks.py network.npz ... [--weak] [--detail]
+    python bench/networks.py network.npz ... [--unseen] [--limit 0.5] [--weak] [--detail]
 
-A source counts as found from a probability of 50%, as in the app. "Wrong" is any class from 50% that is not in the
-sample; potassium and the natural series can also be in the room, so they are only wrong if there is a background to
-compare with. The spectra are thinned at random to have fewer counts. --weak adds mixtures of our own spectra with
+A source counts as found from the probability in --limit; the last lines compare several limits. "Wrong" is any class
+from there that is not in the sample; potassium and the natural series can also be in the room, so they are only wrong if
+there is a background to compare with. The spectra are thinned at random to have fewer counts. --unseen uses the spectra
+that were kept apart until the network was finished (see public_spectra.py), --weak adds mixtures of our own spectra with
 their background, as in weak_sources.py, and --detail, what is said of each whole spectrum.
 """
 import argparse
@@ -21,9 +22,9 @@ import public_spectra  # noqa: E402
 from gammanet.network import Network  # noqa: E402
 from gammanet.spectra import read_spectra  # noqa: E402
 
-RA, U, BETA = public_spectra.RA, public_spectra.U, "Emisor beta puro (Sr-90)"
-NATURAL = {"K-40", "Serie Th-232", RA, U}
+RA, U, BETA, NATURAL = public_spectra.RA, public_spectra.U, public_spectra.BETA, public_spectra.NATURAL
 COUNTS = (1000, 3000, 10000, 30000, 100000)
+LIMITS = (0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.98)
 
 
 def own_cases():
@@ -47,79 +48,97 @@ def own_cases():
     return out
 
 
-def cases():
-    out = own_cases()
-    for c in public_spectra.CASES:
+def cases(unseen=False):
+    out = [] if unseen else own_cases()
+    for c in public_spectra.UNSEEN if unseen else public_spectra.CASES:
         if os.path.exists(os.path.join(public_spectra.FOLDER, c.path)):
             out.append((c.name, public_spectra.load(c.path), c.truth, c.acceptable, public_spectra.background_of(c)))
     return out
 
 
-def score(probabilities, truth, acceptable, compared):
+def score(probabilities, truth, acceptable, compared, limit=0.5):
     """(right, wrong classes) of one answer."""
     truth = [t if isinstance(t, set) else {t} for t in truth]
-    seen = {label for label, p in probabilities.items() if p >= 0.5}
+    seen = {label for label, p in probabilities.items() if p >= limit}
     allowed = set().union(*truth, acceptable, () if compared else NATURAL)
     return all(seen & t for t in truth), sorted(seen - allowed)
 
 
-def table(predict, repetitions=20, seed=0, counts=COUNTS):
-    """rows: (name, compared, {counts: (fraction right, fraction wrong)}, wrong classes)."""
-    rows = []
-    for name, (energies, spectrum, seconds), truth, acceptable, background in cases():
+def measure(predict, repetitions=20, seed=0, counts=COUNTS, unseen=False):
+    """(name, compared, truth, acceptable, {counts: [probabilities of each thinned spectrum]}) of each case."""
+    out = []
+    for name, (energies, spectrum, seconds), truth, acceptable, background in cases(unseen):
         for compared in ((False, True) if background is not None else (False,)):
-            rng, cells, mistakes = np.random.default_rng(seed), {}, {}
+            rng, answers = np.random.default_rng(seed), {}
             for total in counts:
                 share = min(1.0, total / spectrum.sum())
                 if share == 1.0 and total != counts[-1] and spectrum.sum() < total:
                     continue
-                right = wrong = 0
-                for _ in range(repetitions):
-                    sample = rng.binomial(spectrum.astype(np.int64), share)
-                    b, factor = (background[1], seconds * share / background[2]) if compared else (None, 0.0)
-                    hit, names = score(predict(energies, sample, b, factor), truth, acceptable, compared)
-                    right += hit
-                    wrong += bool(names)
-                    for n in names:
-                        mistakes[n] = mistakes.get(n, 0) + 1
-                cells[total] = (right / repetitions, wrong / repetitions)
-            rows.append((name, compared, cells, mistakes))
-    return rows
+                b, factor = (background[1], seconds * share / background[2]) if compared else (None, 0.0)
+                answers[total] = [predict(energies, rng.binomial(spectrum.astype(np.int64), share), b, factor) for _ in range(repetitions)]
+            out.append((name, compared, truth, acceptable, answers))
+    return out
 
 
-def show(title, rows):
-    print(f"\n{title}\n{'':24s}" + "".join(f"{n:>14,d}" for n in COUNTS) + "   (right/wrong, %)")
-    for name, compared, cells, mistakes in rows:
-        line = "".join(f"{'%3.0f /%3.0f' % (100 * cells[n][0], 100 * cells[n][1]) if n in cells else '':>14s}" for n in COUNTS)
-        print(f"{name + (' +bg' if compared else ''):24s}{line}   " + ", ".join(f"{k} {v}" for k, v in sorted(mistakes.items(), key=lambda i: -i[1])[:3]))
-    cells = [c for row in rows for c in row[2].values()]
-    print(f"{'mean':24s}right {100 * np.mean([c[0] for c in cells]):.1f}%  wrong {100 * np.mean([c[1] for c in cells]):.1f}%")
+def rate(answers, truth, acceptable, compared, limit):
+    """(fraction right, fraction wrong, {wrong class: times})."""
+    scores = [score(p, truth, acceptable, compared, limit) for p in answers]
+    names = [n for _, wrong in scores for n in wrong]
+    return np.mean([hit for hit, _ in scores]), np.mean([bool(wrong) for _, wrong in scores]), {n: names.count(n) for n in names}
 
 
-def weak(predict, repetitions=40, minutes=(10, 60), excess=(0.05, 0.10, 0.25, 0.50, 1.00)):
+def add(total, some):
+    for name, times in some.items():
+        total[name] = total.get(name, 0) + times
+
+
+def mean(measured, limit):
+    cells = [rate(a, truth, acceptable, compared, limit)[:2] for _, compared, truth, acceptable, answers in measured for a in answers.values()]
+    right, wrong = np.mean(cells, axis=0)
+    return f"right {100 * right:5.1f}%  wrong {100 * wrong:5.1f}%"
+
+
+def show(title, measured, limit):
+    print(f"\n{title}\n{'':26s}" + "".join(f"{n:>14,d}" for n in COUNTS) + "   (right/wrong, %)")
+    for name, compared, truth, acceptable, answers in measured:
+        line, mistakes = "", {}
+        for n in COUNTS:
+            if n in answers:
+                right, wrong, names = rate(answers[n], truth, acceptable, compared, limit)
+                add(mistakes, names)
+                line += f"{'%3.0f /%3.0f' % (100 * right, 100 * wrong):>14s}"
+            else:
+                line += " " * 14
+        print(f"{name + (' +bg' if compared else ''):26s}{line}   " + ", ".join(f"{k} {v}" for k, v in sorted(mistakes.items(), key=lambda i: -i[1])[:3]))
+    for x in LIMITS:
+        print(f"from {x:.0%}: {mean(measured, x)}")
+
+
+def weak(predict, limit, repetitions=40, minutes=(10, 60), excess=(0.05, 0.10, 0.25, 0.50, 1.00)):
     """Sources that add little to the background, which the user has measured: right/wrong for each excess."""
     import weak_sources as W   # it needs the whole app
     print(f"\n{'weak, right/wrong %':34s}" + "".join(f"{f'+{x:.0%}':>12s}" for x in excess) + "   wrong classes")
-    for files, answers in W.ANSWERS.items():
+    measured = []
+    for files, truth in W.ANSWERS.items():
         for time in minutes:
-            cells, mistakes = [], {}
+            line, mistakes, answers = "", {}, {}
             for x in (excess if files else (0.0,)):
-                right = wrong = 0
-                for i in range(repetitions):
-                    sample, scaled, factor = W.measure(files, x, time, np.random.default_rng(i))
-                    hit, names = score(predict(W.ENERGIES, sample, scaled / factor, factor), answers, (), True)
-                    right, wrong = right + hit, wrong + bool(names)
-                    for n in names:
-                        mistakes[n] = mistakes.get(n, 0) + 1
-                cells.append(f"{'%3.0f /%3.0f' % (100 * right / repetitions, 100 * wrong / repetitions):>12s}")
+                samples = [W.measure(files, x, time, np.random.default_rng(i)) for i in range(repetitions)]
+                answers[x] = [predict(W.ENERGIES, sample, scaled / factor, factor) for sample, scaled, factor in samples]
+                right, wrong, names = rate(answers[x], truth, (), True, limit)
+                add(mistakes, names)
+                line += f"{'%3.0f /%3.0f' % (100 * right, 100 * wrong):>12s}"
             name = " + ".join(f[:-4] for f in files) or "Background alone"
-            print(f"{f'{name}, {time} min':34s}{''.join(cells)}   " + ", ".join(f"{k} {v}" for k, v in mistakes.items()))
+            measured.append((name, True, truth, (), answers))
+            print(f"{f'{name}, {time} min':34s}{line}   " + ", ".join(f"{k} {v}" for k, v in mistakes.items()))
+    for x in LIMITS:
+        print(f"from {x:.0%}: {mean(measured, x)}")
 
 
-def detail(network, least=0.05):
+def detail(network, unseen=False, least=0.05):
     """Every class with some probability in the whole spectra, and its share of the counts."""
     print()
-    for name, (energies, counts, seconds), _, _, background in cases():
+    for name, (energies, counts, seconds), _, _, background in cases(unseen):
         for compared in ((False, True) if background is not None else (False,)):
             p, share = network(energies, counts, *((background[1], seconds / background[2]) if compared else (None, 0.0)))
             text = ", ".join(f"{network.labels[i]} {p[i]:.2f} ({share[i]:.0%})" for i in np.argsort(-p) if p[i] >= least)
@@ -129,18 +148,20 @@ def detail(network, least=0.05):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("networks", nargs="+")
+    p.add_argument("--unseen", action="store_true")
     p.add_argument("--repetitions", type=int, default=20)
+    p.add_argument("--limit", type=float, default=0.5)
     p.add_argument("--weak", action="store_true")
     p.add_argument("--detail", action="store_true")
     args = p.parse_args()
     for path in args.networks:
         network = Network(path)
         predict = lambda *a: dict(zip(network.labels, network(*a)[0]))
-        show(path, table(predict, args.repetitions))
+        show(path, measure(predict, args.repetitions, unseen=args.unseen), args.limit)
         if args.weak:
-            weak(predict)
+            weak(predict, args.limit)
         if args.detail:
-            detail(network)
+            detail(network, args.unseen)
 
 
 if __name__ == "__main__":
