@@ -140,6 +140,11 @@ ES = {
     "{percent}% more counts than your background, without peaks that explain them. Typical of beta emitters such as Sr-90, but it can also be a shielded gamma source.":
         "{percent} % más de cuentas que tu fondo, sin picos que lo expliquen. Es típico de emisores beta como el Sr-90, pero también puede ser una fuente gamma blindada.",
     "Only natural background": "Solo fondo natural",
+    "No isotope is clearly recognised in what the sample adds to your background.":
+        "En lo que la muestra añade a tu fondo no se reconoce con claridad ningún isótopo.",
+    "Stands out from your background: {names}.": "Destaca sobre tu fondo: {names}.",
+    "{names}: slightly above your background. It may be just a change in the radon of the air.":
+        "{names}: un poco por encima de tu fondo. Puede ser solo un cambio en el radón del aire.",
     "{names}: does not clearly exceed your background.": "{names}: no supera de forma clara a tu fondo.",
     "Neural network: {names}.": "Red neuronal: {names}.",
     "Peaks that support it: {names}.": "Picos que lo apoyan: {names}.",

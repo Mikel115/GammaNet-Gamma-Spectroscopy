@@ -6,6 +6,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from gammanet.isotopes import identify_peak, score_isotopes  # noqa: E402
+from gammanet.spectrum_fit import Fit  # noqa: E402
 from gammanet.verdict import judge, shown_candidates, supported_isotopes  # noqa: E402
 
 
@@ -52,6 +53,36 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(judge([("K-40", 99.0)], [], 20000, ["K-40"], True, beta=True).state, "beta")
         self.assertEqual(judge([("Cs-137", 99.0)], [], 20000, has_background=True, beta=True).state, "beta")
         self.assertEqual(judge([], [], 4999, has_background=True, beta=True).state, "few")
+
+    @staticmethod
+    def fitted(network, excess, sure=(), possible=(), in_background=()):
+        return judge(network, [], 20000, in_background, True, fit=Fit(excess, list(sure), list(possible)))
+
+    def test_the_fit_finds_what_the_network_does_not_see(self):
+        verdict = self.fitted([("Cs-137", 5.0)], 0.2, ["Cs-137"])
+        self.assertEqual((verdict.state, self.levels(verdict)), ("found", [("Cs-137", "medium")]))
+        self.assertTrue(verdict.findings[0].fitted)
+
+    def test_the_network_needs_the_fit_in_weak_samples(self):
+        network = [("Sm-153", 90.0), ("Serie Th-232", 90.0)]
+        self.assertEqual(self.fitted(network, 0.1).state, "nothing")
+        self.assertEqual(self.levels(self.fitted(network, 0.1, ["Cs-137"])), [("Cs-137", "medium")])
+        self.assertEqual(len(self.fitted(network, 0.1, ["Cs-137"], ["Sm-153"]).findings), 2)
+        self.assertEqual(self.fitted(network[1:], 0.1, in_background=["Serie Th-232"]).state, "background")
+
+    def test_the_network_decides_in_strong_samples(self):
+        self.assertEqual(self.levels(self.fitted([("Cs-137", 99.0)], 1.5, ["Sm-153"])), [("Cs-137", "medium")])
+        self.assertEqual(self.fitted([("Cs-137", 99.0)], 0.5).state, "found")
+
+    def test_a_little_radium_can_be_radon(self):
+        weak = self.fitted([], 0.08, ["Serie Ra-226"])
+        self.assertEqual((weak.state, weak.findings[0].radon), ("background", True))
+        self.assertEqual(self.fitted([], 0.12, ["Serie Ra-226"]).state, "found")
+        self.assertEqual(self.fitted([], 0.08, ["Cs-137"]).state, "found")
+
+    def test_both_names_of_the_radium_series_are_the_same(self):
+        verdict = self.fitted([("Serie U-238", 90.0)], 0.5, ["Serie Ra-226"])
+        self.assertEqual([(f.label, f.fitted) for f in verdict.findings], [("Serie U-238", True)])
 
 
 class PeakLabels(unittest.TestCase):

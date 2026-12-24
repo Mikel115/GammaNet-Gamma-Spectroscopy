@@ -42,14 +42,15 @@ from gammanet.cnn import GammaCNN
 from gammanet.i18n import LANGUAGES, Texts, label_name, set_language, tr
 from gammanet.isotopes import identify_peak, score_isotopes
 from gammanet.open_dialog import OpenSpectrumDialog, dropped_file
-from gammanet.paths import LABELS_PATH, LOGO_PATH, MODEL_PATH, ROOT
+from gammanet.paths import LABELS_PATH, LOGO_PATH, MODEL_PATH, ROOT, TEMPLATES_PATH
 from gammanet.rate_page import Alarm, RatePage
 from gammanet.share import save_shared_spectrum, shared_spectrum
 from gammanet.sidebar import ICON_GAP, Sidebar, line_icon
 from gammanet.spectra import EXTENSIONS, Spectrum, read_spectra, write_rcspg, write_xml
 from gammanet.spectrogram import Recorder
 from gammanet.spectrogram_page import SpectrogramPage, clock
-from gammanet.verdict import MIN_COUNTS, judge, shown_candidates, supported_isotopes
+from gammanet.spectrum_fit import SpectrumFit
+from gammanet.verdict import MIN_COUNTS, SEEN_PCT, judge, shown_candidates, supported_isotopes
 from gammanet.welcome import WelcomeDialog
 from gammanet.theme import (
     C_BG, C_SURFACE, C_RAISED, C_BORDER, C_TEXT, C_TEXT_DIM, C_TEXT_OFF, C_ACCENT,
@@ -896,6 +897,7 @@ class GammaSpecApp(QMainWindow):
         self._base_status = "● Disconnected"  # in English; translated when shown
         self._label_font = QFont("Segoe UI", 9)
         self.cnn_model = None
+        self.spectrum_fit = None  # loaded the first time it is used
         self.cnn_labels = []
         self._identified = []          # classes of the last verdict
         self.custom_cal_coeffs = None  # (a0, a1, a2) if there is a custom calibration
@@ -1092,6 +1094,17 @@ class GammaSpecApp(QMainWindow):
         except Exception:
             self.cnn_model = None
             self.cnn_labels = []
+
+    def _fit_with_background(self, energies, counts, scaled_bg):
+        """Fit of the raw spectrum, or None if there is no background or its factor was not computed from the times."""
+        if scaled_bg is None or not self.chk_auto_scale.isChecked() or self._compute_auto_bg_scale() is None:
+            return None
+        if self.spectrum_fit is None:
+            try:
+                self.spectrum_fit = SpectrumFit(TEMPLATES_PATH)
+            except (OSError, KeyError, ValueError):
+                return None
+        return self.spectrum_fit(energies, counts, scaled_bg, float(self.spin_bg_scale.value()))
 
     def _predict_cnn(self, energies, counts):
         if self.cnn_model is None or not self.cnn_labels:
@@ -2832,7 +2845,8 @@ class GammaSpecApp(QMainWindow):
 
         beta = beta_excess(energies, raw_counts, scaled_bg, bg_scale) if scaled_bg is not None else None
         verdict = judge([(label, pct) for label, pct, _ in ai_preds], candidates, total_counts,
-                        in_background, has_background=scaled_bg is not None, beta=beta is not None)
+                        in_background, has_background=scaled_bg is not None, beta=beta is not None,
+                        fit=self._fit_with_background(energies, raw_counts, scaled_bg) if enough else None)
         self._show_verdict(verdict, beta)
         supported = supported_isotopes(verdict)
 
@@ -2917,21 +2931,34 @@ class GammaSpecApp(QMainWindow):
             title = tr("Not enough counts yet")
         elif verdict.state == "nothing":
             title = tr("Nothing identified yet") if verdict.missing_counts else tr("No source identified")
-            reasons.append(tr("The neural network does not recognise anything with a probability of 50% or more."))
+            reasons.append(tr("No isotope is clearly recognised in what the sample adds to your background.")
+                           if verdict.compared else
+                           tr("The neural network does not recognise anything with a probability of 50% or more."))
         elif verdict.state == "beta":
             title = tr("Possible pure β emitter")
             reasons.append(tr("{percent}% more counts than your background, without peaks that explain them. Typical of beta "
                               "emitters such as Sr-90, but it can also be a shielded gamma source.", percent=f"{100 * beta:.0f}"))
         elif verdict.state == "background":
             title = tr("Only natural background")
-            reasons.append(tr("{names}: does not clearly exceed your background.", names=names(verdict.findings)))
+            shared = [f for f in verdict.findings if not f.radon]
+            if shared:
+                reasons.append(tr("{names}: does not clearly exceed your background.", names=names(shared)))
+            radon = [f for f in verdict.findings if f.radon]
+            if radon:
+                reasons.append(tr("{names}: slightly above your background. It may be just a change in the radon of the air.",
+                                  names=names(radon)))
         else:
             level = verdict.findings[0].level
             own = [f for f in verdict.findings if not f.background]
             main = [f for f in own if f.level == level]
             title = " + ".join(label_name(f.label) for f in main)
-            reasons.append(tr("Neural network: {names}.", names=", ".join(
-                f"{label_name(f.label)} {f.probability:.0f}%" for f in main)))
+            fitted = [f for f in main if f.fitted]
+            if fitted:
+                reasons.append(tr("Stands out from your background: {names}.", names=names(fitted)))
+            by_network = [f for f in main if f.probability >= SEEN_PCT]
+            if by_network:
+                reasons.append(tr("Neural network: {names}.", names=", ".join(
+                    f"{label_name(f.label)} {f.probability:.0f}%" for f in by_network)))
             confirmed = [f for f in main if f.peaks]
             if confirmed:
                 reasons.append(tr("Peaks that support it: {names}.", names=", ".join(

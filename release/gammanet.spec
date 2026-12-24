@@ -37,6 +37,7 @@ a = Analysis(
         (os.path.join(REPO, "docs", "logo-dark.svg"), "docs"),
         (os.path.join(REPO, "gammanet", "model", "gamma_cnn.npz"), "gammanet/model"),
         (os.path.join(REPO, "gammanet", "model", "gamma_labels.json"), "gammanet/model"),
+        (os.path.join(REPO, "gammanet", "model", "templates.npz"), "gammanet/model"),
     ],
     excludes=["torch", "tkinter", "matplotlib", "PyQt5", "PyQt6", "IPython", "pytest"],
 )
