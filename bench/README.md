@@ -38,6 +38,12 @@ Class names appear in Spanish, as in `gamma_labels.json` ("Serie" means series).
 
 To add a new spectrum, copy it into `bench/data/` and add its label to `REAL_SPECTRA` in `common.py`.
 
+## Weak samples
+
+`python bench/weak_sources.py` compares the verdict with and without the fit of `gammanet/spectrum_fit.py`, in samples that
+add between 5% and 100% to the background. It writes `bench/results/weak_sources.md` in about a minute. It is optimistic:
+there is only one real background, and the limits of the fit were chosen while looking at these spectra.
+
 ## Synthetic test with bootstrap
 
 `python bench/synthetic_test.py` evaluates the CNN with 40,000 new simulated spectra and computes the confidence

@@ -96,6 +96,15 @@ It joins the neural network and the peaks. The network decides, because it makes
 - **Medium**: one of the two is missing, or there are fewer than 20,000 counts.
 - **Low**: both are missing.
 
+If your own background is loaded, the app also fits the whole spectrum as your background plus the simulated shape of each class. The network does not know what your background is, so with a weak sample this fit decides:
+
+- **The sample adds less than your background does**: the first name is the one that the fit gives, and the network can only add others that the fit also accepts. It counts as the 80% of the network for the confidence.
+- **It adds less than 30%**: without the support of the fit, nothing is named.
+- **It adds less than 10% and it looks like radium**: it is shown as background, because it may be just a change in the radon of the air.
+- **It adds more than your background does**: the network decides, as without a background.
+
+The families of fission and activation products always need the network. If you set the factor of the background by hand, the fit is not used.
+
 Below 5,000 counts it says nothing, so a weak sample takes several minutes and a strong one takes seconds. It also says how many counts are missing, and whether what it sees may be just the natural background.
 
 ### Possible pure β emitter
@@ -188,11 +197,12 @@ Do not expect it to be exact at all the energies: in our Radiacode 110 the peaks
 | Real Th-232, from 10,000 counts | Detected in 100% of the repetitions |
 | Real Ra-226, from 10,000 counts | Detected in 100% of the repetitions |
 | Real Ra-226, with 1,000–3,000 counts | Detected in 62–80% |
+| Real Ra-226 adding 25% to the background, 10 minutes, with your background | Right verdict in 100% of the repetitions; 34% without the fit |
 | Real background, from 10,000 counts | No artificial class detected by the CNN |
 
 The real tests are subsamples of only three spectra: Th-232, Ra-226 and one background. The other classes have only been evaluated with simulated data. The rules give many more false positives than the CNN.
 
-Details: [real spectra](bench/results/report.md), [synthetic test](bench/results/synthetic_test.md) and [how to repeat the tests](bench/README.md).
+Details: [real spectra](bench/results/report.md), [weak samples](bench/results/weak_sources.md), [synthetic test](bench/results/synthetic_test.md) and [how to repeat the tests](bench/README.md).
 
 ## Training the CNN
 
@@ -230,6 +240,7 @@ The result is in `dist/`: the program folder and the `.zip` to publish. `GammaNe
 | `tests/` | Tests: `python -m unittest discover tests` |
 | `tools/ensdf_lines.py` | Calculation of the lines from ENSDF |
 | `tools/export_cnn.py` | Writes `gamma_cnn.npz` from `gamma_cnn.pt` |
+| `tools/export_templates.py` | Writes `templates.npz`, the shapes of the fit, from the simulator |
 | `release/` | Packaging of the Windows version |
 | `docs/` | Logo and images |
 
@@ -243,7 +254,8 @@ The main files in `gammanet/`:
 | `cnn.py` | Runs the CNN with NumPy |
 | `calibration.py`, `calibration_dialog.py` | Energy calibration with known sources |
 | `model/` | Trained model, in the form the app reads, and its classes |
-| `verdict.py` | Verdict: joins the CNN and the peaks |
+| `verdict.py` | Verdict: joins the CNN, the fit and the peaks |
+| `spectrum_fit.py` | Fit of the whole spectrum with the user's background |
 | `spectra.py` | Reading and writing of spectrum files |
 | `spectrogram.py`, `spectrogram_page.py` | Spectrogram and its page |
 | `rate_page.py`, `alarm_sound.py` | Time plot and alarm |
