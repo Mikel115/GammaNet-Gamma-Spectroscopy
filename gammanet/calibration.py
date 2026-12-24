@@ -20,6 +20,8 @@ MIN_SIGNIFICANCE = 5.0
 MIN_TOP_KEV = 500.0  # 2 keV of error in a lower peak would be tens of keV at high energies
 # How the calibration of the device is corrected
 GAIN, LINE, CURVE = "gain", "line", "curve"
+# Those that are enough on their own
+SINGLE_SOURCES = [source for source, (lines, _) in SOURCES.items() if lines[-1] >= MIN_TOP_KEV]
 
 
 @dataclass

@@ -91,10 +91,9 @@ class Window(unittest.TestCase):
         self.window.worker = mock.Mock(simulate=False)
         self.window.on_new_spectrum(REAL * 1.02, spectrum("Cs-137"), 600.0)
 
-    def calibrate(self, *sources, accept=True):
+    def calibrate(self, source, accept=True):
         def answer(dialog):
-            for source, box in dialog.boxes.items():
-                box.setChecked(source in sources)
+            dialog.boxes[source].setChecked(True)
             self.dialog = dialog
             return accept
         with mock.patch.object(C.app.CalibrationDialog, "exec", answer):
@@ -123,12 +122,14 @@ class Window(unittest.TestCase):
             i18n.set_language(language)
             dialog = C.app.CalibrationDialog(REAL * 1.02, spectrum("Th-232"), ["Serie Th-232", "Uranio purificado (sin Ra)"])
             self.addCleanup(dialog.deleteLater)
-            self.assertEqual((dialog.chosen(), dialog.table.rowCount(), dialog.btn_apply.isEnabled()), (["Th-232"], 4, True))
-            dialog.boxes["Th-232"].setChecked(False)
-            self.assertEqual((dialog.table.rowCount(), dialog.btn_apply.isEnabled()), (0, False))
-            dialog.boxes["Am-241"].setChecked(True)
-            self.assertFalse(dialog.btn_apply.isEnabled())
+            self.assertEqual((dialog.chosen(), dialog.table.rowCount(), dialog.btn_apply.isEnabled()), ("Th-232", 4, True))
+            dialog.boxes["Cs-137"].setChecked(True)  # one at a time, and nothing of the previous one is left
+            self.assertEqual((dialog.chosen(), dialog.table.rowCount(), dialog.btn_apply.isEnabled()), ("Cs-137", 0, False))
             self.assertTrue(dialog.lbl_result.text())
+            self.assertNotIn("Am-241", dialog.boxes)  # its line is too low
+        dialog = C.app.CalibrationDialog(REAL, spectrum())
+        self.addCleanup(dialog.deleteLater)
+        self.assertEqual((dialog.chosen(), dialog.btn_apply.isEnabled(), dialog.lbl_result.text()), (None, False, ""))
 
 
 if __name__ == "__main__":
