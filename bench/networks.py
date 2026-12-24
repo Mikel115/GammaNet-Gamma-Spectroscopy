@@ -1,11 +1,12 @@
 """
 Compare the networks with real spectra: hits and false names for each spectrum and number of counts.
 
-    python bench/networks.py [network.npz ...]     without files, the network of the app
+    python bench/networks.py network.npz ... [--weak] [--detail]
 
 A source counts as found from a probability of 50%, as in the app. "Wrong" is any class from 50% that is not in the
 sample; potassium and the natural series can also be in the room, so they are only wrong if there is a background to
-compare with. The spectra are thinned at random to have fewer counts.
+compare with. The spectra are thinned at random to have fewer counts. --weak adds mixtures of our own spectra with
+their background, as in weak_sources.py, and --detail, what is said of each whole spectrum.
 """
 import argparse
 import os
@@ -92,14 +93,51 @@ def show(title, rows):
     print(f"{'mean':24s}right {100 * np.mean([c[0] for c in cells]):.1f}%  wrong {100 * np.mean([c[1] for c in cells]):.1f}%")
 
 
+def weak(predict, repetitions=40, minutes=(10, 60), excess=(0.05, 0.10, 0.25, 0.50, 1.00)):
+    """Sources that add little to the background, which the user has measured: right/wrong for each excess."""
+    import weak_sources as W   # it needs the whole app
+    print(f"\n{'weak, right/wrong %':34s}" + "".join(f"{f'+{x:.0%}':>12s}" for x in excess) + "   wrong classes")
+    for files, answers in W.ANSWERS.items():
+        for time in minutes:
+            cells, mistakes = [], {}
+            for x in (excess if files else (0.0,)):
+                right = wrong = 0
+                for i in range(repetitions):
+                    sample, scaled, factor = W.measure(files, x, time, np.random.default_rng(i))
+                    hit, names = score(predict(W.ENERGIES, sample, scaled / factor, factor), answers, (), True)
+                    right, wrong = right + hit, wrong + bool(names)
+                    for n in names:
+                        mistakes[n] = mistakes.get(n, 0) + 1
+                cells.append(f"{'%3.0f /%3.0f' % (100 * right / repetitions, 100 * wrong / repetitions):>12s}")
+            name = " + ".join(f[:-4] for f in files) or "Background alone"
+            print(f"{f'{name}, {time} min':34s}{''.join(cells)}   " + ", ".join(f"{k} {v}" for k, v in mistakes.items()))
+
+
+def detail(network, least=0.05):
+    """Every class with some probability in the whole spectra, and its share of the counts."""
+    print()
+    for name, (energies, counts, seconds), _, _, background in cases():
+        for compared in ((False, True) if background is not None else (False,)):
+            p, share = network(energies, counts, *((background[1], seconds / background[2]) if compared else (None, 0.0)))
+            text = ", ".join(f"{network.labels[i]} {p[i]:.2f} ({share[i]:.0%})" for i in np.argsort(-p) if p[i] >= least)
+            print(f"{name + (' +bg' if compared else ''):26s}{text or '-'}")
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("networks", nargs="*")
+    p.add_argument("networks", nargs="+")
     p.add_argument("--repetitions", type=int, default=20)
+    p.add_argument("--weak", action="store_true")
+    p.add_argument("--detail", action="store_true")
     args = p.parse_args()
     for path in args.networks:
         network = Network(path)
-        show(path, table(lambda *a: dict(zip(network.labels, network(*a)[0])), args.repetitions))
+        predict = lambda *a: dict(zip(network.labels, network(*a)[0]))
+        show(path, table(predict, args.repetitions))
+        if args.weak:
+            weak(predict)
+        if args.detail:
+            detail(network)
 
 
 if __name__ == "__main__":
