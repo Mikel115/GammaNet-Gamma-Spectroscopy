@@ -93,6 +93,10 @@ def main(folder):
     data["summing_nuclides"] = np.array(jobs.SUMMING)
     data["summing"] = np.array(summing, dtype=np.float32).reshape(2, len(jobs.SUMMING), BINS)
 
+    # X-rays that an electron makes before it stops in a heavy sample, for each energy of the electron
+    data["heavy"] = np.array(jobs.HEAVY)
+    data["x_rays"] = np.array([np.fromfile(os.path.join(folder, f"xray_{m}.bin"), "f4").reshape(ELECTRON_BINS, BINS) for m in jobs.HEAVY])
+
     # Photons of the showers of cosmic rays, in the first of the two halves of the file
     showers = np.array([np.fromfile(os.path.join(folder, f"shower_{energy}.bin"), "f4")[:BINS] for energy in jobs.SHOWERS])
     data["showers"] = (showers / showers.sum(1, keepdims=True)).astype(np.float32)

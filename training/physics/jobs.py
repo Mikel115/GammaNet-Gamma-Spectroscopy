@@ -35,7 +35,7 @@ NUCLIDES = {
 }
 SPHERES = [("glass", r) for r in (2, 5, 10, 25, 60)] + [("rock", r) for r in (4, 12, 35, 120)] + [("soil", r) for r in (20, 60, 180, 500)] \
     + [("water", r) for r in (8, 25, 60, 110, 160)] + [("salt", r) for r in (10, 30, 70)] + [("fe", r) for r in (2, 6, 18, 45)] \
-    + [("w", r) for r in (0.6, 1.2, 2.5)] + [("ore", r) for r in (1.5, 4, 10, 25)] + [("uo2", r) for r in (0.5, 2)] + [("lyso", r) for r in (3, 8)] \
+    + [("w", r) for r in (0.6, 1.2, 2.5)] + [("ore", r) for r in (1.5, 4, 10, 25)] + [("uo2", r) for r in (0.5, 2)] + [("lyso", r) for r in (3, 8)] + [("glaze", r) for r in (0.15, 0.4, 1)] \
     + [("concrete", r) for r in (50, 150, 400)]
 SHELLS = [("plastic", t) for t in (1, 3, 8, 20, 50)] + [("water", t) for t in (15, 50, 110, 200)] + [("glass", t) for t in (2, 6, 20)] + [("al", t) for t in (0.5, 2, 6, 15)] \
     + [("fe", t) for t in (0.4, 1, 2.5, 6, 15, 35)] + [("cu", t) for t in (0.5, 2)] + [("pb", t) for t in (0.15, 0.5, 1.2, 3, 7, 15, 30)] + [("concrete", t) for t in (30, 100, 200)]
@@ -45,6 +45,7 @@ SUMMING = ("Lu-176", "Co-60", "Na-22", "Ba-133", "Eu-152", "Eu-154", "Cs-134", "
            "Br-82", "Hf-181", "Np-239", "U-235", "Th-231", "Cd-109", "Co-57", "I-131", "I-132", "La-140", "Ce-139", "Sn-113", "Cs-136", "Yb-169", "Gd-153",
            "W-187", "Pa-233", "Cm-243", "Lu-177", "Ga-67", "I-123", "Tl-201", "Ra-223", "Th-227", "Hg-203", "Co-58", "Fe-59", "Np-237")
 ALBEDOS = ["water", "concrete", "soil", "fe", "pb"]
+HEAVY = ["w", "uo2", "ore", "glaze", "lyso"]     # samples whose own X-rays can be seen
 SHOWERS = {20: 40000, 100: 24000, 1000: 2400}   # energy in MeV of the photon that starts the shower: how many of them
 
 
@@ -69,6 +70,8 @@ def jobs():
         nuc = NUCLIDES[name]
         for det, side in (("csi", 14), ("csi", 10)):
             yield f"close_{name}_{side}", ["close", det, side, nuc[0], nuc[1], nuc[2] if len(nuc) > 2 else 0, 500000]
+    for m in HEAVY:
+        yield f"xray_{m}", ["xray", m, 4000]
     for energy, n in SHOWERS.items():
         yield f"shower_{energy}", ["shower", "atmosphere", energy, n]
 

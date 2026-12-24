@@ -5,7 +5,7 @@ The network only learns from simulated spectra. Real ones are used to test it, n
 | File | Contents |
 |---|---|
 | `physics/gnmc.cc` | Geant4 program: response of the crystals, decays, self-absorption, shields, scattering and cosmic rays |
-| `physics/jobs.py`, `physics/tables.py` | Its 697 runs, and how they are joined in `physics.npz` |
+| `physics/jobs.py`, `physics/tables.py` | Its 705 runs, and how they are joined in `physics.npz` |
 | `simulator.py` | Makes the spectra from those tables, on the GPU: samples, backgrounds, detectors and their defects |
 | `network.py` | The network in PyTorch. `gammanet/network.py` is the same one in NumPy, for the app |
 | `train.py` | The training |
@@ -20,12 +20,12 @@ It needs a [PyTorch build with CUDA](https://pytorch.org/get-started/locally/). 
 ## What is simulated
 
 - **Physics.** Geant4 11.4 follows the photons and electrons, with the decay data that it takes from ENSDF. The models of the detector are a CsI(Tl) crystal of 14 mm (Radiacode 110), another of 10 mm (101, 102, 103) and one of GAGG of 10 mm (103G), inside a simplified device with its case, board and battery. The light that a crystal gives is not proportional to the energy, which moves the edges and valleys of a spectrum with respect to its peaks: it follows the measurements of [CsI(Tl)](https://arxiv.org/abs/2207.06696) and [GAGG](https://arxiv.org/abs/2308.06759).
-- **Samples.** 117 nuclides in 11 kinds of sample, from a point source to a rock, with their self-absorption; eight materials as shields; the photons that come back from the table and the walls; betas that reach the crystal, and photons that add up when the source touches the detector.
+- **Samples.** 117 nuclides in 12 kinds of sample, from a point source to a rock, a tungsten rod or the glaze of an old dish, with their self-absorption and the X-rays that their own radiation makes in them; eight materials as shields; the photons that come back from the table and the walls; betas that reach the crystal, and photons that add up when the source touches the detector.
 - **Backgrounds.** Potassium, uranium and thorium in the walls, the scattering in the walls and in what there is in a room, the radon of the air and the showers of cosmic rays, also inside a lead box or in a plane. In most spectra the network also receives the background that the user would have measured before, which is not exactly the one under the sample: another day, elsewhere in the house or in another place.
 - **Defects.** Resolution, energy calibration, low-energy threshold, noise, pulses that pile up, smooth errors of the efficiency and the 256 channels of the first devices, all of them at random and more than is usual, so that the network does not depend on what the simulation may have wrong.
 - **Unknown sources.** Nuclides that are not in the list, and invented ones with random lines, so that the network can say that there is something that it does not know.
 
-Comparing the first versions with real spectra, our own and others that people have published, showed what was missing: the matter between the walls and the detector, the energy that betas lose before the crystal, the light of the crystal, larger calibration errors at low energies and the small pulses near the threshold. All of it was added from physics, with wide ranges, without fitting any number to those spectra, but it means that they are not a completely independent test. For that there are others that were not looked at until the network was finished (`UNSEEN` in `bench/public_spectra.py`).
+Comparing the first versions with real spectra, our own and others that people have published, showed what was missing: the matter between the walls and the detector, the lead in the glaze of old dishes, the X-rays that betas make in heavy samples, the energy that they lose before the crystal, the light of the crystal, larger calibration errors at low energies and the small pulses near the threshold. All of it was added from physics, with wide ranges, without fitting any number to those spectra, but it means that they are not a completely independent test. For that there are others that were not looked at until the network was finished (`UNSEEN` in `bench/public_spectra.py`).
 
 To repeat the Geant4 runs you need Geant4 11.4 with its data files, and about an hour with four cores:
 

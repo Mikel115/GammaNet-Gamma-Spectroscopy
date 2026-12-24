@@ -78,21 +78,22 @@ ACTIVATED = ("Co-60", "Mn-54", "Eu-152", "Eu-154", "U-235", "Am-241", "Pu-239")
 # ------------------------------------------------------------------
 SAMPLES = {
     "point": (None, 0), "glass": ("glass", 1), "rock": ("rock", 1), "soil": ("soil", 1), "water": ("water", 0), "salt": ("salt", 1),
-    "fe": ("fe", 2), "w": ("w", 3), "ore": ("ore", 3), "uo2": ("uo2", 3), "lyso": ("lyso", 3),
+    "fe": ("fe", 2), "w": ("w", 3), "ore": ("ore", 3), "uo2": ("uo2", 3), "lyso": ("lyso", 3), "glaze": ("glaze", 3),
 }
 KINDS = list(SAMPLES)
-# How likely each kind of sample is for each class; the rest use DEFAULT_KINDS. "point" is also any thin layer, such as a glaze
+# How likely each kind of sample is for each class; the rest use DEFAULT_KINDS. "point" is also any thin layer, and "glaze"
+# the red one of old ceramics, with lead
 DEFAULT_KINDS = {"point": 6, "glass": 1, "rock": 0.5, "soil": 1, "water": 2, "fe": 1}
 MEDICAL = {"point": 3, "water": 5, "glass": 0.5}
 CLASS_KINDS = {
     "K-40": {"salt": 5, "water": 3, "rock": 2, "soil": 1, "point": 0.3}, "Lu-176": {"lyso": 5, "point": 1}, "Be-7": {"point": 2, "water": 2, "soil": 1},
     TH232: {"w": 3, "glass": 2, "rock": 3, "soil": 1, "point": 3, "ore": 0.7, "fe": 0.3}, RA226: {"point": 5, "glass": 2, "rock": 3, "soil": 1, "water": 0.7, "fe": 0.5},
-    U238: {"ore": 4, "rock": 4, "uo2": 1, "soil": 0.7, "glass": 1}, PURIFIED: {"glass": 6, "point": 4, "uo2": 3, "ore": 1, "rock": 1},
+    U238: {"ore": 4, "rock": 4, "uo2": 1, "soil": 0.7, "glass": 1}, PURIFIED: {"glass": 6, "point": 3, "glaze": 4, "uo2": 3, "ore": 1, "rock": 1},
     "U-235": {"uo2": 4, "ore": 1, "glass": 1, "point": 1}, "Co-60": {"point": 5, "fe": 3, "water": 0.5, "soil": 0.5},
     FRESH: {"point": 3, "soil": 2, "water": 2}, OLD: {"point": 2, "soil": 4, "water": 2}, BETA: {"point": 4, "glass": 1, "water": 1, "fe": 1},
     **{k: MEDICAL for k in ("Tc-99m", "Tl-201", "Sm-153", "I-123", "Ga-67", "In-111", "Lu-177", "I-131", POSITRON)},
 }
-DENSITY = {"glass": 2.5, "rock": 2.6, "soil": 1.6, "water": 1.0, "salt": 1.2, "fe": 7.9, "w": 19.3, "ore": 4.0, "uo2": 8.0, "lyso": 7.1}   # g/cm3
+DENSITY = {"glass": 2.5, "rock": 2.6, "soil": 1.6, "water": 1.0, "salt": 1.2, "fe": 7.9, "w": 19.3, "ore": 4.0, "uo2": 8.0, "lyso": 7.1, "glaze": 4.0}   # g/cm3
 ELECTRON_KEV = 30.0       # width of the bins of the electrons
 
 NET_BINS, NET_MIN, NET_MAX = 512, 15.0, 2850.0   # axis of the network, in sqrt(E): see gammanet/network.py
@@ -135,6 +136,7 @@ class Simulator:
         self.summing = torch.zeros(2, len(self.nuclides), self.bins, device=self.device)   # photons that arrive together
         for i, name in enumerate(data["summing_nuclides"]):
             self.summing[:, self.nuclides[name]] = t(data["summing"][:, i])
+        self.x_rays = {name: self.electrons @ x for name, x in zip(data["heavy"], t(data["x_rays"]))}   # of the sample, by its electrons
         self.sizes = {}
         for name in self.op:
             kind, _, rest = name.partition("_")
@@ -238,13 +240,11 @@ class Simulator:
         """Energy left by each nuclide, per decay: [n, nuclide, bin]."""
         material, matrix = SAMPLES[KINDS[kind]]
         spectra = torch.cat([self.photons[matrix][None].expand(n, -1, -1), self._invented(n)], 1)
+        if material in self.x_rays:
+            spectra = spectra + self.x_rays[material][None] * self._logu(n, 0.7, 2.0)[:, None, None]
         if material:
             sphere = self._operator("sphere", material, n)
             spectra = self._apply(spectra, sphere)
-        if material == "w":   # the rods of a bundle light up one another: more X-rays of the tungsten
-            for lo, hi in ((57.0, 60.5), (66.0, 70.0)):
-                x_rays = (self.edges[1:] > lo) & (self.edges[:-1] < hi)
-                spectra[:, :, x_rays] *= self._u(n, 1.0, 2.0)[:, None, None]
         shielded = self._rand(n) < 0.42
         if shielded.any():
             i = torch.nonzero(shielded).ravel()
@@ -262,13 +262,13 @@ class Simulator:
         det = torch.full((n,), detector, device=self.device)
         window = self._window(n)[:, None]
         direct = self._detect(spectra * window, det, self._u(n, 0.3, 1.0))
-        if KINDS[kind] in ("point", "glass", "lyso"):   # against the detector, photons of the same decay add up
+        if KINDS[kind] in ("point", "glass", "lyso", "glaze"):   # against the detector, photons of the same decay add up
             close = self._rand(n) * (self._rand(n) < 0.6) * ~shielded
             summed = self.summing[0 if detector == 0 else 1][None] * direct.sum(2, keepdim=True)
             direct = (direct + close[:, None, None] * summed).clamp(min=0.0)
         out = direct + self._detect(back * window, det, torch.zeros(n, device=self.device))
-        # Electrons that come out of a bare sample and go through the case
-        near = self._u(n, 0.02, 1.0) * (~shielded & (self._rand(n) < 0.85))
+        # Electrons that come out of a bare sample and go through the case: more than photons if a wide one touches it
+        near = self._logu(n, 0.06, 3.0) * (~shielded & (self._rand(n) < 0.85))
         spectrum = self.electrons[None].expand(n, -1, -1)
         if material:   # only those of the outer layer come out, and most of them slower than they were
             energy = torch.arange(1, self.electrons.shape[1] + 1, device=self.device, dtype=torch.float32)
@@ -654,7 +654,7 @@ class Simulator:
         # Small pulses near the threshold: electronic noise, and the light that CsI(Tl) still gives after the huge pulses of
         # the cosmic rays
         middle = (true[:, 1:] + true[:, :-1]) / 2
-        noise = torch.exp(-(middle - threshold[:, None]).clamp(-30.0, 200.0) / u(n, 1.5, 10.0)[:, None])
+        noise = torch.exp(-(middle - threshold[:, None]).clamp(0.0, 200.0) / u(n, 1.5, 10.0)[:, None])
         noise = noise * torch.sigmoid((middle - threshold[:, None]) / slope[:, None])
         noise = noise * (rand(n) < torch.where(cosmic > 0.2, 0.8, 0.3))[:, None] * logu(n, 1e-3, 0.1)[:, None] * rate[:, None]   # counts per second in a channel
         expected = expected + noise * (seconds * scale)[:, None]

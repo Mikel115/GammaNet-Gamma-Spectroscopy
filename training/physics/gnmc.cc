@@ -6,6 +6,7 @@
 //   gnmc albedo <material>                       <photons per bin> <seed> <out>   reflection on a thick slab
 //   gnmc decay  <material> <Z> <A> <excitation keV> <decays> <seed> <out>         photons and electrons of a nuclide
 //   gnmc beta   <window mm> <side mm>            <electrons per bin> <seed> <out> electrons from a point 12 mm away
+//   gnmc xray   <material>                       <electrons per bin> <seed> <out> X-rays that electrons make in a heavy sample
 //   gnmc shower <material> <MeV>                 <photons> <seed> <out>           photons and electrons of a shower
 //   gnmc close  <csi|gagg> <side mm> <Z> <A> <excitation keV> <decays> <seed> <out>  whole decays, 5 mm from the case
 //
@@ -29,6 +30,7 @@
 #include "G4EmCalculator.hh"
 #include "G4EmLivermorePhysics.hh"
 #include "G4EmParameters.hh"
+#include "G4EmPenelopePhysics.hh"
 #include "G4EmStandardPhysics_option4.hh"
 #include "G4Event.hh"
 #include "G4Gamma.hh"
@@ -75,7 +77,7 @@ static std::vector<double> uncollided;  // [input]
 static int inputBin = 0;
 static double inputE = 0, deposit = 0, light = 0;
 static const int NBETA = 120;
-static const double BETA_KEV = 30;  // electron energy bins of the mode "beta"
+static const double BETA_KEV = 30;  // electron energy bins of the modes "beta" and "xray"
 static int decayZ = 0, decayA = 0;
 static double decayExc = 0;
 // Mode "det": the light of a scintillator is not proportional to the energy of the electrons that make it, so that the
@@ -125,6 +127,7 @@ static G4Material* mat(const std::string& name) {
   if (name == "pb") return n->FindOrBuildMaterial("G4_Pb");
   if (name == "w") return n->FindOrBuildMaterial("G4_W");
   if (name == "ore") return fraction("ORE", 4.0, {{"U", 0.35}, {"O", 0.35}, {"Si", 0.18}, {"Fe", 0.06}, {"Ca", 0.06}});
+  if (name == "glaze") return fraction("GLAZE", 4.0, {{"Pb", 0.42}, {"U", 0.08}, {"Si", 0.15}, {"Al", 0.03}, {"K", 0.02}, {"O", 0.30}});  // of red ceramics
   if (name == "uo2") return fraction("UO2", 8.0, {{"U", 0.8815}, {"O", 0.1185}});
   if (name == "lyso") return fraction("LYSO", 7.1, {{"Lu", 0.7145}, {"Y", 0.0403}, {"Si", 0.0637}, {"O", 0.1815}});
   if (name == "fr4") return fraction("FR4", 1.95, {{"Si", 0.18}, {"O", 0.35}, {"C", 0.27}, {"H", 0.03}, {"Cu", 0.12}, {"Br", 0.05}});
@@ -176,7 +179,7 @@ class Geometry : public G4VUserDetectorConstruction {
       put(new G4Box("slab", 2.9 * m, 2.9 * m, t / 2), material, {0, 0, -t / 2}, lw, "slab");
     } else if (mode == "shower") {
       put(new G4Box("medium", 2.9 * m, 2.9 * m, 2.9 * m), material, {}, lw, "medium");
-    } else if (mode == "decay") {
+    } else if (mode == "decay" || mode == "xray") {
       put(new G4Sphere("ball", 0, 1 * m, 0, twopi, 0, pi), material, {}, lw, "ball");
     }
     return pw;
@@ -191,6 +194,7 @@ class Physics : public G4VModularPhysicsList {
   Physics() {
     SetVerboseLevel(0);
     if (detector()) RegisterPhysics(new G4EmStandardPhysics_option4(0));
+    else if (mode == "xray") RegisterPhysics(new G4EmPenelopePhysics(0));  // with the electrons that ionise the inner shells
     else RegisterPhysics(new G4EmLivermorePhysics(0));
     if (mode == "decay" || mode == "close") {
       RegisterPhysics(new G4DecayPhysics(0));
@@ -202,14 +206,14 @@ class Physics : public G4VModularPhysicsList {
     p->SetPixe(false);
     p->SetDeexcitationIgnoreCut(true);
     p->SetLowestElectronEnergy(1 * keV);
-    double cut = detector() ? 0.05 * mm : mode == "decay" ? 0.02 * mm : 0.5 * mm;
+    double cut = detector() ? 0.05 * mm : mode == "decay" ? 0.02 * mm : mode == "xray" ? 0.002 * mm : 0.5 * mm;
     SetDefaultCutValue(cut);
   }
 };
 
 class Source : public G4VUserPrimaryGeneratorAction {
  public:
-  Source() : gun(1) { gun.SetParticleDefinition(mode == "beta" ? (G4ParticleDefinition*)G4Electron::Definition() : G4Gamma::Definition()); }
+  Source() : gun(1) { gun.SetParticleDefinition(mode == "beta" || mode == "xray" ? (G4ParticleDefinition*)G4Electron::Definition() : G4Gamma::Definition()); }
   void GeneratePrimaries(G4Event* ev) override {
     if (mode == "decay" || mode == "close") {
       hits.clear();
@@ -233,6 +237,9 @@ class Source : public G4VUserPrimaryGeneratorAction {
       // Isotropic emission from a point 12 mm in front of the case, only towards it
       pos = Geometry::origin + G4ThreeVector(0, 0, sizeMm / 2 * mm + 2.6 * mm + windowMm * mm + 12 * mm);
       dir.setZ(-std::abs(dir.z()));
+    } else if (mode == "xray") {
+      inputBin = ev->GetEventID() % NBETA;
+      inputE = (inputBin + G4UniformRand()) * BETA_KEV + 1;
     } else if (mode == "shower") {
       inputE = showerMeV * 1000;
     } else {
@@ -295,7 +302,7 @@ class Stepping : public G4UserSteppingAction {
       }
       return;
     }
-    if (mode == "decay") return;
+    if (mode == "decay" || mode == "xray") return;
     auto* t = step->GetTrack();
     if (mode == "shower") {
       bool photon = t->GetDefinition() == G4Gamma::Definition();
@@ -363,9 +370,15 @@ static std::vector<double> gammaLines, xrays, brems, electrons;  // 0.25 keV bin
 class Stacking : public G4UserStackingAction {
  public:
   G4ClassificationOfNewTrack ClassifyNewTrack(const G4Track* t) override {
-    if (mode != "decay" && mode != "close") return fUrgent;
+    if (mode != "decay" && mode != "close" && mode != "xray") return fUrgent;
     auto* d = t->GetDefinition();
     if (t->GetParentID() == 0) return fUrgent;
+    if (mode == "xray") {
+      if (d != G4Gamma::Definition()) return t->GetKineticEnergy() < 60 * keV ? fKill : fUrgent;  // too little for a K shell
+      int b = binOf(t->GetKineticEnergy() / keV);
+      if (b >= 0 && t->GetCreatorProcess()->GetProcessName() == "eIoni") table[size_t(inputBin) * NB + b] += 1;
+      return fKill;
+    }
     if (mode == "close") return close(t);
     double e = t->GetKineticEnergy() / keV;
     auto* p = t->GetCreatorProcess();
@@ -472,7 +485,7 @@ int main(int argc, char** argv) {
   int i = 2;
   if (mode == "det") { material = argv[i++]; sizeMm = atof(argv[i++]); front = std::string(argv[i++]) == "front"; }
   else if (mode == "sphere" || mode == "shell") { material = argv[i++]; sizeMm = atof(argv[i++]); }
-  else if (mode == "albedo") material = argv[i++];
+  else if (mode == "albedo" || mode == "xray") material = argv[i++];
   else if (mode == "shower") { material = argv[i++]; showerMeV = atof(argv[i++]); }
   else if (mode == "decay") { material = argv[i++]; decayZ = atoi(argv[i++]); decayA = atoi(argv[i++]); decayExc = atof(argv[i++]); }
   else if (mode == "close") {
@@ -508,7 +521,7 @@ int main(int argc, char** argv) {
     peakLight.assign(NB, 0); peakCount.assign(NB, 0);
     electronLight();
   }
-  long events = mode == "decay" || mode == "close" || mode == "shower" ? n : mode == "beta" ? n * NBETA : n * NB;
+  long events = mode == "decay" || mode == "close" || mode == "shower" ? n : mode == "beta" || mode == "xray" ? n * NBETA : n * NB;
   rm->BeamOn(int(events));
 
   if (mode == "det") onScaleOfPeaks();
@@ -521,7 +534,7 @@ int main(int argc, char** argv) {
   if (mode == "decay") { put(gammaLines, n); put(xrays, n); put(brems, n); put(electrons, n); }
   else if (mode == "close") { put(together, n); put(alone, n); }
   else if (mode == "shower") { put(photonPath, n); put(electronPath, n); }
-  else if (mode == "beta") { table.resize(size_t(NBETA) * NB); put(table, n); }
+  else if (mode == "beta" || mode == "xray") { table.resize(size_t(NBETA) * NB); put(table, n); }
   else { put(uncollided, n); put(table, n); }
   std::fclose(f);
   delete rm;
