@@ -23,7 +23,7 @@ CHANNELS = 1024
 GROUP = 16                # spectra of a batch that share the detector and its resolution
 DETECTORS = 3
 # (mean of the resolution at 662 keV in %, spread, background in counts per second, share of the spectra)
-DETECTOR_SPECS = ((8.4, 0.5, 16.0, 0.45), (9.0, 0.7, 6.5, 0.35), (7.4, 0.4, 7.5, 0.20))
+DETECTOR_SPECS = ((8.4, 0.6, 16.0, 0.45), (9.0, 0.9, 6.5, 0.35), (7.4, 0.5, 7.5, 0.20))
 
 # ------------------------------------------------------------------
 # Classes: the network has one output for each
@@ -51,7 +51,7 @@ STRANGERS = {
     "Ho-166m": {"Ho-166m": 1}, "Np-237": {"Np-237": 1, "Pa-233": 1}, "Cm-243": {"Cm-243": 1}, "Hf-181": {"Hf-181": 1},
     "Np-239": {"Np-239": 1}, "Eu-154": {"Eu-154": 1}, "Eu-155": {"Eu-155": 1}, "I-125": {"I-125": 1}, "Re-188": {"Re-188": 1},
     "Ho-166": {"Ho-166": 1}, "Zr-89": {"Zr-89": 1}, "I-124": {"I-124": 1}, "Ra-223": {k: v for k, v in ACTINIUM.items() if k not in ("Pa-231", "Th-227")},
-    "Xe-133": {"Xe-133": 1},
+    "Xe-133": {"Xe-133": 1}, "Pb-210": {"Pb-210": 1, "Bi-210": 1},
 }
 INVENTED = 16             # nuclides with random lines, different in each scene, so that "unknown" is not just this list
 INVENTED_SHARE = 0.5      # of the unknown sources
@@ -92,7 +92,8 @@ CLASS_KINDS = {
     FRESH: {"point": 3, "soil": 2, "water": 2}, OLD: {"point": 2, "soil": 4, "water": 2}, BETA: {"point": 4, "glass": 1, "water": 1, "fe": 1},
     **{k: MEDICAL for k in ("Tc-99m", "Tl-201", "Sm-153", "I-123", "Ga-67", "In-111", "Lu-177", "I-131", POSITRON)},
 }
-NEAR_SURFACE = {"point": 0.0, "glass": 2.5, "rock": 2.6, "soil": 1.6, "water": 1.0, "salt": 1.2, "fe": 7.9, "w": 19.3, "ore": 4.0, "uo2": 8.0, "lyso": 7.1}
+DENSITY = {"glass": 2.5, "rock": 2.6, "soil": 1.6, "water": 1.0, "salt": 1.2, "fe": 7.9, "w": 19.3, "ore": 4.0, "uo2": 8.0, "lyso": 7.1}   # g/cm3
+ELECTRON_KEV = 30.0       # width of the bins of the electrons
 
 NET_BINS, NET_MIN, NET_MAX = 512, 15.0, 2850.0   # axis of the network, in sqrt(E): see gammanet/network.py
 
@@ -120,6 +121,7 @@ class Simulator:
         self.centres = (self.edges[1:] + self.edges[:-1]) / 2
         self.bins = len(self.centres)
         self.response = t(data["detectors"])                     # detector, (any direction, front), input, output
+        self.peaks = torch.diagonal(self.response, dim1=2, dim2=3)   # photons that leave all their energy
         self.direct = t(data["direct"])
         self.scattered = t(data["scattered"]) / t(data["operator_photons"])[:, None, None]
         self.op = {name: i for i, name in enumerate(data["operators"])}
@@ -127,7 +129,7 @@ class Simulator:
         for i in range(INVENTED):
             self.nuclides[f"invented {i}"] = len(self.nuclides)
         self.photons = t(data["photons"]).transpose(0, 1)        # matrix, nuclide, bin
-        self.electrons, self.beta = t(data["electrons"]), t(data["beta"])
+        self.electrons, self.beta, self.showers = t(data["electrons"]), t(data["beta"]), t(data["showers"])
         nothing = torch.zeros(INVENTED, self.electrons.shape[1], device=self.device)
         self.electrons = torch.cat([self.electrons, nothing])
         self.summing = torch.zeros(2, len(self.nuclides), self.bins, device=self.device)   # photons that arrive together
@@ -178,23 +180,25 @@ class Simulator:
     # Scenes: from the decays to the energy left in the crystal
     # ------------------------------------------------------------------
     def _operator(self, kind, material, n, smallest=0.0):
-        """`n` random sizes of a kind of operator, between the ones that were computed: (direct, scattered)."""
+        """`n` random sizes of a kind of operator, between the ones that were computed: (direct, scattered, size)."""
         sizes = [size for size in self.sizes[(kind, material)] if size >= smallest]
         idx = torch.tensor([self.op[self.names[(kind, material, s)]] for s in sizes], device=self.device)
         if len(sizes) == 1:
             i = idx[torch.zeros(n, dtype=torch.long, device=self.device)]
-            return self.direct[i], self.scattered[i]
+            return self.direct[i], self.scattered[i], torch.full((n,), sizes[0], device=self.device)
         x = self._rand(n) * (len(sizes) - 1)
         lo = x.floor().long().clamp(max=len(sizes) - 2)
         w = (x - lo)[:, None]
         a, b = idx[lo], idx[lo + 1]
         direct = torch.exp((1 - w) * torch.log(self.direct[a] + 1e-7) + w * torch.log(self.direct[b] + 1e-7))
-        return direct, (1 - w[..., None]) * self.scattered[a] + w[..., None] * self.scattered[b]
+        size = torch.tensor(sizes, device=self.device)
+        size = size[lo] ** (1 - w[:, 0]) * size[lo + 1] ** w[:, 0]
+        return direct, (1 - w[..., None]) * self.scattered[a] + w[..., None] * self.scattered[b], size
 
     @staticmethod
     def _apply(spectra, operator, share=None):
-        """spectra [scene, row, bin] through (direct [scene, bin], scattered [scene, bin, bin])."""
-        direct, scattered = operator
+        """spectra [scene, row, bin] through (direct [scene, bin], scattered [scene, bin, bin], ...)."""
+        direct, scattered = operator[:2]
         out = torch.bmm(spectra, scattered)
         return spectra * direct[:, None] + (out if share is None else out * share[:, None, None])
 
@@ -210,9 +214,12 @@ class Simulator:
 
     def _detect(self, spectra, detector, front):
         """Energy left in the crystal: `front` is the share of photons that come from the front."""
-        response = self.response[detector]
-        out = torch.bmm(spectra, response[:, 0]) * (1 - front)[:, None, None]
-        return out + torch.bmm(spectra, response[:, 1]) * front[:, None, None]
+        response, peaks, share = self.response[detector], self.peaks[detector], torch.stack([1 - front, front], 1)
+        out = torch.bmm(spectra, response[:, 0]) * share[:, :1, None] + torch.bmm(spectra, response[:, 1]) * share[:, 1:, None]
+        # A real crystal does not collect all the light equally: the peaks may be a little larger or smaller than in Geant4
+        error = torch.linspace(-1.0, 1.0, self.bins, device=self.device) * 0.05 * self._randn(len(spectra), 1)
+        error = torch.exp(error + 0.08 * self._randn(len(spectra), 1)) - 1
+        return out + spectra * ((peaks * share[..., None]).sum(1) * error)[:, None]
 
     SHIELDS = {("plastic",): 3.0, ("glass",): 1.0, ("al",): 1.5, ("fe",): 2.0, ("pb",): 1.5, ("water",): 1.0, ("concrete",): 0.4, ("cu",): 0.4}
 
@@ -232,7 +239,12 @@ class Simulator:
         material, matrix = SAMPLES[KINDS[kind]]
         spectra = torch.cat([self.photons[matrix][None].expand(n, -1, -1), self._invented(n)], 1)
         if material:
-            spectra = self._apply(spectra, self._operator("sphere", material, n))
+            sphere = self._operator("sphere", material, n)
+            spectra = self._apply(spectra, sphere)
+        if material == "w":   # the rods of a bundle light up one another: more X-rays of the tungsten
+            for lo, hi in ((57.0, 60.5), (66.0, 70.0)):
+                x_rays = (self.edges[1:] > lo) & (self.edges[:-1] < hi)
+                spectra[:, :, x_rays] *= self._u(n, 1.0, 2.0)[:, None, None]
         shielded = self._rand(n) < 0.42
         if shielded.any():
             i = torch.nonzero(shielded).ravel()
@@ -256,16 +268,20 @@ class Simulator:
             direct = (direct + close[:, None, None] * summed).clamp(min=0.0)
         out = direct + self._detect(back * window, det, torch.zeros(n, device=self.device))
         # Electrons that come out of a bare sample and go through the case
-        mass = NEAR_SURFACE[KINDS[kind]]
-        bare = (~shielded & (self._rand(n) < 0.6)).float()
-        near = self._u(n, 0.02, 1.0) * bare
-        thick = torch.zeros(n, device=self.device) if mass == 0 else self._u(n, 0.5, 1.0)
-        if mass:   # only the layer that the electrons can cross counts, about 2 mm in water
-            size = torch.tensor(self.sizes[("sphere", material)], device=self.device).mean()
-            near = near / (1.0 + size * mass / 2.0)
-        energy = torch.arange(1, self.electrons.shape[1] + 1, device=self.device, dtype=torch.float32)
-        slowed = torch.flip(torch.cumsum(torch.flip(self.electrons / energy, [1]), 1), [1])   # any energy up to the initial one
-        spectrum = self.electrons[None] * (1 - thick)[:, None, None] + slowed[None] * thick[:, None, None]
+        near = self._u(n, 0.02, 1.0) * (~shielded & (self._rand(n) < 0.85))
+        spectrum = self.electrons[None].expand(n, -1, -1)
+        if material:   # only those of the outer layer come out, and most of them slower than they were
+            energy = torch.arange(1, self.electrons.shape[1] + 1, device=self.device, dtype=torch.float32)
+            mev = (energy - 0.5) * ELECTRON_KEV / 1000.0
+            reach = 0.412 * mev ** (1.265 - 0.0954 * torch.log(mev))   # g/cm2, Katz and Penfold
+            out_of = 1.0 / (1.0 + 4.0 * sphere[2][:, None] / 10.0 * DENSITY[material] / (3.0 * reach))
+            leaving = spectrum * out_of[:, None]
+            slowed = torch.flip(torch.cumsum(torch.flip(leaving * (1 - out_of[:, None]) / energy, [2]), 2), [2])
+            spectrum = leaving * out_of[:, None] + slowed
+        # A bag, a glaze or a thicker case take a little more energy from them, up to 0.6 MeV
+        lost = (self._u(n, 0.0, 600.0 / ELECTRON_KEV) * (self._rand(n) < 0.6)).long()[:, None, None]
+        after = torch.arange(spectrum.shape[2], device=self.device) + lost
+        spectrum = torch.nn.functional.pad(spectrum, (0, 1)).gather(2, after.clamp(max=spectrum.shape[2]).expand_as(spectrum))
         beta = self.beta[0 if detector == 0 else 1][self._choice(n, [1, 1, 1])]
         distance = 1.2 + 0.26 + 0.16 + (0.7 if detector == 0 else 0.5)   # cm, as in the mode "beta" of gnmc.cc
         out = out + torch.bmm(spectrum, beta) * (near * 0.5 * 4 * math.pi * distance ** 2)[:, None, None]
@@ -284,11 +300,11 @@ class Simulator:
         rows[:, 1] = uranium[None] + loss * radium[None]
         thorium = sum(glass[nuc[k]] for k in ("Ac-228", "Th-228", "Ra-224", "Pb-212", "Bi-212")) + 0.3594 * glass[nuc["Tl-208"]]
         rows[:, 2] = thorium[None]
-        # Photons of the showers of cosmic rays: a power law and the annihilation of positrons
+        # Photons of the showers of cosmic rays, as they are deep in the atmosphere, with the annihilation of positrons
         e, width = self.centres[None], (self.edges[1:] - self.edges[:-1])[None]
-        shower = e ** -self._u(n, 1.0, 1.8)[:, None] * width * (e > 60.0)
-        shower = shower / shower.sum(1, keepdim=True)
-        shower[:, int((self.edges < 511.0).sum()) - 1] += self._u(n, 0.03, 0.3)
+        mix = self._rand(n, len(self.showers))
+        shower = (mix / mix.sum(1, keepdim=True)) @ self.showers * (e / 511.0) ** self._u(n, -0.3, 0.3)[:, None]
+        shower[:, int((self.edges < 511.0).sum()) - 1] *= self._logu(n, 0.7, 2.0)
         out = torch.zeros_like(rows)
         walls = self._choice(n, [5, 2, 2])
         for k, (name, thinnest) in enumerate((("concrete", 100.0), ("rock", 30.0), ("soil", 150.0))):
@@ -306,6 +322,11 @@ class Simulator:
         for _ in range(6):   # from wall to wall
             wave = torch.bmm(wave, albedo) * closed
             out = out + wave
+        # Furniture, people, wood, plaster, partitions: matter that hardly emits, between the walls and the detector
+        for material, how_often in (("water", 0.75), ("concrete", 0.35)):
+            j = torch.nonzero(self._rand(n) < how_often).ravel()
+            if len(j):
+                out[j] = self._apply(out[j], self._operator("shell", material, len(j)), self._u(len(j), 0.7, 1.0))
         shielded = self._rand(n) < 0.08   # inside a lead box
         if shielded.any():
             j = torch.nonzero(shielded).ravel()
@@ -314,7 +335,7 @@ class Simulator:
         deposit = self._detect(out * self._window(n)[:, None], det, torch.zeros(n, device=self.device))
         # Of the showers, also charged particles and photons of more energy, that leave a wide continuum
         particles = torch.exp(-e / self._logu(n, 800.0, 6000.0)[:, None]) * width
-        share = self._u(n, 0.05, 0.6)[:, None]
+        share = self._logu(n, 0.01, 0.5)[:, None]
         deposit[:, 4] = (1 - share) * deposit[:, 4] / deposit[:, 4].sum(1, keepdim=True) + share * particles / particles.sum(1, keepdim=True)
         return deposit, shielded
 
@@ -541,30 +562,34 @@ class Simulator:
         activity = torch.stack([400 * torch.exp(0.6 * randn(n)), 40 * torch.exp(0.6 * randn(n)), 35 * torch.exp(0.6 * randn(n))], 1)
         walls = parts[:, :3] * activity[..., None]
         total_walls = walls.sum((1, 2))
-        cosmic = logu(n, 0.003, 0.06) * torch.where(shielded, logu(n, 4.0, 40.0), 1.0)
-        cosmic = torch.where(rand(n) < 0.03, logu(n, 0.2, 20.0), cosmic)   # in a plane or on a mountain
+        cosmic = logu(n, 0.003, 0.15) * torch.where(shielded, logu(n, 4.0, 40.0), 1.0)
+        cosmic = torch.where(rand(n) < 0.05, logu(n, 0.2, 200.0), cosmic)   # on a mountain or in a plane
         extra = torch.stack([logu(n, 0.003, 0.4), cosmic], 1) * total_walls[:, None]
         others = parts[:, 3:] / parts[:, 3:].sum(2, keepdim=True) * extra[..., None]
         parts = torch.cat([walls, others], 1)
         parts = parts / parts.sum((1, 2), keepdim=True)
-        # The same background when the user measured it: another day, perhaps in another place of the house
-        moved = torch.where(rand(n) < 0.12, 0.30, 0.03)[:, None]
-        change = torch.exp(moved * randn(n, 5))
+        # The same background when the user measured it: another day on the same table, elsewhere in the house, or in another one
+        place = torch.tensor([[0.03, 0.025], [0.07, 0.08], [0.25, 0.25]], device=dev)[self._choice(n, [0.5, 0.3, 0.2])]
+        change = torch.exp(place[:, :1] * randn(n, 5))
         change[:, 3] = change[:, 3] * torch.exp(0.5 * randn(n))
-        before = (parts * change[..., None]).sum(1) * torch.exp(0.025 * randn(n))[:, None]
+        before = (parts * change[..., None]).sum(1) * torch.exp(place[:, 1] * randn(n))[:, None]
         # The sample also hides a little of it
         hidden = u(n, 0.0, 0.15) * (rand(n) < 0.5)
         now = parts.sum(1) * torch.exp(-hidden[:, None] * (300.0 / self.centres[None]).clamp(max=6.0) ** 0.5)
 
         rate = specs[:, 2] * torch.exp(0.5 * randn(n)) * torch.where(shielded, u(n, 0.05, 0.4), 1.0)
-        seconds = logu(n, 30.0, 86400.0) if seconds is None else torch.full((n,), float(seconds), device=dev)
+        day, weeks = 86400.0, 1.5e6
+        if seconds is None:
+            seconds = torch.where(rand(n) < 0.92, logu(n, 30.0, day), logu(n, day, weeks))
+        else:
+            seconds = torch.full((n,), float(seconds), device=dev)
         own = rate * seconds
         n_sources = self._choice(n, [0.20, 0.47, 0.23, 0.10])
         slots = 3
         # Drawn without repeating, each class as often as _prior says (Gumbel's trick)
         order = torch.log(self._prior())[None] - torch.log(-torch.log(rand(n, len(LABELS)).clamp(1e-9, 1 - 1e-7)))
         first, never = 1000.0, -1000.0
-        natural = rand(n) < 0.12   # thorium and uranium or radium often go together
+        natural = rand(n) < 0.035   # thorium and uranium or radium often go together
         order[:, self.index[TH232]] += first * natural
         radium = rand(n) < 0.5
         order[:, self.index[RA226]] += first * (natural & radium)
@@ -617,11 +642,12 @@ class Simulator:
         nominal = a0[:, None] + a1[:, None] * channel + a2[:, None] * channel ** 2
         x = (nominal / 3000.0).clamp(0.0, 1.05)
         size = (0.45 * torch.exp(0.7 * randn(n))).clamp(max=2.0)   # most devices are fine, a few are far off
-        r = [size[:, None] * randn(n)[:, None] for _ in range(5)]
+        r = [size[:, None] * randn(n)[:, None] for _ in range(4)]
         true = nominal * (1 + 0.009 * r[0]) + 3.0 * r[1] + 8.0 * r[2] * 4 * x * (1 - x) + 6.0 * r[3] * torch.sin(2 * math.pi * x)
         # The light of a scintillator is not proportional to the energy, by 10 or 20% below 100 keV, more in CsI(Tl) and
-        # less in GAGG; a calibration with three coefficients cannot follow it
-        true = true + 7.0 * r[4].clamp(-4.0, 4.0) * torch.exp(-nominal.clamp(min=0.0) / 90.0)
+        # less in GAGG, and the smallest pulses are measured worse; a calibration with three coefficients cannot follow it
+        for error, reach in ((4.0, 90.0), (6.0, 25.0)):
+            true = true + error * randn(n).clamp(-2.5, 2.5)[:, None] * torch.exp(-nominal.clamp(min=0.0) / reach)
         threshold, slope = torch.where(rand(n) < 0.8, u(n, 10.0, 28.0), u(n, 28.0, 45.0)), u(n, 1.5, 5.0)
         expected = self._channels(clean, resolution, true, threshold, slope)
         expected = self._pile_up(expected, (own + source_counts.sum(1)) / (seconds * scale) * logu(n, 1e-6, 2e-5), a0 / a1)
@@ -635,11 +661,13 @@ class Simulator:
         counts = torch.poisson(expected, generator=self.gen)
 
         has = rand(n) < (0.62 if background is None else float(background))
-        reference_seconds = logu(n, 600.0, 86400.0)
-        drift = true + nominal * (0.0025 * randn(n))[:, None]   # temperature
+        reference_seconds = torch.where(rand(n) < 0.92, logu(n, 600.0, day), logu(n, day, weeks))
+        drift = true + nominal * (0.004 * randn(n))[:, None]   # temperature
         expected_bg = self._channels(before, resolution, drift, threshold, slope) * (rate * reference_seconds)[:, None]
         expected_bg = expected_bg + noise * (reference_seconds * torch.exp(0.4 * randn(n)))[:, None]
         background = torch.poisson(expected_bg, generator=self.gen) * has[:, None]
+        coarse = (rand(n) < 0.04)[:, None]   # the first Radiacode 101 had 256 channels, each one as wide as four of these
+        counts, background = (torch.where(coarse, x.view(n, -1, 4).mean(2).repeat_interleave(4, 1), x) for x in (counts, background))
         factor = seconds * scale / reference_seconds * has
         return Batch(counts, nominal, background, factor, labels, share, det, source_counts.sum(1) / own)
 
@@ -647,7 +675,7 @@ class Simulator:
         """Some classes are drawn more often: the ones that people have, and those that are harder to tell apart."""
         if not hasattr(self, "_weights"):
             w = torch.ones(len(LABELS), device=self.device)
-            for label, value in ((TH232, 1.5), (RA226, 1.5), (U238, 1.4), (PURIFIED, 1.5), ("Cs-137", 1.2), ("Am-241", 1.15), ("K-40", 1.2), (BETA, 1.2),
+            for label, value in ((TH232, 2.5), (RA226, 2.0), (U238, 1.6), (PURIFIED, 1.7), ("Cs-137", 1.2), ("Am-241", 1.15), ("K-40", 1.4), (BETA, 1.2),
                                  (UNKNOWN, 1.6), ("Co-60", 1.1), ("Lu-176", 1.1), (ACTIVATION, 0.9), (FRESH, 0.95), (OLD, 0.95)):
                 w[self.index[label]] = value
             self._weights = w

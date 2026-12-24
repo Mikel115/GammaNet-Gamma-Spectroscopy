@@ -1,16 +1,20 @@
 // Photon transport for the GammaNet training simulator (Geant4).
 //
-//   gnmc det    <csi|gagg> <side mm> <iso|front> <photons per bin> <seed> <out>
+//   gnmc det    <csi|gagg> <side mm> <iso|front> <photons per bin> <seed> <out>   response of the detector
 //   gnmc sphere <material> <radius mm>           <photons per bin> <seed> <out>   uniform source in a sphere
 //   gnmc shell  <material> <thickness mm>        <photons per bin> <seed> <out>   point source inside a shell
 //   gnmc albedo <material>                       <photons per bin> <seed> <out>   reflection on a thick slab
 //   gnmc decay  <material> <Z> <A> <excitation keV> <decays> <seed> <out>         photons and electrons of a nuclide
 //   gnmc beta   <window mm> <side mm>            <electrons per bin> <seed> <out> electrons from a point 12 mm away
+//   gnmc shower <material> <MeV>                 <photons> <seed> <out>           photons and electrons of a shower
 //   gnmc close  <csi|gagg> <side mm> <Z> <A> <excitation keV> <decays> <seed> <out>  whole decays, 5 mm from the case
 //
 // Photon energies are in NB bins, evenly spaced in sqrt(E): the width of a scintillator peak is constant there.
 // The output is a float32 matrix: probability of each output bin per photon emitted in each input bin.
 // "close" gives two spectra per decay instead: photons that arrive together added up, and each one on its own.
+// "shower" gives the path in g/cm2 that photons, and then electrons and positrons, travel at each energy in a medium that
+// has no end: it is proportional to their flux deep in the atmosphere, where the showers of cosmic rays are in equilibrium.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -22,6 +26,7 @@
 #include "G4DecayPhysics.hh"
 #include "G4DeexPrecoParameters.hh"
 #include "G4Electron.hh"
+#include "G4EmCalculator.hh"
 #include "G4EmLivermorePhysics.hh"
 #include "G4EmParameters.hh"
 #include "G4EmStandardPhysics_option4.hh"
@@ -63,22 +68,35 @@ static int binOf(double keV) {
 }
 
 static std::string mode, material;
-static double sizeMm = 0, windowMm = 0;
+static double sizeMm = 0, windowMm = 0, showerMeV = 0;
 static bool front = false;
 static std::vector<double> table;       // [input][output]
 static std::vector<double> uncollided;  // [input]
 static int inputBin = 0;
-static double inputE = 0, deposit = 0;
+static double inputE = 0, deposit = 0, light = 0;
 static const int NBETA = 120;
 static const double BETA_KEV = 30;  // electron energy bins of the mode "beta"
 static int decayZ = 0, decayA = 0;
 static double decayExc = 0;
+// Mode "det": the light of a scintillator is not proportional to the energy of the electrons that make it, so that the
+// edges and the valleys of a spectrum are not quite where the energy left in the crystal says, compared with the peaks.
+static std::vector<double> lightOf;                     // light of an electron that stops, every LIGHT_KEV
+static const double LIGHT_KEV = 0.5;
+static const double GAGG_BIRKS = 0.002;                 // cm/MeV: 60 keV give 0.88 of the light per keV of 662, arXiv:2308.06759
+static std::vector<double> peakLight, peakCount;        // of the photons that leave all their energy [input]
+static std::vector<std::pair<int, float>> partial;      // (input, light) of the others
+static double lightAt(double keV) {
+  double x = std::min(keV / LIGHT_KEV, double(lightOf.size()) - 1.001);
+  int k = int(x);
+  return lightOf[k] + (lightOf[k + 1] - lightOf[k]) * (x - k);
+}
 static bool detector() { return mode == "det" || mode == "beta" || mode == "close"; }
 struct Hit { double time = 0, energy = 0; };
 static std::map<int, Hit> hits;       // mode "close": energy that each photon of the decay leaves in the crystal
 static std::vector<int> ancestor;     // photon of the decay that each track comes from
 static double decayTime = -1;
 static std::vector<double> together, alone;
+static std::vector<double> photonPath, electronPath;  // mode "shower"
 
 static G4Material* mat(const std::string& name) {
   auto* n = G4NistManager::Instance();
@@ -112,6 +130,7 @@ static G4Material* mat(const std::string& name) {
   if (name == "fr4") return fraction("FR4", 1.95, {{"Si", 0.18}, {"O", 0.35}, {"C", 0.27}, {"H", 0.03}, {"Cu", 0.12}, {"Br", 0.05}});
   if (name == "battery") return fraction("BATTERY", 2.2, {{"C", 0.28}, {"O", 0.20}, {"Co", 0.25}, {"Al", 0.13}, {"Cu", 0.11}, {"H", 0.03}});
   if (name == "air") return n->FindOrBuildMaterial("G4_AIR");
+  if (name == "atmosphere") return fraction("ATMOSPHERE", 10.0, {{"N", 0.755}, {"O", 0.232}, {"Ar", 0.013}});  // dense, to fit in the world
   if (name == "vacuum") return n->FindOrBuildMaterial("G4_Galactic");
   std::fprintf(stderr, "unknown material %s\n", name.c_str());
   std::exit(1);
@@ -155,6 +174,8 @@ class Geometry : public G4VUserDetectorConstruction {
     } else if (mode == "albedo") {
       double t = std::min(1.4 * m, 60 * cm / (mat(material)->GetDensity() / (g / cm3)));
       put(new G4Box("slab", 2.9 * m, 2.9 * m, t / 2), material, {0, 0, -t / 2}, lw, "slab");
+    } else if (mode == "shower") {
+      put(new G4Box("medium", 2.9 * m, 2.9 * m, 2.9 * m), material, {}, lw, "medium");
     } else if (mode == "decay") {
       put(new G4Sphere("ball", 0, 1 * m, 0, twopi, 0, pi), material, {}, lw, "ball");
     }
@@ -205,13 +226,15 @@ class Source : public G4VUserPrimaryGeneratorAction {
     }
     double c = 2 * G4UniformRand() - 1, phi = twopi * G4UniformRand(), s = std::sqrt(1 - c * c);
     G4ThreeVector dir(s * std::cos(phi), s * std::sin(phi), c), pos;
-    deposit = 0;
+    deposit = light = 0;
     if (mode == "beta") {
       inputBin = ev->GetEventID() % NBETA;
       inputE = (inputBin + G4UniformRand()) * BETA_KEV + 1;
       // Isotropic emission from a point 12 mm in front of the case, only towards it
       pos = Geometry::origin + G4ThreeVector(0, 0, sizeMm / 2 * mm + 2.6 * mm + windowMm * mm + 12 * mm);
       dir.setZ(-std::abs(dir.z()));
+    } else if (mode == "shower") {
+      inputE = showerMeV * 1000;
     } else {
       inputBin = ev->GetEventID() % NB;
       double x = X0 + (inputBin + G4UniformRand()) * DX;
@@ -242,6 +265,19 @@ class Source : public G4VUserPrimaryGeneratorAction {
 };
 
 class Stepping : public G4UserSteppingAction {
+  // Each electron counts with those that it sets free, whose light is already in lightOf
+  static void addLight(const G4Step* step, double deposited) {
+    auto* t = step->GetTrack();
+    double charge = t->GetDefinition()->GetPDGCharge();
+    if (charge == 0) { light += lightAt(deposited); return; }
+    if (t->GetCreatorProcess() && t->GetCreatorProcess()->GetProcessName() == "eIoni") return;
+    double before = step->GetPreStepPoint()->GetKineticEnergy() / keV, after = step->GetPostStepPoint()->GetKineticEnergy() / keV, lost = before - after;
+    if (lost <= 0) return;
+    double photons = 0;   // energy that leaves as bremsstrahlung
+    for (auto* s : *step->GetSecondaryInCurrentStep())
+      if (s->GetDefinition() == G4Gamma::Definition() && s->GetCreatorProcess()->GetProcessName() == "eBrem") photons += s->GetKineticEnergy() / keV;
+    light += (lightAt(before) - lightAt(after)) * std::max(0.0, 1 - photons / lost);
+  }
  public:
   void UserSteppingAction(const G4Step* step) override {
     if (detector()) {
@@ -249,6 +285,7 @@ class Stepping : public G4UserSteppingAction {
 {
         double e = step->GetTotalEnergyDeposit() / keV;
         deposit += e;
+        if (mode == "det") addLight(step, e);
         if (mode == "close" && e > 0) {
           int id = step->GetTrack()->GetTrackID();
           auto& hit = hits[id < int(ancestor.size()) ? ancestor[id] : 0];
@@ -260,6 +297,13 @@ class Stepping : public G4UserSteppingAction {
     }
     if (mode == "decay") return;
     auto* t = step->GetTrack();
+    if (mode == "shower") {
+      bool photon = t->GetDefinition() == G4Gamma::Definition();
+      int b = binOf(step->GetPreStepPoint()->GetKineticEnergy() / keV);
+      double path = step->GetStepLength() / cm * mat(material)->GetDensity() / (g / cm3);
+      if (b >= 0) (photon ? photonPath : electronPath)[b] += path;
+      return;
+    }
     auto* next = step->GetPostStepPoint()->GetTouchableHandle()->GetVolume();
     bool out;
     if (mode == "albedo") out = step->GetPreStepPoint()->GetPosition().z() < 0 && step->GetPostStepPoint()->GetPosition().z() >= 0;
@@ -302,11 +346,11 @@ class Events : public G4UserEventAction {
     }
     if (mode == "det") {
       if (deposit <= 0) return;
-      if (std::abs(deposit - inputE) < 0.05) uncollided[inputBin] += 1;  // full-energy peak
-      else {
-        int b = binOf(deposit);
-        if (b >= 0) table[size_t(inputBin) * NB + b] += 1;
-      }
+      if (std::abs(deposit - inputE) < 0.05) {  // full-energy peak
+        uncollided[inputBin] += 1;
+        peakLight[inputBin] += light / inputE;
+        peakCount[inputBin] += 1;
+      } else partial.push_back({inputBin, float(light)});
     } else if (mode == "beta" && deposit > 0) {
       int b = binOf(deposit);
       if (b >= 0) table[size_t(inputBin) * NB + b] += 1;
@@ -374,6 +418,52 @@ class Stacking : public G4UserStackingAction {
   }
 };
 
+// Light of an electron that stops in the crystal, from the light per keV at each density of ionisation
+static void electronLight() {
+  G4EmCalculator calculator;
+  auto* crystal = mat(material);
+  lightOf.assign(size_t(4000 / LIGHT_KEV), 0);
+  for (size_t k = 1; k < lightOf.size(); ++k) {
+    double dedx = calculator.ComputeElectronicDEDX(std::max(1.0, (k - 0.5) * LIGHT_KEV) * keV, G4Electron::Definition(), crystal) / (MeV / cm);
+    double yield;
+    if (material == "csi") {  // CsI(Tl), arXiv:2207.06696: pairs that do not recombine and quenching
+      const double pairs = 0.326, onsager = 34.1, halo = 0.121, birks = 1338;
+      yield = (1 - pairs * std::exp(-dedx / onsager)) * ((1 - halo) / (1 + (1 - halo) * dedx / birks) + halo);
+    } else yield = 1 / (1 + GAGG_BIRKS * dedx);
+    lightOf[k] = lightOf[k - 1] + yield * LIGHT_KEV;
+  }
+}
+
+// The scale of the device puts the peaks at their energies: the same light is the same energy for the other pulses
+static void onScaleOfPeaks() {
+  std::vector<double> perKeV(NB), scale(NB);
+  for (int i = 0; i < NB; ++i) {  // smooth, except across the K edges, at 33 to 50 keV
+    double sum = 0, n = 0;
+    for (int j = std::max(0, i - 4); j <= std::min(NB - 1, i + 4); ++j) {
+      double a = X0 + (i + 0.5) * DX, b = X0 + (j + 0.5) * DX;
+      if (std::max(a, b) < std::sqrt(55.0) && i != j) continue;
+      sum += peakLight[j]; n += peakCount[j];
+    }
+    perKeV[i] = n > 0 ? sum / n : perKeV[std::max(0, i - 1)];
+  }
+  for (int i = 0; i < NB; ++i) {
+    double e = X0 + (i + 0.5) * DX;
+    scale[i] = std::max(e * e * perKeV[i], i ? scale[i - 1] : 0.0);
+  }
+  for (auto& p : partial) {
+    double e;
+    int k = int(std::lower_bound(scale.begin(), scale.end(), double(p.second)) - scale.begin());
+    if (k == 0) e = p.second / perKeV[0];
+    else if (k == NB) continue;
+    else {
+      double f = (p.second - scale[k - 1]) / std::max(scale[k] - scale[k - 1], 1e-9), x = X0 + (k - 0.5 + f) * DX;
+      e = x * x;
+    }
+    int b = binOf(e);
+    if (b >= 0) table[size_t(p.first) * NB + b] += 1;
+  }
+}
+
 int main(int argc, char** argv) {
   if (argc < 5) return 1;
   mode = argv[1];
@@ -383,6 +473,7 @@ int main(int argc, char** argv) {
   if (mode == "det") { material = argv[i++]; sizeMm = atof(argv[i++]); front = std::string(argv[i++]) == "front"; }
   else if (mode == "sphere" || mode == "shell") { material = argv[i++]; sizeMm = atof(argv[i++]); }
   else if (mode == "albedo") material = argv[i++];
+  else if (mode == "shower") { material = argv[i++]; showerMeV = atof(argv[i++]); }
   else if (mode == "decay") { material = argv[i++]; decayZ = atoi(argv[i++]); decayA = atoi(argv[i++]); decayExc = atof(argv[i++]); }
   else if (mode == "close") {
     material = argv[i++]; sizeMm = atof(argv[i++]); decayZ = atoi(argv[i++]); decayA = atoi(argv[i++]); decayExc = atof(argv[i++]);
@@ -393,7 +484,7 @@ int main(int argc, char** argv) {
   CLHEP::HepRandom::setTheSeed(seed);
   table.assign(size_t(NB) * NB, 0);
   uncollided.assign(NB, 0);
-  together.assign(NB, 0); alone.assign(NB, 0);
+  together.assign(NB, 0); alone.assign(NB, 0); photonPath.assign(NB, 0); electronPath.assign(NB, 0);
   gammaLines.assign(16000, 0); xrays = brems = gammaLines; electrons.assign(1000, 0);
 
   auto* rm = new G4RunManager;
@@ -412,9 +503,15 @@ int main(int argc, char** argv) {
   rm->SetUserAction(new Events);
   rm->SetUserAction(new Stacking);
   rm->Initialize();
-  long events = mode == "decay" || mode == "close" ? n : mode == "beta" ? n * NBETA : n * NB;
+  if (mode == "det") {
+    rm->BeamOn(0);  // builds the tables that the stopping power needs
+    peakLight.assign(NB, 0); peakCount.assign(NB, 0);
+    electronLight();
+  }
+  long events = mode == "decay" || mode == "close" || mode == "shower" ? n : mode == "beta" ? n * NBETA : n * NB;
   rm->BeamOn(int(events));
 
+  if (mode == "det") onScaleOfPeaks();
   FILE* f = std::fopen(out.c_str(), "wb");
   auto put = [&](const std::vector<double>& v, double norm) {
     std::vector<float> w(v.size());
@@ -423,6 +520,7 @@ int main(int argc, char** argv) {
   };
   if (mode == "decay") { put(gammaLines, n); put(xrays, n); put(brems, n); put(electrons, n); }
   else if (mode == "close") { put(together, n); put(alone, n); }
+  else if (mode == "shower") { put(photonPath, n); put(electronPath, n); }
   else if (mode == "beta") { table.resize(size_t(NBETA) * NB); put(table, n); }
   else { put(uncollided, n); put(table, n); }
   std::fclose(f);

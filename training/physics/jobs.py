@@ -45,6 +45,7 @@ SUMMING = ("Lu-176", "Co-60", "Na-22", "Ba-133", "Eu-152", "Eu-154", "Cs-134", "
            "Br-82", "Hf-181", "Np-239", "U-235", "Th-231", "Cd-109", "Co-57", "I-131", "I-132", "La-140", "Ce-139", "Sn-113", "Cs-136", "Yb-169", "Gd-153",
            "W-187", "Pa-233", "Cm-243", "Lu-177", "Ga-67", "I-123", "Tl-201", "Ra-223", "Th-227", "Hg-203", "Co-58", "Fe-59", "Np-237")
 ALBEDOS = ["water", "concrete", "soil", "fe", "pb"]
+SHOWERS = {20: 40000, 100: 24000, 1000: 2400}   # energy in MeV of the photon that starts the shower: how many of them
 
 
 def jobs():
@@ -68,6 +69,8 @@ def jobs():
         nuc = NUCLIDES[name]
         for det, side in (("csi", 14), ("csi", 10)):
             yield f"close_{name}_{side}", ["close", det, side, nuc[0], nuc[1], nuc[2] if len(nuc) > 2 else 0, 500000]
+    for energy, n in SHOWERS.items():
+        yield f"shower_{energy}", ["shower", "atmosphere", energy, n]
 
 
 def run(job):

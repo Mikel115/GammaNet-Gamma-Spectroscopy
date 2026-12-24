@@ -93,6 +93,10 @@ def main(folder):
     data["summing_nuclides"] = np.array(jobs.SUMMING)
     data["summing"] = np.array(summing, dtype=np.float32).reshape(2, len(jobs.SUMMING), BINS)
 
+    # Photons of the showers of cosmic rays, in the first of the two halves of the file
+    showers = np.array([np.fromfile(os.path.join(folder, f"shower_{energy}.bin"), "f4")[:BINS] for energy in jobs.SHOWERS])
+    data["showers"] = (showers / showers.sum(1, keepdims=True)).astype(np.float32)
+
     path = os.path.join(os.path.dirname(HERE), "physics.npz")
     np.savez_compressed(path, **data)
     for k, v in data.items():

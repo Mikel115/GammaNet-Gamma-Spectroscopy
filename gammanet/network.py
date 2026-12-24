@@ -11,7 +11,7 @@ import json
 import numpy as np
 
 BINS, E_MIN, E_MAX = 512, 15.0, 2850.0   # keV
-LAST_CHANNELS = 8                        # the last ones gather everything above the range of the device
+ABOVE_RANGE = 128                        # the last channels, one of each 128, gather everything above the range of the device
 
 
 def _gaussian(sigma, radius):
@@ -42,7 +42,7 @@ def edges_of(energies):
 def rebin(energies, counts):
     """Counts in the bins of the network. They are shared out by the width that falls in each one; none is invented."""
     counts = np.array(counts, dtype=np.float64)
-    counts[-LAST_CHANNELS:] = 0.0
+    counts[-max(1, len(counts) // ABOVE_RANGE):] = 0.0
     cumulative = np.concatenate([[0.0], np.cumsum(counts)])
     axis = np.linspace(E_MIN ** 0.5, E_MAX ** 0.5, BINS + 1) ** 2
     return np.diff(np.interp(axis, edges_of(energies), cumulative))

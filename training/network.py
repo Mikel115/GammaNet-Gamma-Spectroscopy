@@ -28,7 +28,7 @@ class Features(nn.Module):
     def rebin(self, edges, counts):
         n, size = counts.shape
         counts = counts.clone().double()
-        counts[:, -reference.LAST_CHANNELS:] = 0
+        counts[:, -(size // reference.ABOVE_RANGE):] = 0
         cumulative = F.pad(torch.cumsum(counts, 1), (1, 0))
         axis = self.axis.double()[None].expand(n, -1).contiguous()
         edges = edges.double()
