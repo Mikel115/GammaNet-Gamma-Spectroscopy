@@ -14,8 +14,8 @@ from PyInstaller.utils.win32.versioninfo import (
 numbers = tuple(int(n) for n in re.match(r"(\d+)\.(\d+)\.(\d+)", VERSION).groups()) + (0,)
 strings = [
     ("ProductName", "GammaNet"), ("FileDescription", "GammaNet"), ("ProductVersion", VERSION),
-    ("FileVersion", VERSION), ("CompanyName", "Miguel García Sanz"),
-    ("LegalCopyright", "© 2026 Miguel García Sanz"), ("OriginalFilename", "GammaNet.exe"),
+    ("FileVersion", VERSION), ("CompanyName", "GammaNet"),
+    ("LegalCopyright", "© 2026 GammaNet"), ("OriginalFilename", "GammaNet.exe"),
 ]
 # The details of the file are in English and in Spanish
 version = VSVersionInfo(

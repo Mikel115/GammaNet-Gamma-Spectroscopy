@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QMessageBox, QV
 from gammanet.i18n import tr
 
 APP_VERSION = "0.4.0-beta"
-APP_AUTHOR = "Miguel García Sanz"
+APP_AUTHOR = "GammaNet"
 DONATE_URL = "https://ko-fi.com/gammanet"
 FEEDBACK_URL = "https://tally.so/r/aOxWOy"  # form for suggestions and questions
 SPECTRUM_URL = "https://tally.so/r/rDKXOp"  # form to attach a shared spectrum
