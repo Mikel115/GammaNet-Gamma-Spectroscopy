@@ -490,7 +490,7 @@ class Simulator:
     # ------------------------------------------------------------------
     def _resolutions(self):
         """Smearing matrices for a grid of resolutions at 662 keV and of its constant part (light yield of the crystal)."""
-        self.fwhm_grid = torch.arange(6.4, 11.01, 0.2)
+        self.fwhm_grid = torch.arange(6.4, 14.01, 0.2)
         self.constant_grid = torch.tensor([0.0, 3.0, 5.0])
         c, e = self.centres.cpu().double(), self.edges.cpu().double()
         out = []
@@ -587,7 +587,9 @@ class Simulator:
         groups = n // GROUP   # with the same model of detector and the same resolution, to smear them together
         det = self._choice(groups, [s[3] for s in DETECTOR_SPECS]) if detector is None else torch.full((groups,), detector, device=dev)
         specs = torch.tensor([s[:3] for s in DETECTOR_SPECS], device=dev)[det]
-        fwhm = (specs[:, 0] + specs[:, 1] * randn(groups).clamp(-2.5, 2.5)).clamp(6.4, 11.0)
+        fwhm = specs[:, 0] + specs[:, 1] * randn(groups).clamp(-2.5, 2.5)
+        first_model = (det == 1) & (rand(groups) < 0.2)   # Radiacode 101: there is no published figure, and it may be worse
+        fwhm = torch.where(first_model, 11.5 + 1.2 * randn(groups).clamp(-2.0, 2.0), fwhm).clamp(6.4, 14.0)
         resolution = ((fwhm - 6.4) / 0.2).round().long().clamp(0, len(self.fwhm_grid) - 1) * len(self.constant_grid)
         resolution = resolution + self._choice(groups, [1, 1, 1])
         det, specs = det.repeat_interleave(GROUP), specs.repeat_interleave(GROUP, 0)
@@ -704,7 +706,8 @@ class Simulator:
         expected_bg = self._channels(before, resolution, drift, threshold, slope) * (rate * reference_seconds)[:, None]
         expected_bg = expected_bg + noise * (reference_seconds * torch.exp(0.4 * randn(n)))[:, None]
         background = torch.poisson(expected_bg, generator=self.gen) * has[:, None]
-        coarse = (rand(n) < 0.04)[:, None]   # the first Radiacode 101 had 256 channels, each one as wide as four of these
+        # The first ones had 256 channels, each one as wide as four of these
+        coarse = (rand(n) < torch.where(first_model.repeat_interleave(GROUP), 0.5, 0.01))[:, None]
         counts, background = (torch.where(coarse, x.view(n, -1, 4).mean(2).repeat_interleave(4, 1), x) for x in (counts, background))
         factor = seconds * scale / reference_seconds * has
         return Batch(counts, nominal, background, factor, labels, share, det, source_counts.sum(1) / own)
