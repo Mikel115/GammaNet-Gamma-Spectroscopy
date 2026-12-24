@@ -4,6 +4,7 @@ Train the network with simulated spectra, made on the GPU while it learns: no sp
     python training/train.py --name medium --hours 3
 
 It writes training/runs/<name>/: checkpoint.pt every few minutes, log.jsonl and, at the end, network.npz for the app.
+With --teacher another.npz, it learns the probabilities of a larger network, already trained, besides the right answers.
 If it stops for any reason, the same command goes on from the last checkpoint; it also restarts by itself after an
 error of the GPU, and goes back to the last checkpoint if the weights are damaged.
 """
@@ -30,12 +31,12 @@ SIZES = {
     "large": dict(widths=(96, 192, 384), blocks=(3, 3, 1), layers=8, heads=12, growth=4, dropout=0.05),
 }
 SHARE_WEIGHT = 0.3        # of the second output, the share of the counts that each class gives
+TEACHER_WEIGHT = 0.8      # of the probabilities of the teacher; the rest, of the right answers
 
 
-def losses(logits, shares, batch):
-    presence = F.binary_cross_entropy_with_logits(logits, batch.labels, reduction="none").sum(1)
-    share = F.binary_cross_entropy_with_logits(shares, batch.share, reduction="none").sum(1)
-    return presence, share
+def losses(logits, shares, labels, share):
+    presence = F.binary_cross_entropy_with_logits(logits, labels, reduction="none").sum(1)
+    return presence, F.binary_cross_entropy_with_logits(shares, share, reduction="none").sum(1)
 
 
 class Validation:
@@ -98,6 +99,8 @@ def train(args):
     features = Features().to(device)
     torch.manual_seed(args.seed)
     model = GammaNetwork(LABELS, **SIZES[args.size]).to(device)
+    teacher = GammaNetwork.load(args.teacher).to(device) if args.teacher else None
+    assert teacher is None or teacher.labels == LABELS, "the teacher has other classes"
     average = copy.deepcopy(model).eval()   # moving average of the weights: it is the one that is used
     decay, rest = [], []
     for name, p in model.named_parameters():
@@ -151,9 +154,14 @@ def train(args):
         simulator.refresh()
         batch = simulator.batch(args.batch)
         channels, scalars = features(batch.energies, batch.counts, batch.background, batch.factor)
+        labels, share = batch.labels, batch.share
+        if teacher is not None:
+            with torch.no_grad(), autocast():
+                answers = [torch.sigmoid(x.float()) for x in teacher(channels, scalars)]
+            labels, share = (torch.lerp(a, b, TEACHER_WEIGHT) for a, b in zip((labels, share), answers))
         with autocast():
             logits, shares = model(channels, scalars)
-        presence, share = losses(logits.float(), shares.float(), batch)
+        presence, share = losses(logits.float(), shares.float(), labels, share)
         loss = presence.mean() + SHARE_WEIGHT * share.mean()
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
@@ -192,6 +200,7 @@ def main():
     p.add_argument("--scenes", type=int, default=40, help="scenes kept in memory for each detector and kind of sample")
     p.add_argument("--validation", type=int, default=32768, help="spectra to measure the progress with")
     p.add_argument("--save-every", type=float, default=300.0, help="seconds")
+    p.add_argument("--teacher", help="network.npz of a larger network")
     p.add_argument("--device")
     p.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     args = p.parse_args()
