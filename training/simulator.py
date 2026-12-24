@@ -235,6 +235,8 @@ class Simulator:
 
     SHIELDS = {("plastic",): 3.0, ("glass",): 1.0, ("al",): 1.5, ("fe",): 2.0, ("pb",): 1.5, ("water",): 1.0, ("concrete",): 0.4, ("cu",): 0.4}
 
+    OWN_X_RAYS = {"w": (57.0, 69.6), "glaze": (72.0, 88.0), "lyso": (52.0, 64.0), "ore": (93.5, 116.0), "uo2": (93.5, 116.0)}   # keV
+
     def _invented(self, n: int):
         """Photons of nuclides that do not exist, with one to six lines: [n, INVENTED, bin]."""
         lines = 6
@@ -255,6 +257,10 @@ class Simulator:
         if material:
             sphere = self._operator("sphere", material, n)
             spectra = self._apply(spectra, sphere)
+        if material in self.OWN_X_RAYS:   # they only come out of the surface, so they depend on the shape of the sample
+            low, high = self.OWN_X_RAYS[material]
+            lines = (self.centres > low) & (self.centres < high)
+            spectra = torch.where(lines, spectra * self._logu(n, 0.7, 2.2)[:, None, None], spectra)
         shielded = self._rand(n) < 0.42
         if shielded.any():
             i = torch.nonzero(shielded).ravel()
