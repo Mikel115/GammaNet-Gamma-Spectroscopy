@@ -557,10 +557,14 @@ class Simulator:
         return counts * torch.sigmoid((middle - threshold[:, None]) / slope[:, None])
 
     def _distortion(self, n, broad, narrow):
-        """Smooth random factors around 1, for each energy: [n, bin]. The narrow changes are as wide as a peak or a little more."""
+        """
+        Smooth random factors around 1, for each energy: [n, bin]. The narrow changes are the smaller the narrower they
+        are, down to the width of a peak; in some spectra there are almost none and in others twice as many.
+        """
         x = torch.log(self.centres / self.centres[0]) / torch.log(self.centres[-1] / self.centres[0])
         k = torch.arange(1, 41, device=self.device)
-        size = torch.where(k <= 6, broad, narrow) / k ** 0.5
+        narrow = narrow * 2.0 * self._rand(n, 1) * (6.0 / k) ** 1.5
+        size = torch.where(k <= 6, broad / k ** 0.5, narrow)
         return torch.exp((self._randn(n, len(k)) * size) @ torch.cos(math.pi * k[:, None] * x))
 
     def _pile_up(self, expected, share, offset):
@@ -657,7 +661,7 @@ class Simulator:
 
         # What the simulation may have wrong: smooth changes of the efficiency, the same in the sample and in its background,
         # and others of each source, so that nothing is named because of a difference of a few percent in the continuum
-        device = self._distortion(n, 0.08, 0.01)
+        device = self._distortion(n, 0.08, 0.012)
         total = (now * device).sum(1, keepdim=True)
         clean, before = now * device / total * own[:, None], before * device / total
         row, slot = torch.nonzero(present, as_tuple=True)
@@ -665,7 +669,7 @@ class Simulator:
         share = torch.zeros(n, len(LABELS), device=dev)
         if len(row):
             classes = chosen[row, slot]
-            shapes = self._compose(det[row], classes) * self._distortion(len(row), 0.10, 0.02) * device[row]
+            shapes = self._compose(det[row], classes) * self._distortion(len(row), 0.10, 0.035) * device[row]
             shapes = shapes / shapes.sum(1, keepdim=True).clamp(min=1e-20)
             clean = clean.index_add(0, row, shapes * source_counts[row, slot][:, None])
             labels[row, classes] = 1.0
@@ -694,7 +698,8 @@ class Simulator:
         # Small pulses near the threshold: electronic noise, and the light that CsI(Tl) still gives after the huge pulses of
         # the cosmic rays
         middle = (true[:, 1:] + true[:, :-1]) / 2
-        noise = torch.exp(-(middle - threshold[:, None]).clamp(0.0, 200.0) / u(n, 1.5, 10.0)[:, None])
+        noise = (middle - threshold[:, None]).clamp(0.0, 200.0) / u(n, 1.5, 12.0)[:, None]
+        noise = torch.exp(-noise ** u(n, 1.0, 2.5)[:, None])   # some fall slowly and others all at once
         noise = noise * torch.sigmoid((middle - threshold[:, None]) / slope[:, None])
         noise = noise * (rand(n) < torch.where(cosmic > 0.2, 0.8, 0.3))[:, None] * logu(n, 1e-3, 0.1)[:, None] * rate[:, None]   # counts per second in a channel
         expected = expected + noise * (seconds * scale)[:, None]

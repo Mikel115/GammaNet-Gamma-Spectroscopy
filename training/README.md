@@ -5,7 +5,7 @@ The network only learns from simulated spectra. Real ones are used to test it, n
 | File | Contents |
 |---|---|
 | `physics/gnmc.cc` | Geant4 program: response of the crystals, decays, self-absorption, shields, scattering and cosmic rays |
-| `physics/jobs.py`, `physics/tables.py` | Its 705 runs, and how they are joined in `physics.npz` |
+| `physics/jobs.py`, `physics/tables.py` | Its 706 runs, and how they are joined in `physics.npz` |
 | `simulator.py` | Makes the spectra from those tables, on the GPU: samples, backgrounds, detectors and their defects |
 | `network.py` | The network in PyTorch. `gammanet/network.py` is the same one in NumPy, for the app |
 | `train.py` | The training |
@@ -25,7 +25,7 @@ It needs a [PyTorch build with CUDA](https://pytorch.org/get-started/locally/). 
 - **Defects.** Resolution, low-energy threshold, noise, pulses that pile up, smooth errors of the efficiency, the 256 channels and the resolution of the first devices, perhaps worse, and the energy calibration: a polynomial that goes through a few known peaks cannot follow the light of the crystal between and beyond them, and some devices are 2 or 3% off. All of them are at random and more than is usual, so that the network does not depend on what the simulation may have wrong.
 - **Unknown sources.** Nuclides that are not in the list, and invented ones with random lines, so that the network can say that there is something that it does not know.
 
-Comparing the first versions with real spectra, our own and others that people have published, showed what was missing: the matter between the walls and the detector, the lead in the glaze of old dishes, the X-rays that betas make in heavy samples, the energy that they lose before the crystal, the light of the crystal, larger calibration errors, at low energies and in the whole range, and the small pulses near the threshold. All of it was added from physics and with wide ranges, without fitting any number to those spectra, but it means that they are not a completely independent test. For that there are others that were not looked at until the network was finished (`UNSEEN` in `bench/public_spectra.py`).
+Comparing the first versions with real spectra, our own and others that people have published, showed what was missing: the matter between the walls and the detector, the lead in the glaze of old dishes, the X-rays that betas make in heavy samples, the energy that they lose before the crystal, the light of the crystal, larger calibration errors, at low energies and in the whole range, the small pulses near the threshold, bundles of tungsten rods, and that the shape of a source can be a few percent off also at the scale of a peak. All of it was added from physics and with wide ranges, without fitting any number to those spectra, but it means that they are not a completely independent test. For that there are others that were not looked at until the network was finished (`UNSEEN` in `bench/public_spectra.py`).
 
 To repeat the Geant4 runs you need Geant4 11.4 with its data files, and about an hour with four cores:
 

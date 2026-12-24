@@ -35,7 +35,7 @@ NUCLIDES = {
 }
 SPHERES = [("glass", r) for r in (2, 5, 10, 25, 60)] + [("rock", r) for r in (4, 12, 35, 120)] + [("soil", r) for r in (20, 60, 180, 500)] \
     + [("water", r) for r in (8, 25, 60, 110, 160)] + [("salt", r) for r in (10, 30, 70)] + [("fe", r) for r in (2, 6, 18, 45)] \
-    + [("w", r) for r in (0.6, 1.2, 2.5)] + [("ore", r) for r in (1.5, 4, 10, 25)] + [("uo2", r) for r in (0.5, 2)] + [("lyso", r) for r in (3, 8)] + [("glaze", r) for r in (0.15, 0.4, 1)] \
+    + [("w", r) for r in (0.6, 1.2, 2.5, 5)] + [("ore", r) for r in (1.5, 4, 10, 25)] + [("uo2", r) for r in (0.5, 2)] + [("lyso", r) for r in (3, 8)] + [("glaze", r) for r in (0.15, 0.4, 1)] \
     + [("concrete", r) for r in (50, 150, 400)]
 SHELLS = [("plastic", t) for t in (1, 3, 8, 20, 50)] + [("water", t) for t in (15, 50, 110, 200)] + [("glass", t) for t in (2, 6, 20)] + [("al", t) for t in (0.5, 2, 6, 15)] \
     + [("fe", t) for t in (0.4, 1, 2.5, 6, 15, 35)] + [("cu", t) for t in (0.5, 2)] + [("pb", t) for t in (0.15, 0.5, 1.2, 3, 7, 15, 30)] + [("concrete", t) for t in (30, 100, 200)]
