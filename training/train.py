@@ -28,7 +28,7 @@ from simulator import LABELS, Simulator  # noqa: E402
 
 SIZES = {
     "small": dict(widths=(48, 96, 160), blocks=(1, 1, 0), layers=3, heads=8, growth=2),
-    "medium": dict(widths=(64, 128, 224), blocks=(2, 2, 0), layers=4, heads=8, growth=2),
+    "medium": dict(widths=(96, 176, 320), blocks=(2, 2, 0), layers=6, heads=8, growth=3),   # the one of the app
     "large": dict(widths=(96, 192, 384), blocks=(3, 3, 1), layers=8, heads=12, growth=4, dropout=0.05),
 }
 SHARE_WEIGHT = 0.3        # of the second output, the share of the counts that each class gives
