@@ -81,13 +81,13 @@ SAMPLES = {
     "fe": ("fe", 2), "w": ("w", 3), "ore": ("ore", 3), "uo2": ("uo2", 3), "lyso": ("lyso", 3),
 }
 KINDS = list(SAMPLES)
-# How likely each kind of sample is for each class; the rest use DEFAULT_KINDS
+# How likely each kind of sample is for each class; the rest use DEFAULT_KINDS. "point" is also any thin layer, such as a glaze
 DEFAULT_KINDS = {"point": 6, "glass": 1, "rock": 0.5, "soil": 1, "water": 2, "fe": 1}
 MEDICAL = {"point": 3, "water": 5, "glass": 0.5}
 CLASS_KINDS = {
     "K-40": {"salt": 5, "water": 3, "rock": 2, "soil": 1, "point": 0.3}, "Lu-176": {"lyso": 5, "point": 1}, "Be-7": {"point": 2, "water": 2, "soil": 1},
     TH232: {"w": 3, "glass": 2, "rock": 3, "soil": 1, "point": 3, "ore": 0.7, "fe": 0.3}, RA226: {"point": 5, "glass": 2, "rock": 3, "soil": 1, "water": 0.7, "fe": 0.5},
-    U238: {"ore": 4, "rock": 4, "uo2": 1, "soil": 0.7, "glass": 1}, PURIFIED: {"glass": 6, "uo2": 3, "ore": 1, "rock": 1, "point": 1},
+    U238: {"ore": 4, "rock": 4, "uo2": 1, "soil": 0.7, "glass": 1}, PURIFIED: {"glass": 6, "point": 4, "uo2": 3, "ore": 1, "rock": 1},
     "U-235": {"uo2": 4, "ore": 1, "glass": 1, "point": 1}, "Co-60": {"point": 5, "fe": 3, "water": 0.5, "soil": 0.5},
     FRESH: {"point": 3, "soil": 2, "water": 2}, OLD: {"point": 2, "soil": 4, "water": 2}, BETA: {"point": 4, "glass": 1, "water": 1, "fe": 1},
     **{k: MEDICAL for k in ("Tc-99m", "Tl-201", "Sm-153", "I-123", "Ga-67", "In-111", "Lu-177", "I-131", POSITRON)},
@@ -272,10 +272,11 @@ class Simulator:
         return out
 
     def _background_scenes(self, detector: int, n: int):
-        """Energy left by K-40, the uranium series, the thorium series, the radon of the air and cosmic rays: [n, 5, bin]."""
+        """Energy left by K-40, the uranium series, the thorium series, the radon of the air and cosmic rays: [n, 5, bin].
+        Also whether the detector is inside a shield."""
         nuc = self.nuclides
         glass = self.photons[1]
-        rows = torch.zeros(n, 4, self.bins, device=self.device)
+        rows = torch.zeros(n, 5, self.bins, device=self.device)
         rows[:, 0] = glass[nuc["K-40"]]
         loss = self._u(n, 0.6, 1.0)[:, None]
         radium = glass[nuc["Pb-214"]] + glass[nuc["Bi-214"]] + glass[nuc["Pb-210"]] + glass[nuc["Bi-210"]]
@@ -283,12 +284,18 @@ class Simulator:
         rows[:, 1] = uranium[None] + loss * radium[None]
         thorium = sum(glass[nuc[k]] for k in ("Ac-228", "Th-228", "Ra-224", "Pb-212", "Bi-212")) + 0.3594 * glass[nuc["Tl-208"]]
         rows[:, 2] = thorium[None]
+        # Photons of the showers of cosmic rays: a power law and the annihilation of positrons
+        e, width = self.centres[None], (self.edges[1:] - self.edges[:-1])[None]
+        shower = e ** -self._u(n, 1.0, 1.8)[:, None] * width * (e > 60.0)
+        shower = shower / shower.sum(1, keepdim=True)
+        shower[:, int((self.edges < 511.0).sum()) - 1] += self._u(n, 0.03, 0.3)
         out = torch.zeros_like(rows)
         walls = self._choice(n, [5, 2, 2])
         for k, (name, thinnest) in enumerate((("concrete", 100.0), ("rock", 30.0), ("soil", 150.0))):
             j = torch.nonzero(walls == k).ravel()
             if len(j):
                 out[j] = self._apply(rows[j], self._operator("sphere", name, len(j), thinnest))
+        out[:, 4] = shower
         air = 0.6 * (self.photons[0][nuc["Pb-214"]] + self.photons[0][nuc["Bi-214"]])
         out[:, 3] = air
         albedo_ids = torch.tensor([self.op[f"albedo_{m}"] for m in ("concrete", "soil", "water")], device=self.device)
@@ -305,14 +312,11 @@ class Simulator:
             out[j] = self._apply(out[j], self._operator("shell", "pb", len(j), 5.0))
         det = torch.full((n,), detector, device=self.device)
         deposit = self._detect(out * self._window(n)[:, None], det, torch.zeros(n, device=self.device))
-        e = self.centres[None]
-        width = (self.edges[1:] - self.edges[:-1])[None]
-        cosmic = torch.exp(-e / self._logu(n, 200.0, 1500.0)[:, None]) / e ** self._u(n, 0.0, 1.0)[:, None] * width
-        cosmic = cosmic / cosmic.sum(1, keepdim=True)
-        flat = width / width.sum()
-        annihilation = self.response[detector, 0][int((self.edges < 511.0).sum()) - 1]
-        cosmic = cosmic + self._u(n, 0.05, 0.8)[:, None] * flat + self._u(n, 0.0, 0.25)[:, None] * annihilation / annihilation.sum()
-        return torch.cat([deposit, cosmic[:, None]], 1), shielded
+        # Of the showers, also charged particles and photons of more energy, that leave a wide continuum
+        particles = torch.exp(-e / self._logu(n, 800.0, 6000.0)[:, None]) * width
+        share = self._u(n, 0.05, 0.6)[:, None]
+        deposit[:, 4] = (1 - share) * deposit[:, 4] / deposit[:, 4].sum(1, keepdim=True) + share * particles / particles.sum(1, keepdim=True)
+        return deposit, shielded
 
     def refresh(self, all_of_them=False, scenes=6):
         """Replace some scenes with new ones, so that the training never runs out of them."""
@@ -533,7 +537,7 @@ class Simulator:
         walls = parts[:, :3] * activity[..., None]
         total_walls = walls.sum((1, 2))
         cosmic = logu(n, 0.003, 0.06) * torch.where(shielded, logu(n, 4.0, 40.0), 1.0)
-        cosmic = torch.where(rand(n) < 0.02, logu(n, 0.2, 20.0), cosmic)   # in a plane or on a mountain
+        cosmic = torch.where(rand(n) < 0.03, logu(n, 0.2, 20.0), cosmic)   # in a plane or on a mountain
         extra = torch.stack([logu(n, 0.003, 0.4), cosmic], 1) * total_walls[:, None]
         others = parts[:, 3:] / parts[:, 3:].sum(2, keepdim=True) * extra[..., None]
         parts = torch.cat([walls, others], 1)
@@ -612,9 +616,12 @@ class Simulator:
         threshold, slope = torch.where(rand(n) < 0.8, u(n, 10.0, 28.0), u(n, 28.0, 45.0)), u(n, 1.5, 5.0)
         expected = self._channels(clean, resolution, true, threshold, slope)
         expected = self._pile_up(expected, (own + source_counts.sum(1)) / (seconds * scale) * logu(n, 1e-6, 2e-5), a0 / a1)
+        # Small pulses near the threshold: electronic noise, and the light that CsI(Tl) still gives after the huge pulses of
+        # the cosmic rays
         middle = (true[:, 1:] + true[:, :-1]) / 2
-        noise = torch.exp(-(middle - threshold[:, None]).clamp(-30.0, 200.0) / u(n, 1.5, 5.0)[:, None]) * (middle > threshold[:, None])
-        noise = noise * (rand(n) < 0.2)[:, None] * logu(n, 1e-3, 0.1)[:, None] * rate[:, None]   # counts per second in a channel
+        noise = torch.exp(-(middle - threshold[:, None]).clamp(-30.0, 200.0) / u(n, 1.5, 10.0)[:, None])
+        noise = noise * torch.sigmoid((middle - threshold[:, None]) / slope[:, None])
+        noise = noise * (rand(n) < torch.where(cosmic > 0.2, 0.8, 0.3))[:, None] * logu(n, 1e-3, 0.1)[:, None] * rate[:, None]   # counts per second in a channel
         expected = expected + noise * (seconds * scale)[:, None]
         counts = torch.poisson(expected, generator=self.gen)
 
