@@ -282,7 +282,7 @@ Please use the forms instead of pull requests: the license does not allow modifi
 
 ## License
 
-© 2026 Miguel García Sanz. The code, the trained model and the documentation are licensed under the [PolyForm Strict License 1.0.0](LICENSE). In short (the license text is what counts):
+© 2026 GammaNet. The code, the trained model and the documentation are licensed under the [PolyForm Strict License 1.0.0](LICENSE). In short (the license text is what counts):
 
 - **You can** read and review the code, and use the app free of charge for noncommercial purposes, such as personal, educational or research use.
 - **You cannot** modify it, make new works based on it, redistribute it or use it commercially.
