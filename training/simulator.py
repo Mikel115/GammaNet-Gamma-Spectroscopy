@@ -24,6 +24,15 @@ GROUP = 16                # spectra of a batch that share the detector and its r
 DETECTORS = 3
 # (mean of the resolution at 662 keV in %, spread, background in counts per second, share of the spectra)
 DETECTOR_SPECS = ((8.4, 0.6, 16.0, 0.45), (9.0, 0.9, 6.5, 0.35), (7.4, 0.5, 7.5, 0.20))
+# Light per keV of the peaks, relative to the one of 662 keV: `gnmc det` puts the peaks on a scale without this effect
+LIGHT = {
+    "csi": ((16, 1.200), (20, 1.191), (28, 1.172), (33, 1.162), (42, 1.167), (55, 1.160), (70, 1.144), (93, 1.119), (122, 1.095), (150, 1.078),
+            (186, 1.062), (239, 1.046), (295, 1.035), (352, 1.026), (511, 1.010), (662, 1.0), (911, 0.989), (1332, 0.979), (1764, 0.974), (2614, 0.969)),
+    "gagg": ((16, 0.760), (20, 0.789), (28, 0.831), (38, 0.865), (46, 0.883), (52, 0.870), (55, 0.868), (70, 0.880), (93, 0.902), (122, 0.924),
+             (150, 0.939), (186, 0.952), (239, 0.965), (295, 0.974), (352, 0.981), (511, 0.993), (662, 1.0), (911, 1.008), (1332, 1.015), (1764, 1.018),
+             (2614, 1.022)),
+}
+KNOWN_PEAKS = (59.5, 121.8, 238.6, 351.9, 583.2, 609.3, 661.7, 911.2, 1120.3, 1173.2, 1332.5, 1460.8, 1764.5, 2614.5)   # to calibrate with, keV
 
 # ------------------------------------------------------------------
 # Classes: the network has one output for each
@@ -154,6 +163,7 @@ class Simulator:
                 self.conflicts[i, j] = self.conflicts[j, i] = True
         self._recipes()
         self._resolutions()
+        self._calibrations(seed)
         self.scenes_per_kind, self.n_backgrounds = scenes, backgrounds
         shape = (DETECTORS, len(KINDS), scenes, len(self.nuclides), self.bins)
         self.pool = torch.zeros(shape, device=self.device)
@@ -493,6 +503,31 @@ class Simulator:
                 out.append((cdf[:, 1:] - cdf[:, :-1]).float())
         self.smearing = torch.stack(out).to(self.device)   # combination, true bin, seen bin
 
+    def _calibrations(self, seed, count=512, step=2.0):
+        """
+        What has to be added to the energies that a device shows to have the true ones: [crystal, device, energy].
+
+        The calibration of a device is a polynomial of second degree that goes through a few known peaks. The light of the
+        crystal is not proportional to the energy, so it is some keV wrong between them, and more beyond the last one.
+        """
+        rng = np.random.default_rng(seed)
+        shown, true = np.arange(0.0, 3400.0, step), np.linspace(8.0, 3800.0, 4000)
+        waves, out = np.arange(4, 21), np.empty((len(LIGHT), count, len(shown)), np.float32)
+        for table, curve in zip(out, LIGHT.values()):
+            energy, light = np.array(curve).T
+            for row in table:
+                peaks = np.zeros(1)
+                while len(peaks) < 3 or peaks[0] > 250 or peaks[-1] < 1300:
+                    peaks = np.sort(rng.choice(KNOWN_PEAKS, rng.integers(3, 7), replace=False))
+                strength = rng.uniform(0.0, 1.2)
+                pulse = lambda e: e / 1000 * (1 + strength * (np.interp(np.log(e), np.log(energy), light) - 1))
+                polynomial = np.polyfit(pulse(peaks), peaks * (1 + 0.002 * rng.standard_normal(len(peaks))), 2)
+                row[:] = np.interp(shown, np.maximum.accumulate(np.polyval(polynomial, pulse(true))), true) - shown
+                # The electronics are not perfectly linear either: a few tenths of a percent, up and down
+                phase, size = 2 * math.pi * rng.random(len(waves)), rng.standard_normal(len(waves)) / np.sqrt(waves)
+                row += rng.uniform(0.0, 0.005) * shown * (size @ np.sin(math.pi * waves[:, None] * np.sqrt(shown / shown[-1]) + phase[:, None]))
+        self.calibrations, self.calibration_step = torch.tensor(out, device=self.device), step
+
     # ------------------------------------------------------------------
     # Spectra
     # ------------------------------------------------------------------
@@ -521,11 +556,12 @@ class Simulator:
         middle = (true_edges[:, 1:] + true_edges[:, :-1]) / 2
         return counts * torch.sigmoid((middle - threshold[:, None]) / slope[:, None])
 
-    def _distortion(self, n, size, waves=6):
-        """Smooth random factors around 1, for each energy: [n, bin]."""
+    def _distortion(self, n, broad, narrow):
+        """Smooth random factors around 1, for each energy: [n, bin]. The narrow changes are as wide as a peak or a little more."""
         x = torch.log(self.centres / self.centres[0]) / torch.log(self.centres[-1] / self.centres[0])
-        k = torch.arange(1, waves + 1, device=self.device)[:, None]
-        return torch.exp(size * (self._randn(n, waves) / k[:, 0] ** 0.5) @ torch.cos(math.pi * k * x))
+        k = torch.arange(1, 41, device=self.device)
+        size = torch.where(k <= 6, broad, narrow) / k ** 0.5
+        return torch.exp((self._randn(n, len(k)) * size) @ torch.cos(math.pi * k[:, None] * x))
 
     def _pile_up(self, expected, share, offset):
         """Pulses that arrive almost together count as one, with the sum of both or part of it."""
@@ -618,8 +654,8 @@ class Simulator:
         own, source_counts = own * scale, source_counts * scale[:, None]
 
         # What the simulation may have wrong: smooth changes of the efficiency, the same in the sample and in its background,
-        # and others of each source
-        device = self._distortion(n, 0.08)
+        # and others of each source, so that nothing is named because of a difference of a few percent in the continuum
+        device = self._distortion(n, 0.08, 0.01)
         total = (now * device).sum(1, keepdim=True)
         clean, before = now * device / total * own[:, None], before * device / total
         row, slot = torch.nonzero(present, as_tuple=True)
@@ -627,7 +663,7 @@ class Simulator:
         share = torch.zeros(n, len(LABELS), device=dev)
         if len(row):
             classes = chosen[row, slot]
-            shapes = self._compose(det[row], classes) * self._distortion(len(row), 0.10) * device[row]
+            shapes = self._compose(det[row], classes) * self._distortion(len(row), 0.10, 0.02) * device[row]
             shapes = shapes / shapes.sum(1, keepdim=True).clamp(min=1e-20)
             clean = clean.index_add(0, row, shapes * source_counts[row, slot][:, None])
             labels[row, classes] = 1.0
@@ -643,10 +679,12 @@ class Simulator:
         x = (nominal / 3000.0).clamp(0.0, 1.05)
         size = (0.45 * torch.exp(0.7 * randn(n))).clamp(max=2.0)   # most devices are fine, a few are far off
         r = [size[:, None] * randn(n)[:, None] for _ in range(4)]
-        true = nominal * (1 + 0.009 * r[0]) + 3.0 * r[1] + 8.0 * r[2] * 4 * x * (1 - x) + 6.0 * r[3] * torch.sin(2 * math.pi * x)
-        # The light of a scintillator is not proportional to the energy, by 10 or 20% below 100 keV, more in CsI(Tl) and
-        # less in GAGG, and the smallest pulses are measured worse; a calibration with three coefficients cannot follow it
-        for error, reach in ((4.0, 90.0), (6.0, 25.0)):
+        true = nominal * (1 + 0.018 * r[0]) + 3.0 * r[1] + 8.0 * r[2] * 4 * x * (1 - x) + 6.0 * r[3] * torch.sin(2 * math.pi * x)
+        table = self.calibrations[(det == 2).long(), torch.randint(self.calibrations.shape[1], (n,), generator=self.gen, device=dev)]
+        place = (nominal / self.calibration_step).clamp(0.0, table.shape[1] - 1.001)
+        before_it = place.long()
+        true = true + torch.lerp(table.gather(1, before_it), table.gather(1, before_it + 1), place - before_it)
+        for error, reach in ((3.0, 90.0), (5.0, 25.0)):   # the smallest pulses are measured worse
             true = true + error * randn(n).clamp(-2.5, 2.5)[:, None] * torch.exp(-nominal.clamp(min=0.0) / reach)
         threshold, slope = torch.where(rand(n) < 0.8, u(n, 10.0, 28.0), u(n, 28.0, 45.0)), u(n, 1.5, 5.0)
         expected = self._channels(clean, resolution, true, threshold, slope)
@@ -662,7 +700,7 @@ class Simulator:
 
         has = rand(n) < (0.62 if background is None else float(background))
         reference_seconds = torch.where(rand(n) < 0.92, logu(n, 600.0, day), logu(n, day, weeks))
-        drift = true + nominal * (0.004 * randn(n))[:, None]   # temperature
+        drift = true + nominal * (0.005 * randn(n) * torch.exp(0.6 * randn(n)))[:, None]   # another day, another temperature
         expected_bg = self._channels(before, resolution, drift, threshold, slope) * (rate * reference_seconds)[:, None]
         expected_bg = expected_bg + noise * (reference_seconds * torch.exp(0.4 * randn(n)))[:, None]
         background = torch.poisson(expected_bg, generator=self.gen) * has[:, None]

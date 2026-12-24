@@ -6,7 +6,8 @@ Train the network with simulated spectra, made on the GPU while it learns: no sp
 It writes training/runs/<name>/: checkpoint.pt every few minutes, log.jsonl and, at the end, network.npz for the app.
 With --teacher another.npz, it learns the probabilities of a larger network, already trained, besides the right answers.
 If it stops for any reason, the same command goes on from the last checkpoint; it also restarts by itself after an
-error of the GPU, and goes back to the last checkpoint if the weights are damaged.
+error of the GPU, goes back to the last checkpoint if the weights are damaged, and takes fewer spectra in each step if
+they do not fit in the memory of the GPU.
 """
 import argparse
 import copy
@@ -32,6 +33,7 @@ SIZES = {
 }
 SHARE_WEIGHT = 0.3        # of the second output, the share of the counts that each class gives
 TEACHER_WEIGHT = 0.8      # of the probabilities of the teacher; the rest, of the right answers
+NO_MEMORY = 3             # exit code of the worker when the spectra of a step do not fit in the GPU
 
 
 def losses(logits, shares, labels, share):
@@ -205,11 +207,19 @@ def main():
     p.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     args = p.parse_args()
     if args.worker:
-        return train(args)
+        try:
+            return train(args)
+        except torch.cuda.OutOfMemoryError as error:
+            print(error, flush=True)
+            return NO_MEMORY
+    batch = args.batch
     for attempt in range(100):
-        if subprocess.run([sys.executable, os.path.abspath(__file__), *sys.argv[1:], "--worker"]).returncode == 0:
+        code = subprocess.run([sys.executable, os.path.abspath(__file__), *sys.argv[1:], "--batch", str(batch), "--worker"]).returncode
+        if code == 0:
             return None
-        print(f"stopped with an error; starting again ({attempt + 1})", flush=True)
+        if code == NO_MEMORY:
+            batch = max(args.batch // 2, int(0.8 * batch)) // 64 * 64 or batch
+        print(f"stopped with an error; starting again ({attempt + 1}), {batch} spectra in each step", flush=True)
         time.sleep(15)
     return 1
 
