@@ -86,13 +86,16 @@ class SameAsPyTorch(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "network.npz")
             model.export(path)
-            network = Network(path)
+            network, again = Network(path), GammaNetwork.load(path)
         self.assertEqual(network.labels, ["a", "b", "c"])
         with torch.no_grad():
             expected = model(*x)
         for i in range(8):
             for result, right in zip(network.forward(x[0][i].numpy(), x[1][i].numpy()), expected):
                 np.testing.assert_allclose(result, right[i].numpy(), atol=5e-3)
+        with torch.no_grad():
+            for result, right in zip(again(*x), expected):
+                np.testing.assert_allclose(result, right, atol=5e-3)
 
 
 if __name__ == "__main__":

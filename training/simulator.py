@@ -519,7 +519,12 @@ class Simulator:
         return expected * (1 - 2 * share) + share * both
 
     @torch.no_grad()
-    def batch(self, n: int, detector=None) -> Batch:
+    def batch(self, n: int, detector=None, label=None, excess=None, seconds=None, background=None) -> Batch:
+        """
+        `n` spectra, a multiple of GROUP. The rest is random unless it is given, to test the network: the model of the
+        detector, the only class that there is ("" for none), the counts that it adds as a fraction of the background,
+        the time, and whether the user has measured the background.
+        """
         u, logu, rand, randn, dev = self._u, self._logu, self._rand, self._randn, self.device
         assert n % GROUP == 0
         groups = n // GROUP   # with the same model of detector and the same resolution, to smear them together
@@ -552,7 +557,7 @@ class Simulator:
         now = parts.sum(1) * torch.exp(-hidden[:, None] * (300.0 / self.centres[None]).clamp(max=6.0) ** 0.5)
 
         rate = specs[:, 2] * torch.exp(0.5 * randn(n)) * torch.where(shielded, u(n, 0.05, 0.4), 1.0)
-        seconds = logu(n, 30.0, 86400.0)
+        seconds = logu(n, 30.0, 86400.0) if seconds is None else torch.full((n,), float(seconds), device=dev)
         own = rate * seconds
         n_sources = self._choice(n, [0.20, 0.47, 0.23, 0.10])
         slots = 3
@@ -572,10 +577,14 @@ class Simulator:
             chosen.append(order.argmax(1))
             order = torch.where(self.conflicts[chosen[-1]], never, order)
         chosen = torch.stack(chosen, 1)
+        if label is not None:
+            n_sources = torch.full_like(n_sources, 1 if label else 0)
+            chosen[:, 0] = self.index[label] if label else 0
         present = torch.arange(slots, device=dev)[None] < n_sources[:, None]
         # How much each source adds to the background: from what can hardly be seen to a thousand times more
         faintest = 1.5 / torch.sqrt(own)
         strength = faintest * torch.exp(rand(n) * (math.log(300.0) - torch.log(faintest)))
+        strength = strength if excess is None else torch.full_like(strength, float(excess))
         # The others are like the first one, or up to twenty times weaker
         strength = strength.clamp(max=300.0)[:, None] * torch.exp(-3.0 * rand(n, slots) ** 2 * (torch.arange(slots, device=dev) > 0))
         source_counts = strength * own[:, None] * present
@@ -592,12 +601,12 @@ class Simulator:
         labels = torch.zeros(n, len(LABELS), device=dev)
         share = torch.zeros(n, len(LABELS), device=dev)
         if len(row):
-            label = chosen[row, slot]
-            shapes = self._compose(det[row], label) * self._distortion(len(row), 0.10) * device[row]
+            classes = chosen[row, slot]
+            shapes = self._compose(det[row], classes) * self._distortion(len(row), 0.10) * device[row]
             shapes = shapes / shapes.sum(1, keepdim=True).clamp(min=1e-20)
             clean = clean.index_add(0, row, shapes * source_counts[row, slot][:, None])
-            labels[row, label] = 1.0
-            share[row, label] = source_counts[row, slot] / (own + source_counts.sum(1))[row]
+            labels[row, classes] = 1.0
+            share[row, classes] = source_counts[row, slot] / (own + source_counts.sum(1))[row]
         # Radium and its daughters are also in the whole series of uranium
         labels[:, self.index[RA226]] = torch.maximum(labels[:, self.index[RA226]], labels[:, self.index[U238]])
         share[:, self.index[RA226]] = torch.maximum(share[:, self.index[RA226]], share[:, self.index[U238]])
@@ -625,7 +634,7 @@ class Simulator:
         expected = expected + noise * (seconds * scale)[:, None]
         counts = torch.poisson(expected, generator=self.gen)
 
-        has = rand(n) < 0.62
+        has = rand(n) < (0.62 if background is None else float(background))
         reference_seconds = logu(n, 600.0, 86400.0)
         drift = true + nominal * (0.0025 * randn(n))[:, None]   # temperature
         expected_bg = self._channels(before, resolution, drift, threshold, slope) * (rate * reference_seconds)[:, None]

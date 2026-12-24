@@ -167,6 +167,39 @@ class GammaNetwork(nn.Module):
         found = attention(self.queries.expand(len(x), -1, -1), k, v, self.heads)
         return ((found * self.presence).sum(-1) + self.presence_bias, (found * self.share).sum(-1) + self.share_bias)
 
+    @classmethod
+    @torch.no_grad()
+    def load(cls, path):
+        """The network of a file written by `export`, to test it with many spectra at once."""
+        with np.load(path, allow_pickle=False) as data:
+            config, w = json.loads(str(data["config"])), {k: torch.tensor(data[k].astype(np.float32)) for k in data.files if k != "config"}
+        stages, layers = len(config["blocks"]), config["layers"]
+        widths = [w["stem.weight"].shape[0]] + [w[f"down{i}.weight"].shape[0] for i in range(1, stages)]
+        growth = w["layer0.up.weight"].shape[0] // widths[-1]
+        model = cls(config["labels"], widths, config["blocks"], layers, config["heads"], growth)
+
+        def merged(part, name):
+            part.conv.weight.copy_(w[f"{name}.weight"])
+            part.norm.bias.copy_(w[f"{name}.bias"])
+            part.norm.running_var.fill_(1.0 - part.norm.eps)   # the normalisation is already in the weights
+        merged(model.stem, "stem")
+        for i, down in enumerate(model.downs, 1):
+            merged(down, f"down{i}")
+        for i, stage in enumerate(model.stages):
+            for j, block in enumerate(stage):
+                merged(block.a, f"stage{i}.{j}.a")
+                merged(block.b, f"stage{i}.{j}.b")
+        for i, layer in enumerate(model.layers):
+            for name in ("norm1", "norm2", "qkv", "out", "up", "down"):
+                getattr(layer, name).weight.copy_(w[f"layer{i}.{name}.weight"])
+                getattr(layer, name).bias.copy_(w[f"layer{i}.{name}.bias"])
+        for name in ("norm", "keys"):
+            getattr(model, name).weight.copy_(w[f"{name}.weight"])
+            getattr(model, name).bias.copy_(w[f"{name}.bias"])
+        for name in ("position", "tokens", "queries", "presence", "presence_bias", "share", "share_bias"):
+            getattr(model, name).copy_(w[name])
+        return model.eval()
+
     @torch.no_grad()
     def export(self, path):
         """Weights for gammanet/network.py, in half precision."""
