@@ -2,7 +2,7 @@
 from PySide6.QtCore import QByteArray, QEasingCurve, QRectF, Qt, QVariantAnimation
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import QFrame, QPushButton, QStyle, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QPushButton, QScrollArea, QStyle, QVBoxLayout, QWidget
 
 # Strokes on a 24x24 grid
 ICONS = {
@@ -12,6 +12,9 @@ ICONS = {
     "composition": '<path d="M4 4v16h16"/><path d="M7 20c2 0 2.5-11 4.5-11s2 11 4 11M12 20c1.5 0 2-6 3.5-6s1.5 6 3.5 6"/>',
     "activity": '<circle cx="12" cy="12" r="1.5"/><ellipse cx="12" cy="12" rx="9" ry="3.8" transform="rotate(45 12 12)"/>'
                 '<ellipse cx="12" cy="12" rx="9" ry="3.8" transform="rotate(-45 12 12)"/>',
+    "nuclides": '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M9 16v-7l6 7V9"/>',
+    "batch": '<path d="M8 3.5h8.5l3.5 3.5v10H8zM16 3.5V7h4"/><path d="M8 7H4v13.5h12V17"/>',
+    "quality": '<path d="M4 4v16h16"/><path d="M7 8h12M7 16h12" stroke-dasharray="2 2.4"/><path d="M7 13l3-2 3 2.5 3-3.5 3 2"/>',
     "rate": '<path d="M4 4v16h16"/><path d="M7 14l3-4 3 3 3-6 3 3"/>',
     "spectrogram": '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 9.3h16M4 14.6h16M9 4v16M15 4v16"/>',
     "timer": '<path d="M7 3.5h10M7 20.5h10M8 3.5v3.5l4 5 4-5v-3.5M8 20.5v-3.5l4-5 4 5v3.5"/>',
@@ -76,17 +79,30 @@ class Sidebar(QWidget):
         self._layout = QVBoxLayout(self.panel)
         self._layout.setContentsMargins(8, 8, 8, 8)
         self._layout.setSpacing(2)
+        # In a low window the functions and their options scroll; the buttons at the bottom are always there
+        content = QWidget()
+        content.setObjectName("sideContent")
+        inner = QVBoxLayout(content)
+        inner.setContentsMargins(0, 0, 0, 0)
+        inner.setSpacing(2)
+        self._scroll = QScrollArea()
+        self._scroll.setObjectName("sideScroll")
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._scroll.setWidget(content)
+        self._layout.addWidget(self._scroll, stretch=1)
         self._functions = QVBoxLayout()
         self._functions.setSpacing(2)
-        self._layout.addLayout(self._functions)
-        self._layout.addSpacing(8)
+        inner.addLayout(self._functions)
+        inner.addSpacing(8)
         line = QFrame()
         line.setObjectName("separator")
         line.setFixedHeight(1)
-        self._layout.addWidget(line)
+        inner.addWidget(line)
         self._options = QVBoxLayout()
-        self._layout.addLayout(self._options)
-        self._layout.addStretch()
+        inner.addLayout(self._options)
+        inner.addStretch()
         self._animation = QVariantAnimation(self)
         self._animation.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._animation.valueChanged.connect(self.setFixedWidth)

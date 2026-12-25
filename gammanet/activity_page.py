@@ -8,7 +8,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QDate, Qt, QTimer
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDateEdit, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QHeaderView,
+    QCheckBox, QComboBox, QDateEdit, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QHBoxLayout,
     QLabel, QMenu, QMessageBox, QPushButton, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -16,6 +16,7 @@ from gammanet import activity as act
 from gammanet.i18n import Texts, label_name, number, tr
 from gammanet.plots import faded, graph_plot
 from gammanet.theme import C_ACCENT, C_TEXT, C_TEXT_DIM
+from gammanet.widgets import EmptyPage, dim_label, make_table, set_row
 
 LIVE_S = 2.0              # at least, between two calculations of a measurement
 LONG_LIFE_DAYS = 3e5      # no need of the date of the certificate
@@ -31,37 +32,10 @@ def amount(value, error=None, digits=2):
     return f"{' ± '.join(shown)} {unit}"
 
 
-def _table(columns, texts=None):
-    """`columns`: (title, width or 0 to take the space left). With `texts` the titles follow the language."""
-    table = QTableWidget(0, len(columns))
-    table.setObjectName("regionsTable")
-    table.setHorizontalHeaderLabels([tr(title) for title, _ in columns])
-    head = table.horizontalHeader()
-    head.setHighlightSections(False)
-    for col, (title, width) in enumerate(columns):
-        item = table.horizontalHeaderItem(col)
-        item.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        if texts:
-            texts.bind(item.setText, title)
-        head.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed if width else QHeaderView.ResizeMode.Stretch)
-        if width:
-            table.setColumnWidth(col, width)
-    table.verticalHeader().setVisible(False)
-    table.verticalHeader().setDefaultSectionSize(31)
-    table.setShowGrid(False)
-    table.setAlternatingRowColors(True)
-    table.setWordWrap(False)
-    table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-    table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-    table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
-    return table
-
-
-def _dim(text=""):
-    label = QLabel(text)
-    label.setObjectName("dim")
-    label.setWordWrap(True)
-    return label
+def duration(seconds):
+    if seconds < 5400:
+        return f"{number(max(1, math.ceil(seconds / 60)))} min"
+    return f"{number(seconds / 3600, 1 if seconds < 36000 else 0)} h" if seconds < 172800 else f"{number(seconds / 86400, 1)} d"
 
 
 def _spectrum(sample):
@@ -79,7 +53,7 @@ class GeometryDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 20, 20, 16)
         layout.setSpacing(12)
-        layout.addWidget(_dim(tr(
+        layout.addWidget(dim_label(tr(
             "The spectrum on screen has to be that of a source of known activity. Then measure your samples in the same place, "
             "in the same container and filled to the same height.")))
         form = QFormLayout()
@@ -114,11 +88,11 @@ class GeometryDialog(QDialog):
         row.addWidget(self.date, stretch=1)
         form.addRow(tr("Certificate"), row)
         layout.addLayout(form)
-        self.table = _table((("Line (keV)", 110), ("Net cps", 0), ("Efficiency", 170)))
+        self.table = make_table((("Line (keV)", 110), ("Net cps", 0), ("Efficiency", 170)))
         self.table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
         self.table.setMinimumHeight(150)
         layout.addWidget(self.table, stretch=1)
-        self.lbl_result, self.lbl_note = QLabel(wordWrap=True), _dim()
+        self.lbl_result, self.lbl_note = QLabel(wordWrap=True), dim_label()
         layout.addWidget(self.lbl_result)
         layout.addWidget(self.lbl_note)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -175,8 +149,7 @@ class GeometryDialog(QDialog):
             point = found.get(line.energy)
             texts = (number(line.energy, 1), f"{number(line.rate, 3)} ± {number(line.rate_error, 3)}",
                      f"{number(100 * point.efficiency, 3)}%" if point else tr("not found") if not line.detected else "–")
-            for col, text in enumerate(texts):
-                self.table.setItem(row, col, QTableWidgetItem(text))
+            set_row(self.table, row, texts)
         impossible = any(p.efficiency > act.MAX_EFFICIENCY for p in self._points)
         name = self.cmb_name.currentText().strip()
         if not any(line.detected for line in lines):
@@ -222,21 +195,9 @@ class ActivityPage(QWidget):
         self._timer = QTimer(self, singleShot=True)
         self._timer.timeout.connect(self.refresh)
 
-        empty = QWidget()
-        empty_layout = QVBoxLayout(empty)
-        self.lbl_empty_title, self.lbl_empty = QLabel(), QLabel()
-        self.lbl_empty_title.setObjectName("emptyTitle")
-        self.lbl_empty.setObjectName("dim")
         self.btn_first = self.texts.label(QPushButton(), "Calibrate a geometry…")
         self.btn_first.setObjectName("btnPrimary")
-        empty_layout.addStretch()
-        for lbl in (self.lbl_empty_title, self.lbl_empty):
-            lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            lbl.setWordWrap(True)
-            empty_layout.addWidget(lbl)
-        empty_layout.addSpacing(10)
-        empty_layout.addWidget(self.btn_first, alignment=Qt.AlignmentFlag.AlignCenter)
-        empty_layout.addStretch()
+        self.empty = EmptyPage(self.btn_first)
 
         # On the left: the efficiency and the lines that give each activity
         left = QWidget()
@@ -261,11 +222,11 @@ class ActivityPage(QWidget):
         self.texts.bind(lambda text: self.plot.setLabel("bottom", text, color=C_TEXT_DIM), "Energy (keV)")
         left_layout.addWidget(self.plot, stretch=1)
         left_layout.addWidget(self.texts.label(
-            _dim(), "Dots: measured with your known sources. Line and band: efficiency at the other energies, and its error."))
+            dim_label(), "Dots: measured with your known sources. Line and band: efficiency at the other energies, and its error."))
         panel = self.texts.label(QLabel(), "Lines used")
         panel.setObjectName("panelTitle")
         left_layout.addWidget(panel)
-        self.lines_table = _table((("Source", 0), ("Line (keV)", 100), ("Net cps", 170), ("Efficiency", 110), ("Activity", 170)), self.texts)
+        self.lines_table = make_table((("Source", 0), ("Line (keV)", 100), ("Net cps", 170), ("Efficiency", 110), ("Activity", 170)), self.texts)
         self.lines_table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
         self.lines_table.setFixedHeight(190)
         left_layout.addWidget(self.lines_table)
@@ -282,7 +243,7 @@ class ActivityPage(QWidget):
         self.cmb_geometry = QComboBox()
         self.cmb_geometry.currentIndexChanged.connect(self._geometry_chosen)
         right_layout.addWidget(self.cmb_geometry)
-        self.lbl_geometry = _dim()
+        self.lbl_geometry = dim_label()
         right_layout.addWidget(self.lbl_geometry)
         buttons = QHBoxLayout()
         self.btn_calibrate = self.texts.label(QPushButton(), "Calibrate…")
@@ -306,7 +267,7 @@ class ActivityPage(QWidget):
         self.spin_mass.valueChanged.connect(self._draw)
         row.addWidget(self.spin_mass, stretch=1)
         right_layout.addLayout(row)
-        self.table = _table((("Source", 0), ("Activity", 150), ("Per kg", 150)), self.texts)
+        self.table = make_table((("Source", 0), ("Activity", 150), ("Per kg", 150)), self.texts)
         self.table.itemSelectionChanged.connect(self._update_buttons)
         right_layout.addWidget(self.table, stretch=1)
         buttons = QHBoxLayout()
@@ -326,10 +287,21 @@ class ActivityPage(QWidget):
         right_layout.addLayout(buttons)
         for btn in (self.btn_first, self.btn_calibrate, self.btn_delete, self.btn_add, self.btn_remove, self.btn_auto):
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        row = QHBoxLayout()
+        row.addWidget(self.texts.label(QLabel(), "Time to detect"))
+        self.spin_target = QDoubleSpinBox(decimals=1, minimum=0.0, maximum=1e9, suffix=" Bq")
+        self.texts.bind(self.spin_target.setSpecialValueText, "how many Bq?")
+        self.spin_target.valueChanged.connect(self._show_time)
+        row.addWidget(self.spin_target, stretch=1)
+        self.lbl_time = QLabel()
+        self.lbl_time.setObjectName("regionValue")
+        self.texts.bind(self.lbl_time.setToolTip, "For the source chosen in the table, with this same background, if yours was measured for at least that long.")
+        row.addWidget(self.lbl_time)
+        right_layout.addLayout(row)
         self.lbl_warning = QLabel(wordWrap=True)
         right_layout.addWidget(self.lbl_warning)
         right_layout.addWidget(self.texts.label(
-            _dim(), "The error is one standard deviation. It is only true for samples measured like the known source. "
+            dim_label(), "The error is one standard deviation. It is only true for samples measured like the known source. "
                     "In a series, all its isotopes are taken as being in equilibrium. It is an estimate, not the result of a certified laboratory."))
 
         full = QWidget()
@@ -339,7 +311,7 @@ class ActivityPage(QWidget):
         full_layout.addWidget(left, stretch=1)
         full_layout.addWidget(right)
         self.stack = QStackedWidget()
-        self.stack.addWidget(empty)
+        self.stack.addWidget(self.empty)
         self.stack.addWidget(full)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -394,8 +366,7 @@ class ActivityPage(QWidget):
                 title, text = tr("First, a source of known activity"), tr(
                     "The becquerels depend on the distance and on the container, so they have to be compared with something known. "
                     "Potassium chloride is enough: it has 16.6 Bq of K-40 per gram. Measure it, and calibrate with its spectrum.")
-            self.lbl_empty_title.setText(title)
-            self.lbl_empty.setText(text)
+            self.empty.show_text(title, text)
             return
         self._draw_curve()
         self._fill_tables()
@@ -450,11 +421,7 @@ class ActivityPage(QWidget):
             else:
                 shown = amount(a.value, a.error)
                 per_kg = amount(1000 * a.value / grams, 1000 * a.error / grams) if grams else "–"
-            name = QTableWidgetItem(label_name(source))
-            name.setData(Qt.ItemDataRole.UserRole, source)
-            for col, item in enumerate((name, QTableWidgetItem(shown), QTableWidgetItem(per_kg))):
-                item.setToolTip(item.text())
-                self.table.setItem(row, col, item)
+            set_row(self.table, row, (label_name(source), shown, per_kg), source)
             if source == kept:
                 self.table.selectRow(row)
             for line, value, error in a.lines if a else []:
@@ -464,9 +431,14 @@ class ActivityPage(QWidget):
         self.table.blockSignals(False)
         self.lines_table.setRowCount(len(rows))
         for row, texts in enumerate(rows):
-            for col, text in enumerate(texts):
-                self.lines_table.setItem(row, col, QTableWidgetItem(text))
+            set_row(self.lines_table, row, texts)
         self._update_buttons()
+
+    def _show_time(self):
+        """How long to measure to see the activity written in the box."""
+        a = self.results.get(self._selected() or next(iter(self.results), None))
+        target = self.spin_target.value()
+        self.lbl_time.setText(f"≈ {duration(act.time_to_detect(target, a, self.sample.live_time_s))}" if a and target else "–")
 
     # --- Geometries ---
     def _list_geometries(self, current):
@@ -512,6 +484,7 @@ class ActivityPage(QWidget):
     def _update_buttons(self):
         self.btn_remove.setEnabled(bool(self._selected()))
         self.btn_auto.setEnabled(not self.automatic)
+        self._show_time()
 
     def _fill_menu(self):
         self.menu.clear()

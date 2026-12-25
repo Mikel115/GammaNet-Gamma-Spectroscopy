@@ -160,6 +160,7 @@ class Activity:
     value: float | None      # Bq; None if it was not detected
     error: float             # one sigma
     limit: float | None      # Bq, the smallest activity that would be detected 95% of the times
+    limit_rate: float        # the same in counts per second of its line
     lines: list = field(default_factory=list)       # (Line, its activity, its error without that of the efficiency)
 
     @property
@@ -170,25 +171,33 @@ class Activity:
         return all(abs(a - self.value) < 3.0 * math.hypot(e, 2 * line.error * a) for line, a, e in self.lines)
 
 
+def fit_line(energy, detected, near, *data):
+    """
+    (peak, chi2) of the fit at `energy`, together with the peaks that overlap with it; None if there is no fit there.
+    `detected`: what find_regions(*data) gives. `near`: other energies where there has to be a peak.
+    """
+    region = around(energy)
+    for other in detected:   # peaks that overlap have to be fitted together
+        if other.low < region.high and region.low < other.high:
+            region.low, region.high = min(region.low, other.low), max(region.high, other.high)
+    region = Region(region.low, min(region.high, float(data[0][-1])), energy)
+    fit, = fit_regions([region], *data, known=[e for e in near if region.low < e < region.high])
+    peak = min(fit.peaks, key=lambda p: abs(p.center - energy), default=None)
+    return (peak, fit.chi2) if peak and abs(peak.center - energy) < 0.6 * fwhm_kev(energy) else None
+
+
 def measure(source, lines, energies, counts, seconds, background=None, bg_scale=1.0) -> list[Line]:
     """Fit the peaks at `lines`, some of those of `source`. `background` is already multiplied by `bg_scale`."""
     data = (energies, counts, 3.5, background, bg_scale)
-    around_peaks, out = find_regions(*data), []
+    detected, out = find_regions(*data), []
     every = SOURCES[source].lines + SOURCES[source].others
     for energy, intensity, error in lines:
-        region = around(energy)
-        for other in around_peaks:   # peaks that overlap have to be fitted together
-            if other.low < region.high and region.low < other.high:
-                region.low, region.high = min(region.low, other.low), max(region.high, other.high)
-        region = Region(region.low, min(region.high, float(energies[-1])), energy)
-        # Its neighbours of the same source, if they are not much weaker
-        near = [e for e, share, *_ in every if e != energy and share > 0.3 * intensity and region.low < e < region.high]
-        fit, = fit_regions([region], *data, known=near)
-        if fit.peaks:
-            peak = min(fit.peaks, key=lambda p: abs(p.center - energy))
-            if abs(peak.center - energy) < 0.6 * fwhm_kev(energy):
-                out.append(Line(energy, intensity, error, peak.area / seconds, peak.area_error / seconds * max(1.0, math.sqrt(fit.chi2)),
-                                peak.limit / seconds, fit.chi2))
+        # With its neighbours of the same source, if they are not much weaker
+        fit = fit_line(energy, detected, [e for e, share, *_ in every if e != energy and share > 0.3 * intensity], *data)
+        if fit:
+            peak, chi2 = fit
+            out.append(Line(energy, intensity, error, peak.area / seconds, peak.area_error / seconds * max(1.0, math.sqrt(chi2)),
+                            peak.limit / seconds, chi2))
     return out
 
 
@@ -213,10 +222,10 @@ def activity(source, geometry, lines) -> Activity | None:
     factor = efficiency * [line.intensity for line in lines]
     values, errors = (np.array([getattr(line, name) for line in lines]) / factor for name in ("rate", "rate_error"))
     limits = np.array([line.limit for line in lines]) / factor * np.exp(np.sqrt(np.diag(covariance) + known ** 2))
-    limit = float(limits.min())
+    limit, limit_rate = float(limits.min()), lines[int(limits.argmin())].limit
     good = [i for i, line in enumerate(lines) if line.detected]
     if not good:
-        return Activity(source, None, 0.0, limit)
+        return Activity(source, None, 0.0, limit, limit_rate)
     v = values[good]
     middle = float(np.median(v))
     own = errors[good] ** 2 + (known[good] * middle) ** 2
@@ -226,7 +235,15 @@ def activity(source, geometry, lines) -> Activity | None:
     value = float(weights @ v)
     spread = max(1.0, float(((v - value) ** 2 / own).sum() / (len(v) - 1))) if len(v) > 1 else 1.0
     error = math.sqrt(float((weights ** 2 * own).sum()) * spread + float(weights @ shared @ weights) * value ** 2)
-    return Activity(source, value, error, limit, [(lines[i], float(values[i]), float(errors[i])) for i in good])
+    return Activity(source, value, error, limit, limit_rate, [(lines[i], float(values[i]), float(errors[i])) for i in good])
+
+
+def time_to_detect(target, measured, seconds):
+    """Seconds to have a limit of `target` Bq, if `measured` was the activity after `seconds`. The background stays the same."""
+    wanted = target * measured.limit_rate / measured.limit
+    # Currie: the counts of the limit are 2.71 plus something that grows with the square root of the time
+    noise = max(0.0, measured.limit_rate * seconds - 2.71) / math.sqrt(seconds)
+    return ((noise + math.sqrt(noise ** 2 + 4 * wanted * 2.71)) / (2 * wanted)) ** 2
 
 
 def activities(sources, present, geometry, *spectrum) -> dict:

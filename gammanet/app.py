@@ -39,6 +39,9 @@ from gammanet.background import (
 )
 from gammanet.calibration_dialog import CalibrationDialog
 from gammanet.activity_page import ActivityPage
+from gammanet.batch_page import BatchPage
+from gammanet.nuclides_page import NuclidesPage
+from gammanet.quality_page import QualityPage
 from gammanet.composition_page import CompositionPage, Sample
 from gammanet.i18n import LANGUAGES, Texts, label_name, number, set_language, tr
 from gammanet.isotopes import identify_peak, score_isotopes
@@ -148,6 +151,7 @@ QFrame#card {{
     border-radius: 4px;
 }}
 QFrame#sidebar {{ background-color: {C_SIDEBAR}; border-radius: 4px; }}
+QScrollArea#sideScroll, QWidget#sideContent {{ background-color: {C_SIDEBAR}; }}
 QScrollArea#card, QWidget#sidePanel {{ background-color: {C_SURFACE}; }}
 QFrame#separator {{ background-color: {C_BORDER}; }}
 QLabel#appTitle {{ font-size: 17px; font-weight: 600; }}
@@ -947,6 +951,9 @@ class GammaSpecApp(QMainWindow):
         self.regions_page.retranslate()
         self.composition_page.retranslate()
         self.activity_page.retranslate()
+        self.nuclides_page.retranslate()
+        self.quality_page.retranslate()
+        self.batch_page.retranslate()
         self.rate_page.retranslate()
         self.spectrogram_page.retranslate()
         self._update_alarm_strip()
@@ -1415,6 +1422,10 @@ class GammaSpecApp(QMainWindow):
         self._build_regions_page()
         self._build_composition_page()
         self._build_activity_page()
+        self._build_nuclides_page()
+        self._build_batch_page()
+        self._build_quality_page()
+        self.spectrum_pages = (self.regions_page, self.composition_page, self.activity_page, self.nuclides_page, self.quality_page)
         self._build_rate_page()
         self._build_spectrogram_page()
         self._show_function(self.main_page)
@@ -1706,6 +1717,44 @@ class GammaSpecApp(QMainWindow):
             (self.texts.label(QLabel(), "Activity"), (self.btn_activity_open, self.btn_activity_csv)),
         ))
 
+    def _build_nuclides_page(self):
+        self.nuclides_page = NuclidesPage()
+        self.btn_nuclides = self.texts.label(self._side_button("nuclides", leaves_settings=False), "Nuclides")
+        self.btn_nuclides_open = self.texts.label(self._side_button("open"), "Open spectrum…")
+        self.btn_nuclides_open.clicked.connect(self.btn_open.click)
+        self._add_function(self.btn_nuclides, self.nuclides_page, (
+            (self.texts.label(QLabel(), "Nuclides"), (self.btn_nuclides_open,)),
+        ))
+
+    def _build_batch_page(self):
+        self.batch_page = BatchPage(lambda: (self.network, self.settings["min_snr"], self.activity_page.geometry))
+        self.batch_page.open_requested.connect(self._open_from_batch)
+        self.btn_batch = self.texts.label(self._side_button("batch", leaves_settings=False), "Batch analysis")
+        self.btn_batch_files = self.texts.label(self._side_button("file"), "Choose files…")
+        self.btn_batch_folder = self.texts.label(self._side_button("open"), "Choose a folder…")
+        self.btn_batch_csv = self.texts.label(self._side_button("save"), "Save as .csv…")
+        self.btn_batch_clear = self.texts.label(self._side_button("clear"), "Empty the table")
+        for btn in (self.btn_batch_files, self.batch_page.btn_first):
+            btn.clicked.connect(self.choose_batch_files)
+        self.btn_batch_folder.clicked.connect(self.choose_batch_folder)
+        self.btn_batch_csv.clicked.connect(self.save_batch)
+        self.btn_batch_clear.clicked.connect(self.batch_page.clear)
+        self._add_function(self.btn_batch, self.batch_page, (
+            (self.texts.label(QLabel(), "Batch analysis"),
+             (self.btn_batch_files, self.btn_batch_folder, self.btn_batch_csv, self.btn_batch_clear)),
+        ))
+
+    def _build_quality_page(self):
+        self.quality_page = QualityPage()
+        self.btn_quality = self.texts.label(self._side_button("quality", leaves_settings=False), "Quality control")
+        self.btn_quality_open = self.texts.label(self._side_button("open"), "Open spectrum…")
+        self.btn_quality_open.clicked.connect(self.btn_open.click)
+        self.btn_quality_csv = self.texts.label(self._side_button("save"), "Save as .csv…")
+        self.btn_quality_csv.clicked.connect(self.save_quality)
+        self._add_function(self.btn_quality, self.quality_page, (
+            (self.texts.label(QLabel(), "Quality control"), (self.btn_quality_open, self.btn_quality_csv)),
+        ))
+
     def _build_rate_page(self):
         self.rate_page = RatePage(self.settings)
         self.rate_page.changed.connect(self._on_page_setting)
@@ -1978,7 +2027,7 @@ class GammaSpecApp(QMainWindow):
             # The last readings may still be queued: they must not arrive after the file and replace it
             QCoreApplication.sendPostedEvents(None, QEvent.Type.MetaCall.value)
         self._set_status("● Saved spectrum", "ok")
-        if self.current_function not in (self.regions_page, self.composition_page, self.activity_page):  # they also show the spectrum
+        if self.current_function not in self.spectrum_pages:  # they also show the spectrum
             self._show_function(self.main_page)
         self.btn_settings.setChecked(False)
 
@@ -2908,10 +2957,8 @@ class GammaSpecApp(QMainWindow):
         """Give the spectrum on screen to the page of analysis that is in use, if there is one."""
         if self.current_function is self.regions_page:
             self._update_regions()
-        elif self.current_function is self.composition_page:
-            self.composition_page.show_sample(self._sample())
-        elif self.current_function is self.activity_page:
-            self.activity_page.show_sample(self._sample())
+        elif self.current_function in self.spectrum_pages:
+            self.current_function.show_sample(self._sample())
 
     def _sample(self):
         """The spectrum on screen, or None if there is none."""
@@ -2924,18 +2971,56 @@ class GammaSpecApp(QMainWindow):
             self.worker is not None, self.measured_at,
         )
 
-    def save_activity(self):
-        title = tr("Save the activities")
-        if not self.activity_page.can_save():
-            QMessageBox.information(self, title, tr("There are no activities to save."))
-            return
+    def _save_table(self, page, title, name):
+        """Ask where, and write the .csv of a page."""
         path, _ = QFileDialog.getSaveFileName(
-            self, title, f"GammaNet_{datetime.now():%Y-%m-%d_%H-%M-%S}_activity.csv", tr("Table") + " (*.csv)")
+            self, title, f"GammaNet_{datetime.now():%Y-%m-%d_%H-%M-%S}_{name}.csv", tr("Table") + " (*.csv)")
         if path:
             try:
-                self.activity_page.save_csv(path)
+                page.save_csv(path)
             except OSError as e:
                 QMessageBox.critical(self, title, str(e))
+
+    def save_activity(self):
+        title = tr("Save the activities")
+        if self.activity_page.can_save():
+            self._save_table(self.activity_page, title, "activity")
+        else:
+            QMessageBox.information(self, title, tr("There are no activities to save."))
+
+    def save_quality(self):
+        title = tr("Save the quality control")
+        if self.quality_page.can_save():
+            self._save_table(self.quality_page, title, "quality")
+        else:
+            QMessageBox.information(self, title, tr("There are no measurements to save."))
+
+    # --- Batch analysis ---
+    def choose_batch_files(self):
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, tr("Choose files…"), "",
+            tr("Radiacode spectra ({types})", types=" ".join(f"*{ext}" for ext in EXTENSIONS)))
+        if paths:
+            self.batch_page.add_files(paths)
+
+    def choose_batch_folder(self):
+        folder = QFileDialog.getExistingDirectory(self, tr("Choose a folder…"))
+        if folder:
+            self.batch_page.add_files([folder])
+            if not self.batch_page.results and not self.batch_page._queue:
+                QMessageBox.information(self, tr("Batch analysis"), tr("There are no spectra in that folder."))
+
+    def save_batch(self):
+        title = tr("Save the table")
+        if self.batch_page.results:
+            self._save_table(self.batch_page, title, "batch")
+        else:
+            QMessageBox.information(self, title, tr("There are no spectra to save."))
+
+    def _open_from_batch(self, spectrum):
+        if self.bg_run is None:
+            self._show_spectrum(spectrum)
+            self.spectrogram_page.show_spectrogram(spectrum.spectrogram)
 
     def save_composition(self):
         title = tr("Save the composition")

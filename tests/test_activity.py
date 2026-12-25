@@ -149,12 +149,12 @@ class Page(RegionsCase):
         return [[self.act.table.item(r, c).text() for c in range(3)] for r in range(self.act.table.rowCount())]
 
     def test_what_it_needs(self):
-        self.assertIn("No spectrum", self.act.lbl_empty_title.text())
+        self.assertIn("No spectrum", self.act.empty.title.text())
         self.open({RA: 900}, background=False)
-        self.assertIn("background", self.act.lbl_empty_title.text())
+        self.assertIn("background", self.act.empty.title.text())
         self.open({RA: 900})
         self.assertIs(self.window.pages.currentWidget(), self.act)
-        self.assertIn("known activity", self.act.lbl_empty_title.text())
+        self.assertIn("known activity", self.act.empty.title.text())
         self.assertFalse(self.act.btn_first.isHidden())
 
     def test_calibrate_and_measure(self):
