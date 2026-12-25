@@ -573,9 +573,10 @@ class Simulator:
         """A kind of sample for each class of `labels`, of any shape."""
         return torch.multinomial(self.kind_weights[labels.ravel()], 1, generator=self.gen).view(labels.shape)
 
-    def _compose(self, detector, labels, kinds):
-        """Shape of one source for each row: `labels`, `kinds` and `detector` [m] -> [m, bin], normalised to 1."""
+    def _compose(self, detector, labels, kinds=None):
+        """Shape of one source for each row: `labels`, `detector` and perhaps `kinds` [m] -> [m, bin], normalised to 1."""
         m = len(labels)
+        kinds = self._kinds(labels) if kinds is None else kinds
         scene, recipe = (torch.randint(size, (m,), generator=self.gen, device=self.device) for size in (self.scenes_per_kind, self.RECIPES))
         ids, w = self.recipe_ids[labels, recipe], self.recipe_weights[labels, recipe]
         spectra = self.pool[detector[:, None], kinds[:, None], scene[:, None], ids]   # [m, WIDTH, bin]
