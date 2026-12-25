@@ -353,7 +353,7 @@ class Window(unittest.TestCase):
         self.assertEqual(len(page.spectrogram.samples), 5)
         with mock.patch.object(C.app.QMessageBox, "question", return_value=C.app.QMessageBox.StandardButton.Yes):
             w._analyse_section(page.spectrogram, 0.0, 20.0)
-        self.assertIs(w.pages.currentWidget(), w.main_page)
+        self.assertIs(w.pages.currentWidget(), w.summary_page)
         np.testing.assert_array_equal(w.last_counts, FLAT * 4)
         self.assertEqual(w.last_duration_s, 20.0)
         self.assertEqual(len(page.spectrogram.samples), 5)  # still there to look at another section

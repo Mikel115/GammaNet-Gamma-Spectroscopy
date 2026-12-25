@@ -29,8 +29,8 @@ def half_life(seconds):
 
 
 def state_names():
-    return {nuc.SEEN: tr("Seen"), nuc.MISSING: tr("Missing"), nuc.WEAK: tr("Too weak to be sure"),
-            nuc.SHARED: tr("Of another source"), nuc.UNCLEAR: tr("Hidden by its neighbours")}
+    return {nuc.SEEN: tr("Detected"), nuc.MISSING: tr("Absent"), nuc.WEAK: tr("Below the detection limit"),
+            nuc.SHARED: tr("Excess: another radionuclide"), nuc.UNCLEAR: tr("Interference")}
 
 
 class NuclidesPage(QWidget):
@@ -72,7 +72,7 @@ class NuclidesPage(QWidget):
         self.plot.getViewBox().sigRangeChanged.connect(self._place_labels)
         left.addWidget(self.plot, stretch=1)
         left.addWidget(self.texts.label(dim_label(), "Click on a peak to find what it can be. The height of each line is its intensity."))
-        panel = self.texts.label(QLabel(), "Its lines in the spectrum")
+        panel = self.texts.label(QLabel(), "Gamma lines in the spectrum")
         panel.setObjectName("panelTitle")
         left.addWidget(panel)
         self.lines_table = make_table(
@@ -91,7 +91,7 @@ class NuclidesPage(QWidget):
         panel.setObjectName("panelTitle")
         side.addWidget(panel)
         self.search = QLineEdit(clearButtonEnabled=True)
-        self.texts.bind(self.search.setPlaceholderText, "Energy in keV, or an isotope")
+        self.texts.bind(self.search.setPlaceholderText, "Energy (keV) or radionuclide")
         self.search.textChanged.connect(self._search)
         side.addWidget(self.search)
         self.table = make_table((("Isotope", 0), ("Line (keV)", 100), ("Intensity", 100)), self.texts)
@@ -105,7 +105,7 @@ class NuclidesPage(QWidget):
         self.decay_row = QWidget()
         row = QHBoxLayout(self.decay_row)
         row.setContentsMargins(0, 0, 0, 0)
-        row.addWidget(self.texts.label(QLabel(), "After this time:"))
+        row.addWidget(self.texts.label(QLabel(), "Decay after"))
         self.spin_time = QDoubleSpinBox(decimals=1, minimum=0.0, maximum=1e6, value=1.0)
         self.cmb_unit = QComboBox()
         for unit, size in (("hours", nuc.HOUR), ("days", nuc.DAY), ("years", nuc.YEAR)):
@@ -183,7 +183,7 @@ class NuclidesPage(QWidget):
         state = "" if not wanted else "high" if seen == wanted and seen > 1 else "low" if seen <= wanted / 2 else "medium"
         self.lbl_title.setText(label_name(self.isotope))
         self.lbl_state.setVisible(bool(state))
-        self.lbl_state.setText(tr("{n} of the {total} lines that should be seen", n=seen, total=wanted))
+        self.lbl_state.setText(tr("{n} of the {total} detectable lines", n=seen, total=wanted))
         if self.lbl_state.property("state") != state:
             self.lbl_state.setProperty("state", state)
             self.lbl_state.style().unpolish(self.lbl_state)

@@ -200,7 +200,7 @@ def write_csv(path, rows, live_time_s):
     """`rows`: (RegionFit, FittedPeak, line) for each peak; `line` is the isotope with its energy, or empty."""
     with open(path, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        writer.writerow(["Low (keV)", "High (keV)", "Line", "Center (keV)", "Center error", "FWHM (keV)", "FWHM error",
+        writer.writerow(["Low (keV)", "High (keV)", "Line", "Centroid (keV)", "Center error", "FWHM (keV)", "FWHM error",
                          "Resolution (%)", "Net area", "Area error", "Net cps", "Detection limit (counts)", "Detected",
                          "Chi2/dof"])
         for fit, p, line in rows:

@@ -141,7 +141,7 @@ class QualityPage(QWidget):
         self.btn_add.setEnabled(can_add)
         self.btn_first.setVisible(can_add)
         if not self.checks:
-            self.empty.show_text(tr("Does your detector still measure the same?"), tr(
+            self.empty.show_text(tr("Stability of the detector"), tr(
                 "Measure the same source now and then, in the same place, and add each spectrum here. GammaNet follows its energy, its "
                 "resolution and its counts, and tells you when something changes. Cs-137 is the usual one, but any with a clear peak will do."))
             return
@@ -189,7 +189,7 @@ class QualityPage(QWidget):
         worst = max(last.values(), key=ORDER.index)
         which = ", ".join(names[q] for q, state in last.items() if state == worst)
         self.lbl_state.setText({
-            qc.OK: tr("The last measurement is like the previous ones."),
+            qc.OK: tr("In control: the last measurement is within 2σ of the mean."),
             qc.FEW: tr("{n} more measurements are needed to know what is normal.", n=max(1, qc.MIN_BEFORE + 1 - len(self.shown))),
             qc.WARN: tr("A bit far from the usual: {which}. One in 20 is, by chance. Repeat it.", which=which),
             qc.DRIFTING: tr("Slow drift: {which}. The last {n} are on the same side of the mean.", which=which, n=qc.DRIFT),

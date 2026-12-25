@@ -109,7 +109,7 @@ class SpectrogramPage(QWidget):
         self.btn_all.clicked.connect(self.select_all)
         self.btn_analyse = self.texts.label(QPushButton(), "Identify isotopes")
         self.btn_analyse.setObjectName("btnPrimary")
-        self.texts.bind(self.btn_analyse.setToolTip, "Opens the spectrum of the section in Gamma spectrum")
+        self.texts.bind(self.btn_analyse.setToolTip, "Opens the spectrum of the section in Analysis")
         self.btn_analyse.clicked.connect(lambda: self.analyse.emit(self.spectrogram, *self._section()))
         row.addWidget(self.lbl_section)
         row.addStretch()

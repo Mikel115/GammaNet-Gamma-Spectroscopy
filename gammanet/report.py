@@ -358,7 +358,7 @@ class _Drawing:
         rows, kilos = [], self.r.grams / 1000
         for source, a in self.r.activities.items():
             if a is None:
-                shown = [tr("hidden"), "–", "–"]
+                shown = [tr("interference"), "–", "–"]
             elif a.value is None:
                 shown = [f"< {amount(a.limit)}", f"< {amount(a.limit / kilos)}" if kilos else "–", "–"]
             else:
@@ -369,7 +369,7 @@ class _Drawing:
         self.table([(tr("Source"), 0.28, LEFT), (tr("Activity"), 0.24, LEFT), (tr("Per kg"), 0.24, LEFT), (tr("Lines (keV)"), 0.24, LEFT)], rows)
         text = tr("Geometry: {name}.", name=self.r.geometry)
         if kilos:
-            text += " " + tr("Weight of the sample: {grams} g.", grams=number(self.r.grams, 1))
+            text += " " + tr("Mass of the sample: {grams} g.", grams=number(self.r.grams, 1))
         self.note(text + " " + tr("The error is one standard deviation. It is an estimate, not the result of a certified laboratory."))
 
     def composition(self):
@@ -389,14 +389,14 @@ class _Drawing:
             known = part.counts > LIMIT_SIGMA * part.error or not part.label
             text = lambda scale, decimals: (f"{number(part.counts * scale, decimals)} ± {number(part.error * scale, decimals)}" if known
                                             else f"< {number((part.counts + LIMIT_SIGMA * part.error) * scale, decimals)}")
-            rows.append((["■", label_name(part.label) if part.label else tr("Your background"), text(100 / c.total, 1) + "%",
+            rows.append((["■", label_name(part.label) if part.label else tr("Background"), text(100 / c.total, 1) + "%",
                           text(1 / seconds, 2) if seconds else "–"], {0: colors[len(rows)]}))
-        self.table([("", 0.05, LEFT), (tr("Part"), 0.45, LEFT), (tr("Share"), 0.25, LEFT), ("cps", 0.25, LEFT)], rows)
-        text = tr("These parts explain {percent}% of the counts.", percent=number(100 * c.explained, 1))
+        self.table([("", 0.05, LEFT), (tr("Component"), 0.45, LEFT), (tr("Fraction"), 0.25, LEFT), ("cps", 0.25, LEFT)], rows)
+        text = tr("The model explains {percent}% of the counts.", percent=number(100 * c.explained, 1))
         left = c.unexplained()
         if left:
-            text += " " + tr("There are counts left over near {places}.", places=", ".join(f"{number(energy)} keV" for energy, _ in left))
-        self.note(text + " " + tr("The shares are of the counts, from 45 keV up. They are not activities."))
+            text += " " + tr("Excess over the model near {places}.", places=", ".join(f"{number(energy)} keV" for energy, _ in left))
+        self.note(text + " " + tr("Fractions of the counts above 45 keV. They are not activities."))
 
     def lines(self):
         """Whether the lines of each isotope are in the spectrum."""
@@ -407,14 +407,14 @@ class _Drawing:
                             else f"< {number(max(line.limit, line.area + 2 * line.error))}")
                 rows.append(([label_name(isotope) if i == 0 else "", number(line.energy, 1), f"{number(100 * line.intensity)}%", measured,
                               number(line.expected) if line.expected > 0 else "–", names[line.state]], {5: STATE_COLORS.get(line.state, C_TEXT)}))
-        self.heading(tr("Lines of the isotopes of the result"), 155 + 150 * min(len(rows), 4))
+        self.heading(tr("Gamma lines of the identified radionuclides"), 155 + 150 * min(len(rows), 4))
         self.table([(tr("Isotope"), 0.16, LEFT), (tr("Line (keV)"), 0.14, RIGHT), (tr("Intensity"), 0.13, RIGHT), (tr("Net counts"), 0.21, RIGHT),
                     (tr("Expected"), 0.14, RIGHT), ("  " + tr("Result"), 0.22, LEFT)], rows)
-        self.note(tr("The expected counts come from the simulation of the detector, without a shield, and from the main line of each isotope."))
+        self.note(tr("Expected counts: from the simulated efficiency of the unshielded detector, normalised to the main line of each radionuclide."))
 
     def peaks(self):
         a, time = self.r.analysis, self.r.analysis.live_time_s
-        columns = [("", 0.05, LEFT), (tr("Line"), 0.19, LEFT), (tr("Center (keV)"), 0.14, RIGHT), ("FWHM (keV)", 0.13, RIGHT),
+        columns = [("", 0.05, LEFT), (tr("Line"), 0.19, LEFT), (tr("Centroid (keV)"), 0.14, RIGHT), ("FWHM (keV)", 0.13, RIGHT),
                    (tr("Resolution"), 0.10, RIGHT), (tr("Net area"), 0.15, RIGHT), (tr("Net rate (cps)"), 0.17, RIGHT),
                    ("χ²/ν", 0.07, RIGHT)]
 

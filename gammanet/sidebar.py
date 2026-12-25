@@ -6,6 +6,8 @@ from PySide6.QtWidgets import QFrame, QPushButton, QScrollArea, QStyle, QVBoxLay
 
 # Strokes on a 24x24 grid
 ICONS = {
+    "ratios": '<circle cx="7.5" cy="7.5" r="3.5"/><circle cx="16.5" cy="16.5" r="3.5"/><path d="M18.5 5.5l-13 13"/>',
+    "summary": '<rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M8 16v-3M12 16V8M16 16v-5"/>',
     "menu": '<path d="M4 6h16M4 12h16M4 18h16"/>',
     "spectrum": '<path d="M4 4v16h16"/><path d="M7 16.5c2.5 0 2.5-9.5 4.5-9.5s2 9.5 4 9.5c1.5 0 1.5-4 2.5-4s1 4 2 4"/>',
     "regions": '<path d="M4 4v16h16"/><path d="M8 4v12M17 4v12" stroke-dasharray="2 2.4"/><path d="M9 16c2 0 2-8 3.5-8s1.5 8 3.5 8"/>',

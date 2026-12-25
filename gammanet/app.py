@@ -50,6 +50,7 @@ from gammanet.network import Network
 from gammanet.open_dialog import OpenSpectrumDialog, dropped_file
 from gammanet.paths import ICON_LOGO_PATH, LOGO_PATH, NETWORK_PATH, ROOT, SIMULATION_PATH
 from gammanet.rate_page import Alarm, RatePage
+from gammanet.ratios_page import RatiosPage
 from gammanet.regions_page import Analysis, RegionsPage
 from gammanet.report import Report, ReportDialog, write_report
 from gammanet.share import detector_model, save_shared_spectrum, shared_spectrum
@@ -57,6 +58,7 @@ from gammanet.sidebar import ICON_GAP, Sidebar, line_icon
 from gammanet.spectra import EXTENSIONS, Spectrum, read_spectra, write_rcspg, write_xml
 from gammanet.spectrogram import Recorder
 from gammanet.spectrogram_page import SpectrogramPage, clock
+from gammanet.summary_page import Result, SummaryPage
 from gammanet.verdict import MIN_COUNTS, RADIUM, SEEN_PCT, judge, shown_candidates, supported_isotopes
 from gammanet.welcome import WelcomeDialog
 from gammanet.theme import (
@@ -205,6 +207,17 @@ QLabel#level[state="high"] {{ background-color: {S_OK[0]}; color: {S_OK[2]}; }}
 QLabel#level[state="medium"] {{ background-color: {S_WARN[0]}; color: {S_WARN[2]}; }}
 QLabel#level[state="low"] {{ background-color: {S_ALARM[0]}; color: {S_ALARM[2]}; }}
 QLabel#level[state="beta"] {{ background-color: {S_BETA[0]}; color: {S_BETA[2]}; }}
+QLabel#resultTitle {{ font-size: 28px; font-weight: 700; }}
+QLabel#headerValue {{ font-size: 18px; font-weight: 600; }}
+QLabel#factValue {{ font-weight: 600; }}
+QLabel#factValue[state="ok"] {{ color: {S_OK[2]}; }}
+QLabel#factValue[state="warn"] {{ color: {S_WARN[2]}; }}
+QFrame#conclusion {{ background-color: {C_RAISED}; border: 1px solid {C_BORDER}; border-radius: 4px; }}
+QFrame#conclusion[state="ok"] {{ background-color: {S_OK[0]}; border-color: {S_OK[1]}; }}
+QFrame#conclusion[state="warn"] {{ background-color: {S_WARN[0]}; border-color: {S_WARN[1]}; }}
+QLabel#conclusionTitle {{ font-size: 15px; font-weight: 700; }}
+QLabel#conclusionTitle[state="ok"] {{ color: {S_OK[2]}; }}
+QLabel#conclusionTitle[state="warn"] {{ color: {S_WARN[2]}; }}
 QFrame#bgStrip[state="busy"] {{ background-color: {S_BUSY[0]}; border-color: {S_BUSY[1]}; }}
 QPushButton {{
     background-color: {C_RAISED};
@@ -918,6 +931,7 @@ class GammaSpecApp(QMainWindow):
         self._label_font = QFont("Segoe UI", 9)
         self.network = self._load_network()
         self._identified = []          # classes of the last verdict
+        self._verdict, self._peaks = None, []   # for the page of the analysis: see Result
         self._peak_context = ({}, None)  # (confidence of each isotope, isotopes of the result): they name the peaks
         self.custom_cal_coeffs = None  # (a0, a1, a2) if there is a custom calibration
         self._load_custom_calibration()
@@ -949,10 +963,12 @@ class GammaSpecApp(QMainWindow):
             app.installTranslator(self._qt_translator)
         self.texts.refresh()
         self.settings_page.texts.refresh()
+        self.summary_page.retranslate()
         self.regions_page.retranslate()
         self.composition_page.retranslate()
         self.activity_page.retranslate()
         self.nuclides_page.retranslate()
+        self.ratios_page.retranslate()
         self.dose_page.retranslate()
         self.quality_page.retranslate()
         self.batch_page.retranslate()
@@ -1413,7 +1429,8 @@ class GammaSpecApp(QMainWindow):
         self.pages = QStackedWidget()
         self.pages.addWidget(self.settings_page)
         self.functions = []
-        self.btn_spectrum = self.texts.label(self._side_button("spectrum", leaves_settings=False), "Gamma spectrum")
+        self._build_summary_page()
+        self.btn_spectrum = self.texts.label(self._side_button("spectrum", leaves_settings=False), "Spectrum and acquisition")
         self._add_function(self.btn_spectrum, self.main_page, (
             (self.texts.label(QLabel(), "Spectrum"),
              (self.btn_open, self.btn_timed, self.btn_export, self.btn_compare, self.btn_share)),
@@ -1425,13 +1442,14 @@ class GammaSpecApp(QMainWindow):
         self._build_composition_page()
         self._build_activity_page()
         self._build_nuclides_page()
+        self._build_ratios_page()
         self._build_dose_page()
         self._build_batch_page()
         self._build_quality_page()
-        self.spectrum_pages = (self.regions_page, self.composition_page, self.activity_page, self.nuclides_page, self.quality_page)
+        self.spectrum_pages = (self.summary_page, self.main_page, self.regions_page, self.composition_page, self.activity_page, self.nuclides_page, self.ratios_page, self.quality_page)
         self._build_rate_page()
         self._build_spectrogram_page()
-        self._show_function(self.main_page)
+        self._show_function(self.summary_page)
         content_layout.addWidget(self.pages, stretch=1)
 
         # Controls: background on the left, view on the right
@@ -1685,6 +1703,41 @@ class GammaSpecApp(QMainWindow):
         splitter.setSizes([980, 400])
         main_layout.addWidget(splitter, stretch=1)
 
+    def _build_summary_page(self):
+        self.summary_page = SummaryPage()
+        self.btn_summary = self.texts.label(self._side_button("summary", leaves_settings=False), "Analysis")
+        copy = lambda icon, text, original: self._copy_of(icon, text, original)
+        self.btn_summary_report = self.texts.label(self._side_button("file"), "PDF report…")
+        self.btn_summary_report.clicked.connect(self.save_report)
+        self._add_function(self.btn_summary, self.summary_page, (
+            (self.texts.label(QLabel(), "Spectrum"), (
+                copy("open", "Open spectrum…", self.btn_open), copy("timer", "Scheduled measurement…", self.btn_timed), self.btn_summary_report)),
+            (self.texts.label(QLabel(), "Background"), (
+                copy("measure", "Measure background…", self.btn_side_measure_bg), copy("file", "Load file", self.btn_load_bg))),
+        ))
+        self.summary_page.asked.connect(self._on_summary_asked)
+
+    def _copy_of(self, icon, text, original):
+        """Another button for what `original` does."""
+        button = self.texts.label(self._side_button(icon), text)
+        button.clicked.connect(original.click)
+        return button
+
+    def _on_summary_asked(self, what):
+        {"measure": self.btn_side_measure_bg, "timed": self.btn_timed, "activity": self.btn_activity, "composition": self.btn_composition,
+         "nuclides": self.btn_nuclides, "regions": self.btn_regions, "report": self.btn_summary_report}[what].click()
+
+    def _update_summary(self):
+        sample = self._sample()
+        if self.bg_run is not None or sample is None or self._verdict is None:
+            self.summary_page.show_result(None, None, measuring_background=self.bg_run is not None)
+            return
+        level = self.lbl_level.isVisibleTo(self.verdict_card)
+        self.summary_page.show_result(sample, Result(
+            self._verdict, self.lbl_verdict.text(), self.lbl_level.text() if level else "",
+            self.lbl_level.property("state") or "" if level else "", self.lbl_reasons.text(), list(self._peaks),
+            self.activity_page.geometry_for(sample)))
+
     def _build_regions_page(self):
         self.regions_page = RegionsPage()
         self.btn_regions = self.texts.label(self._side_button("regions", leaves_settings=False), "Regions")
@@ -1728,6 +1781,11 @@ class GammaSpecApp(QMainWindow):
         self._add_function(self.btn_nuclides, self.nuclides_page, (
             (self.texts.label(QLabel(), "Nuclides"), (self.btn_nuclides_open,)),
         ))
+
+    def _build_ratios_page(self):
+        self.ratios_page = RatiosPage()
+        self.btn_ratios = self.texts.label(self._side_button("ratios", leaves_settings=False), "Isotope ratios")
+        self._add_function(self.btn_ratios, self.ratios_page, ())
 
     def _build_dose_page(self):
         self.dose_page = DosePage()
@@ -2036,7 +2094,7 @@ class GammaSpecApp(QMainWindow):
             QCoreApplication.sendPostedEvents(None, QEvent.Type.MetaCall.value)
         self._set_status("● Saved spectrum", "ok")
         if self.current_function not in self.spectrum_pages:  # they also show the spectrum
-            self._show_function(self.main_page)
+            self._show_function(self.summary_page)
         self.btn_settings.setChecked(False)
 
         self.opened_file, self.measured_at = spectrum.name, spectrum.measured_at
@@ -2418,6 +2476,7 @@ class GammaSpecApp(QMainWindow):
         self.bg_run = {"target_s": float(target_s), "started": False}
         self.worker.request_reset()
         self._update_bg_strip()
+        self._show_function(self.main_page)   # where its progress is, and the button to cancel it
 
     def _on_reset_done(self):
         if self.bg_run is not None:
@@ -2849,7 +2908,7 @@ class GammaSpecApp(QMainWindow):
             self.cand_table.setRowCount(0)
             self.ai_table.setRowCount(0)
             self._show_verdict(judge([], [], total_counts))
-            self._peak_context = ({}, None)
+            self._peak_context, self._peaks = ({}, None), []
             self._update_analysis_page()
             return
 
@@ -2890,6 +2949,7 @@ class GammaSpecApp(QMainWindow):
         self._peak_context = (candidate_scores, supported)
 
         matches = [identify_peak(e, candidate_scores=candidate_scores, supported=supported) for e in raw_peak_e]
+        self._peaks = [(float(e), float(net), label_name(match[0]) if match else "") for e, net, match in zip(raw_peak_e, net_peak_c, matches)]
         top_candidates = shown_candidates(candidates, matches, supported)[:5]
         self.cand_table.setRowCount(len(top_candidates))
         for r, cand in enumerate(top_candidates):
@@ -2963,7 +3023,11 @@ class GammaSpecApp(QMainWindow):
     # --- Regions of interest, composition and activity ---
     def _update_analysis_page(self):
         """Give the spectrum on screen to the page of analysis that is in use, if there is one."""
-        if self.current_function is self.regions_page:
+        if self.current_function is self.main_page:
+            return
+        if self.current_function is self.summary_page:
+            self._update_summary()
+        elif self.current_function is self.regions_page:
             self._update_regions()
         elif self.current_function is self.dose_page:   # with the becquerels of the page of the activity
             self.activity_page.show_sample(self._sample())
@@ -3081,6 +3145,7 @@ class GammaSpecApp(QMainWindow):
     def save_report(self):
         """PDF with what is on the page of the regions."""
         title = tr("PDF report")
+        self._update_regions()   # it may be asked for in another page
         if self.regions_page.analysis is None or self.bg_run is not None:
             QMessageBox.information(self, title, tr("There is no spectrum for the report.") if self.bg_run is None else
                                     tr("Wait until the background has been measured."))
@@ -3148,7 +3213,7 @@ class GammaSpecApp(QMainWindow):
     # --- Verdict ---
     def _show_verdict(self, verdict, excess=None):
         """The answer in words: what there is, how sure it is and why. `excess`: see judge."""
-        self._identified = [f.label for f in verdict.findings]
+        self._verdict, self._identified = verdict, [f.label for f in verdict.findings]
         self.verdict_card.setVisible(self.bg_run is None)  # while the background is measured there is no sample
         names = lambda findings: ", ".join(label_name(f.label) for f in findings)
         level, reasons = "", []
@@ -3529,7 +3594,7 @@ class GammaSpecApp(QMainWindow):
         if spectrum is None or self.bg_run is not None:
             return
         if spectrum.spectrogram is None:
-            QMessageBox.information(self, title, tr("This file has no spectrogram. Open it in Gamma spectrum."))
+            QMessageBox.information(self, title, tr("This file has no spectrogram. Open it in Analysis."))
             return
         self._show_spectrum(spectrum)
         self.spectrogram_page.show_spectrogram(spectrum.spectrogram)
@@ -3553,7 +3618,7 @@ class GammaSpecApp(QMainWindow):
             QMessageBox.critical(self, title, str(e))
 
     def _analyse_section(self, spectrogram, start, end):
-        """The spectrum of a section in Gamma spectrum, as if it were a file."""
+        """The spectrum of a section, as if it were a file."""
         section = spectrogram.section(start, end)
         if section is None or self.bg_run is not None:
             return
