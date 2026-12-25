@@ -28,6 +28,7 @@ GammaNet is a desktop application that reads the gamma spectrum of a Radiacode o
 - Gives the most likely sources according to the neural network, which distinguishes 35 classes: single isotopes, natural series (Th-232, U-238, Ra-226), purified uranium, fission or activation mixtures, positron emitters, pure beta emitters, and gamma sources that are none of the others.
 - Detects peaks and compares them with 205 gamma and X-ray lines from 53 labels (isotopes and artefacts).
 - Fits the peaks of the regions you choose, with their residuals, resolution, net area and detection limit.
+- Splits the whole spectrum into your background and each source, and shows what they do not explain.
 - Makes a PDF report of the measurement, with the spectrum, the table of peaks and their fits.
 - Remembers your own background for each Radiacode and subtracts it, scaled by time. It can be measured in the app or loaded from a file.
 - Recalibrates the energy with Th-232, Ra-226, K-40, Cs-137, Co-60, Eu-152 or Na-22 sources.
@@ -88,7 +89,7 @@ python main.py
 
 ### Side bar
 
-The button with three lines, in the top left corner, shows and hides the side bar (also Ctrl+B). At the top are the functions of the app: **Gamma spectrum**, [**Regions**](#regions-of-interest), [**Time plot**](#time-plot-and-alarm) and [**Spectrogram**](#spectrogram). Below them are the options of the one in use, and at the bottom the settings and the help. The app remembers whether you left it open.
+The button with three lines, in the top left corner, shows and hides the side bar (also Ctrl+B). At the top are the functions of the app: **Gamma spectrum**, [**Regions**](#regions-of-interest), [**Composition**](#composition), [**Time plot**](#time-plot-and-alarm) and [**Spectrogram**](#spectrogram). Below them are the options of the one in use, and at the bottom the settings and the help. The app remembers whether you left it open.
 
 ### Verdict
 
@@ -127,6 +128,18 @@ The table of detected peaks gives the net area of each one with its statistical 
 - **PDF report…** makes a report with the result, the data of the measurement, the spectrum, the table and the fit of each region. You can give it a title and notes. The serial number of your Radiacode is only written if you ask for it.
 
 If your background is being subtracted, it is subtracted from the areas too, with its error. χ²/ν tells how good the fit is: around 1 is good, and above 2 the peak has another shape or hides more peaks, so its errors are larger than those shown. This is usual below 100 keV and in the thorium series. The area is not an activity.
+
+### Composition
+
+![Composition of a mixture of radium and thorium](docs/composition.png)
+
+**Composition** fits the whole spectrum, from 45 keV up, as the sum of your background and of each source that the neural network has identified. It gives the share of the counts and the counts per second of each part, with their errors, and the residuals.
+
+- **Explained** is the percentage of the counts that the parts give at the right energy. If counts are left over at some energy, the page says where: that is how a source that is missing is noticed.
+- **Add source** and **Remove** let you try other sources. If one that you add is not there, only an upper limit is shown. **Those of the result** goes back to the sources of the neural network.
+- **Save as .csv** keeps the table.
+
+It needs your background. The shapes of the sources come from the same simulator as the training of the network, with many materials, thicknesses and shields, and the resolution and small errors of the calibration are fitted too. A sample unlike all of them leaves residuals even if no source is missing, above all if it is strong. The shares are of the counts: they are not activities.
 
 ### Scheduled measurement
 
@@ -265,9 +278,10 @@ The main files in `gammanet/`:
 | `isotopes.py` | Line library and identification rules |
 | `network.py` | Runs the neural network with NumPy |
 | `calibration.py`, `calibration_dialog.py` | Energy calibration with known sources |
-| `model/` | Trained network, and the spectrum of the simulation mode |
+| `model/` | Trained network, the shapes of the sources, and the spectrum of the simulation mode |
 | `verdict.py` | Verdict: joins the network and the peaks |
 | `regions.py`, `regions_page.py` | Fit of the peaks in the regions of interest and their page |
+| `composition.py`, `composition_page.py` | Composition of the spectrum and its page |
 | `report.py` | PDF report |
 | `theme.py` | Colours of the interface |
 | `spectra.py` | Reading and writing of spectrum files |

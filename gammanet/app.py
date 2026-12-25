@@ -38,6 +38,7 @@ from gammanet.background import (
     rebin, save_background, significant_peaks,
 )
 from gammanet.calibration_dialog import CalibrationDialog
+from gammanet.composition_page import CompositionPage, Sample
 from gammanet.i18n import LANGUAGES, Texts, label_name, number, set_language, tr
 from gammanet.isotopes import identify_peak, score_isotopes
 from gammanet.network import Network
@@ -943,6 +944,7 @@ class GammaSpecApp(QMainWindow):
         self.texts.refresh()
         self.settings_page.texts.refresh()
         self.regions_page.retranslate()
+        self.composition_page.retranslate()
         self.rate_page.retranslate()
         self.spectrogram_page.retranslate()
         self._update_alarm_strip()
@@ -995,7 +997,7 @@ class GammaSpecApp(QMainWindow):
         self.current_function = page
         self.btn_settings.setChecked(False)
         self._update_page()
-        self._update_regions()
+        self._update_analysis_page()
 
     def _update_page(self):
         in_settings = self.btn_settings.isChecked()
@@ -1409,6 +1411,7 @@ class GammaSpecApp(QMainWindow):
         ))
         pg.setConfigOptions(antialias=True)
         self._build_regions_page()
+        self._build_composition_page()
         self._build_rate_page()
         self._build_spectrogram_page()
         self._show_function(self.main_page)
@@ -1676,6 +1679,17 @@ class GammaSpecApp(QMainWindow):
         self.btn_report.clicked.connect(self.save_report)
         self._add_function(self.btn_regions, self.regions_page, (
             (self.texts.label(QLabel(), "Regions"), (self.btn_regions_open, self.btn_regions_csv, self.btn_report)),
+        ))
+
+    def _build_composition_page(self):
+        self.composition_page = CompositionPage()
+        self.btn_composition = self.texts.label(self._side_button("composition", leaves_settings=False), "Composition")
+        self.btn_composition_open = self.texts.label(self._side_button("open"), "Open spectrum…")
+        self.btn_composition_open.clicked.connect(self.btn_open.click)
+        self.btn_composition_csv = self.texts.label(self._side_button("save"), "Save as .csv…")
+        self.btn_composition_csv.clicked.connect(self.save_composition)
+        self._add_function(self.btn_composition, self.composition_page, (
+            (self.texts.label(QLabel(), "Composition"), (self.btn_composition_open, self.btn_composition_csv)),
         ))
 
     def _build_rate_page(self):
@@ -1950,7 +1964,7 @@ class GammaSpecApp(QMainWindow):
             # The last readings may still be queued: they must not arrive after the file and replace it
             QCoreApplication.sendPostedEvents(None, QEvent.Type.MetaCall.value)
         self._set_status("● Saved spectrum", "ok")
-        if self.current_function is not self.regions_page:  # it also shows the spectrum
+        if self.current_function not in (self.regions_page, self.composition_page):  # they also show the spectrum
             self._show_function(self.main_page)
         self.btn_settings.setChecked(False)
 
@@ -2765,7 +2779,7 @@ class GammaSpecApp(QMainWindow):
             self.ai_table.setRowCount(0)
             self._show_verdict(judge([], [], total_counts))
             self._peak_context = ({}, None)
-            self._update_regions()
+            self._update_analysis_page()
             return
 
         bg_scale = float(self.spin_bg_scale.value())
@@ -2873,13 +2887,41 @@ class GammaSpecApp(QMainWindow):
         new_labels.sort(key=lambda item: item[:2], reverse=True)
         self.peak_labels = [item[2] for item in new_labels]
         self._declutter_labels()
-        self._update_regions()
+        self._update_analysis_page()
 
-    # --- Regions of interest ---
-    def _update_regions(self):
-        """Give the spectrum on screen to the page of the regions, if it is in use."""
-        if self.current_function is not self.regions_page:
+    # --- Regions of interest and composition ---
+    def _update_analysis_page(self):
+        """Give the spectrum on screen to the page of analysis that is in use, if there is one."""
+        if self.current_function is self.regions_page:
+            self._update_regions()
+        elif self.current_function is self.composition_page:
+            self._update_composition()
+
+    def _update_composition(self):
+        if self.last_counts is None or self.last_energies is None or len(self.last_counts) <= 10:
+            self.composition_page.show_sample(None)
             return
+        background = self._get_scaled_background()
+        self.composition_page.show_sample(Sample(
+            self.last_energies[:-4], self.last_counts[:-4], None if background is None else background[:-4],
+            float(self.spin_bg_scale.value()), self.last_duration_s, self.spectrum_origin[0], list(self._identified),
+            self.worker is not None,
+        ))
+
+    def save_composition(self):
+        title = tr("Save the composition")
+        if self.composition_page.result is None:
+            QMessageBox.information(self, title, tr("There is no composition to save."))
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, title, f"GammaNet_{datetime.now():%Y-%m-%d_%H-%M-%S}_composition.csv", tr("Table") + " (*.csv)")
+        if path:
+            try:
+                self.composition_page.save_csv(path)
+            except OSError as e:
+                QMessageBox.critical(self, title, str(e))
+
+    def _update_regions(self):
         if self.last_counts is None or self.last_energies is None or len(self.last_counts) <= 10:
             self.regions_page.show_analysis(None)
             return

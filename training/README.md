@@ -7,6 +7,7 @@ The network only learns from simulated spectra. Real ones are used to test it, n
 | `physics/gnmc.cc` | Geant4 program: response of the crystals, decays, self-absorption, shields, scattering and cosmic rays |
 | `physics/jobs.py`, `physics/tables.py` | Its 706 runs, and how they are joined in `physics.npz` |
 | `simulator.py` | Makes the spectra from those tables, on the GPU: samples, backgrounds, detectors and their defects |
+| `composition_shapes.py` | Shapes of each source for the composition of a spectrum, `gammanet/model/shapes.npz`. It takes seconds, on the CPU |
 | `network.py` | The network in PyTorch. `gammanet/network.py` is the same one in NumPy, for the app |
 | `train.py` | The training |
 
