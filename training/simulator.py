@@ -145,6 +145,9 @@ class Simulator:
         self.summing = torch.zeros(2, len(self.nuclides), self.bins, device=self.device)   # photons that arrive together
         for i, name in enumerate(data["summing_nuclides"]):
             self.summing[:, self.nuclides[name]] = t(data["summing"][:, i])
+        # Photons that come back from a wall: [wall, source (on it, far), detector (beside it, far), input, output]
+        self.walls = {str(name): i for i, name in enumerate(data["walls"])}
+        self.reflected = t(data["reflected"]) / float(data["wall_photons"])
         self.x_rays = {name: self.electrons @ x for name, x in zip(data["heavy"], t(data["x_rays"]))}   # of the sample, by its electrons
         self.sizes = {}
         for name in self.op:
@@ -167,7 +170,7 @@ class Simulator:
         self.scenes_per_kind, self.n_backgrounds = scenes, backgrounds
         shape = (DETECTORS, len(KINDS), scenes, len(self.nuclides), self.bins)
         self.pool = torch.zeros(shape, device=self.device)
-        self.bg_pool = torch.zeros((DETECTORS, backgrounds, 5, self.bins), device=self.device)
+        self.bg_pool = torch.zeros((DETECTORS, backgrounds, 2, 5, self.bins), device=self.device)
         self.bg_shielded = torch.zeros((DETECTORS, backgrounds), dtype=torch.bool, device=self.device)
         self.refresh(all_of_them=True)
 
@@ -213,6 +216,14 @@ class Simulator:
         direct, scattered = operator[:2]
         out = torch.bmm(spectra, scattered)
         return spectra * direct[:, None] + (out if share is None else out * share[:, None, None])
+
+    WALLS = {"concrete_200": 3, "water_20": 3, "water_60": 1.5, "water_200": 1.5, "soil_400": 1, "fe_1.5": 1.5, "fe_15": 0.7, "al_5": 0.7, "pb_5": 0.4}
+
+    def _reflection(self, n):
+        """Photons that come back from what is behind, as a fraction of those that arrive straight: [n, input, output]."""
+        wall = torch.tensor([self.walls[name] for name in self.WALLS], device=self.device)[self._choice(n, list(self.WALLS.values()))]
+        source, detector = (self._rand(n) < 0.5).long(), (self._rand(n) < 0.65).long()   # 1 is far
+        return self.reflected[wall, source, detector]
 
     def _window(self, n):
         """What is in front of the crystal besides the case: attenuation of each energy."""
@@ -273,8 +284,13 @@ class Simulator:
         # Table, hand, floor and walls: photons that come back
         near = torch.tensor([self.op[f"albedo_{m}"] for m in ("water", "concrete", "soil", "fe", "pb")], device=self.device)
         albedo = self.scattered[near[self._choice(n, [4, 3, 1, 1, 0.3])]]
-        back = torch.bmm(spectra, albedo) * self._logu(n, 0.02, 1.0)[:, None, None]
+        back = torch.bmm(spectra, albedo) * self._logu(n, 0.02, 0.5)[:, None, None]
         back = back + torch.bmm(back, albedo) * self._u(n, 0.0, 0.8)[:, None, None]
+        # What is just behind the source, and just behind the detector. When they are not together, only the photons that
+        # turn back reach it, all of them with almost the same energy: a hump that can be as high as a peak
+        for how_often in (0.7, 0.6):
+            wall = self._reflection(n) * self._logu(n, 0.05, 1.0)[:, None, None] * (self._rand(n) < how_often)[:, None, None]
+            back = back + torch.bmm(spectra, wall)
         det = torch.full((n,), detector, device=self.device)
         window = self._window(n)[:, None]
         direct = self._detect(spectra * window, det, self._u(n, 0.3, 1.0))
@@ -304,8 +320,8 @@ class Simulator:
         return out
 
     def _background_scenes(self, detector: int, n: int):
-        """Energy left by K-40, the uranium series, the thorium series, the radon of the air and cosmic rays: [n, 5, bin].
-        Also whether the detector is inside a shield."""
+        """Energy left by K-40, the uranium series, the thorium series, the radon of the air and cosmic rays, without and with
+        a large sample beside the detector: [n, 2, 5, bin]. Also whether the detector is inside a shield."""
         nuc = self.nuclides
         glass = self.photons[1]
         rows = torch.zeros(n, 5, self.bins, device=self.device)
@@ -343,17 +359,31 @@ class Simulator:
             j = torch.nonzero(self._rand(n) < how_often).ravel()
             if len(j):
                 out[j] = self._apply(out[j], self._operator("shell", material, len(j)), self._u(len(j), 0.7, 1.0))
+        sample = self._choice(n, [5, 3, 1])
         shielded = self._rand(n) < 0.08   # inside a lead box
         if shielded.any():
             j = torch.nonzero(shielded).ravel()
             out[j] = self._apply(out[j], self._operator("shell", "pb", len(j), 5.0))
         det = torch.full((n,), detector, device=self.device)
-        deposit = self._detect(out * self._window(n)[:, None], det, torch.zeros(n, device=self.device))
+        front, window = torch.zeros(n, device=self.device), self._window(n)[:, None]
+        deposit = self._detect(out * window, det, front)
+        # With a sample of a few centimetres beside the detector, part of the photons go through it, and some of those that
+        # would not arrive turn back in it. In light materials most of them survive with less energy
+        through, back = torch.zeros_like(out), torch.zeros_like(out)
+        for k, (material, wall) in enumerate((("water", "water_60"), ("concrete", "soil_400"), ("fe", "fe_15"))):
+            j = torch.nonzero(sample == k).ravel()
+            if len(j):
+                through[j] = self._apply(out[j], self._operator("shell", material, len(j)))
+                back[j] = out[j] @ self.reflected[self.walls[wall], 0, 0]
+        with_sample = 0.5 * out + 0.5 * through + back * self._u(n, 0.1, 0.3)[:, None, None]
+        with_sample = self._detect(with_sample * window, det, front)
         # Of the showers, also charged particles and photons of more energy, that leave a wide continuum
         particles = torch.exp(-e / self._logu(n, 800.0, 6000.0)[:, None]) * width
         share = self._logu(n, 0.01, 0.5)[:, None]
-        deposit[:, 4] = (1 - share) * deposit[:, 4] / deposit[:, 4].sum(1, keepdim=True) + share * particles / particles.sum(1, keepdim=True)
-        return deposit, shielded
+        particles, photons = share * particles / particles.sum(1, keepdim=True), deposit[:, 4].sum(1, keepdim=True)
+        for spectrum in (deposit, with_sample):
+            spectrum[:, 4] = (1 - share) * spectrum[:, 4] / photons + particles
+        return torch.stack([deposit, with_sample], 1), shielded
 
     def refresh(self, all_of_them=False, scenes=6):
         """Replace some scenes with new ones, so that the training never runs out of them."""
@@ -605,25 +635,32 @@ class Simulator:
         det, specs = det.repeat_interleave(GROUP), specs.repeat_interleave(GROUP, 0)
 
         # Background: activities of the walls in Bq/kg, relative to K-40, and the radon and cosmic rays as a share of the total
-        which = torch.randint(self.n_backgrounds, (n,), generator=self.gen, device=dev)
-        parts, shielded = self.bg_pool[det, which], self.bg_shielded[det, which]   # [n, 5, bin], [n]
+        which, elsewhere = torch.randint(self.n_backgrounds, (2, n), generator=self.gen, device=dev)
+        shielded = self.bg_shielded[det, which]
+        parts, with_sample = self.bg_pool[det, which].unbind(1)   # [n, 5, bin]
         activity = torch.stack([400 * torch.exp(0.6 * randn(n)), 40 * torch.exp(0.6 * randn(n)), 35 * torch.exp(0.6 * randn(n))], 1)
-        walls = parts[:, :3] * activity[..., None]
-        total_walls = walls.sum((1, 2))
+        total_walls = (parts[:, :3].sum(2) * activity).sum(1)
         cosmic = logu(n, 0.003, 0.15) * torch.where(shielded, logu(n, 4.0, 40.0), 1.0)
         cosmic = torch.where(rand(n) < 0.05, logu(n, 0.2, 200.0), cosmic)   # on a mountain or in a plane
         extra = torch.stack([logu(n, 0.003, 0.4), cosmic], 1) * total_walls[:, None]
-        others = parts[:, 3:] / parts[:, 3:].sum(2, keepdim=True) * extra[..., None]
-        parts = torch.cat([walls, others], 1)
-        parts = parts / parts.sum((1, 2), keepdim=True)
+        scale = torch.cat([activity, extra / parts[:, 3:].sum(2)], 1)
+        scale = scale / (parts.sum(2) * scale).sum(1, keepdim=True)
+        parts, with_sample = parts * scale[..., None], with_sample * scale[..., None]
         # The same background when the user measured it: another day on the same table, elsewhere in the house, or in another one
-        place = torch.tensor([[0.03, 0.025], [0.07, 0.08], [0.25, 0.25]], device=dev)[self._choice(n, [0.5, 0.3, 0.2])]
+        where = self._choice(n, [0.5, 0.3, 0.2])
+        place = torch.tensor([[0.03, 0.025], [0.07, 0.08], [0.25, 0.25]], device=dev)[where]
         change = torch.exp(place[:, :1] * randn(n, 5))
         change[:, 3] = change[:, 3] * torch.exp(0.5 * randn(n))
-        before = (parts * change[..., None]).sum(1) * torch.exp(place[:, 1] * randn(n))[:, None]
-        # The sample also hides a little of it
+        # What surrounds the detector is not the same either, which changes above all the small energies
+        there = self.bg_pool[det, elsewhere, 0]
+        there = there / there.sum(2, keepdim=True).clamp(min=1e-20) * parts.sum(2, keepdim=True)
+        surroundings = torch.tensor([0.0, 0.4, 1.0], device=dev)[where] * rand(n) ** 0.5 * ~(shielded | self.bg_shielded[det, elsewhere])
+        before = torch.lerp(parts, there, surroundings[:, None, None])
+        before = (before * change[..., None]).sum(1) * torch.exp(place[:, 1] * randn(n))[:, None]
+        # The sample hides a little of it, and a large one also scatters it
         hidden = u(n, 0.0, 0.15) * (rand(n) < 0.5)
         now = parts.sum(1) * torch.exp(-hidden[:, None] * (300.0 / self.centres[None]).clamp(max=6.0) ** 0.5)
+        now = torch.lerp(now, with_sample.sum(1), (rand(n) * (rand(n) < 0.4))[:, None])
 
         rate = specs[:, 2] * torch.exp(0.5 * randn(n)) * torch.where(shielded, u(n, 0.05, 0.4), 1.0)
         day, weeks = 86400.0, 1.5e6

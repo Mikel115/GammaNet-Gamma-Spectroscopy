@@ -4,6 +4,7 @@
 //   gnmc sphere <material> <radius mm>           <photons per bin> <seed> <out>   uniform source in a sphere
 //   gnmc shell  <material> <thickness mm>        <photons per bin> <seed> <out>   point source inside a shell
 //   gnmc albedo <material>                       <photons per bin> <seed> <out>   reflection on a thick slab
+//   gnmc wall   <material> <thickness mm> <iso|normal> <photons per bin> <seed> <out> reflection on a wall, by angle
 //   gnmc decay  <material> <Z> <A> <excitation keV> <decays> <seed> <out>         photons and electrons of a nuclide
 //   gnmc beta   <window mm> <side mm>            <electrons per bin> <seed> <out> electrons from a point 12 mm away
 //   gnmc xray   <material>                       <electrons per bin> <seed> <out> X-rays that electrons make in a heavy sample
@@ -13,6 +14,8 @@
 // Photon energies are in NB bins, evenly spaced in sqrt(E): the width of a scintillator peak is constant there.
 // The output is a float32 matrix: probability of each output bin per photon emitted in each input bin.
 // "close" gives two spectra per decay instead: photons that arrive together added up, and each one on its own.
+// "wall" gives two matrices: the flux at the surface (each photon counts 1/cos of its angle), for a detector beside it, and
+// the photons that leave within 30 degrees of the normal per steradian and times 2 pi, for a detector far from it.
 // "shower" gives the path in g/cm2 that photons, and then electrons and positrons, travel at each energy in a medium that
 // has no end: it is proportional to their flux deep in the atmosphere, where the showers of cosmic rays are in equilibrium.
 #include <algorithm>
@@ -73,6 +76,7 @@ static std::string mode, material;
 static double sizeMm = 0, windowMm = 0, showerMeV = 0;
 static bool front = false;
 static std::vector<double> table;       // [input][output]
+static std::vector<double> straight;    // the same, only close to the normal of the wall
 static std::vector<double> uncollided;  // [input]
 static int inputBin = 0;
 static double inputE = 0, deposit = 0, light = 0;
@@ -177,6 +181,8 @@ class Geometry : public G4VUserDetectorConstruction {
     } else if (mode == "albedo") {
       double t = std::min(1.4 * m, 60 * cm / (mat(material)->GetDensity() / (g / cm3)));
       put(new G4Box("slab", 2.9 * m, 2.9 * m, t / 2), material, {0, 0, -t / 2}, lw, "slab");
+    } else if (mode == "wall") {
+      put(new G4Box("slab", 1.4 * m, 1.4 * m, sizeMm / 2 * mm), material, {0, 0, -sizeMm / 2 * mm}, lw, "slab");
     } else if (mode == "shower") {
       put(new G4Box("medium", 2.9 * m, 2.9 * m, 2.9 * m), material, {}, lw, "medium");
     } else if (mode == "decay" || mode == "xray") {
@@ -261,6 +267,10 @@ class Source : public G4VUserPrimaryGeneratorAction {
       } else if (mode == "albedo") {
         dir.setZ(-std::abs(dir.z()));  // isotropic source above the surface
         pos.set(0, 0, 1 * um);
+      } else if (mode == "wall") {
+        if (front) dir.set(0, 0, -1);
+        else dir.setZ(-std::abs(dir.z()));
+        pos.set(0, 0, 1 * um);
       }
     }
     gun.SetParticleEnergy(inputE * keV);
@@ -312,6 +322,19 @@ class Stepping : public G4UserSteppingAction {
       return;
     }
     auto* next = step->GetPostStepPoint()->GetTouchableHandle()->GetVolume();
+    if (mode == "wall") {
+      if (step->GetPreStepPoint()->GetPosition().z() < 0 && step->GetPostStepPoint()->GetPosition().z() >= -1 * nm) {
+        double c = t->GetMomentumDirection().z();
+        int b = binOf(t->GetKineticEnergy() / keV);
+        if (t->GetDefinition() == G4Gamma::Definition() && b >= 0 && c > 0) {
+          table[size_t(inputBin) * NB + b] += 1 / std::max(c, 0.05);
+          if (c > std::cos(30 * deg)) straight[size_t(inputBin) * NB + b] += 1 / (1 - std::cos(30 * deg));
+        }
+        t->SetTrackStatus(fStopAndKill);
+      }
+      if (!next) t->SetTrackStatus(fStopAndKill);
+      return;
+    }
     bool out;
     if (mode == "albedo") out = step->GetPreStepPoint()->GetPosition().z() < 0 && step->GetPostStepPoint()->GetPosition().z() >= 0;
     else {
@@ -485,6 +508,7 @@ int main(int argc, char** argv) {
   int i = 2;
   if (mode == "det") { material = argv[i++]; sizeMm = atof(argv[i++]); front = std::string(argv[i++]) == "front"; }
   else if (mode == "sphere" || mode == "shell") { material = argv[i++]; sizeMm = atof(argv[i++]); }
+  else if (mode == "wall") { material = argv[i++]; sizeMm = atof(argv[i++]); front = std::string(argv[i++]) == "normal"; }
   else if (mode == "albedo" || mode == "xray") material = argv[i++];
   else if (mode == "shower") { material = argv[i++]; showerMeV = atof(argv[i++]); }
   else if (mode == "decay") { material = argv[i++]; decayZ = atoi(argv[i++]); decayA = atoi(argv[i++]); decayExc = atof(argv[i++]); }
@@ -496,6 +520,7 @@ int main(int argc, char** argv) {
   n = atol(argv[i++]); seed = atol(argv[i++]); out = argv[i++];
   CLHEP::HepRandom::setTheSeed(seed);
   table.assign(size_t(NB) * NB, 0);
+  if (mode == "wall") straight = table;
   uncollided.assign(NB, 0);
   together.assign(NB, 0); alone.assign(NB, 0); photonPath.assign(NB, 0); electronPath.assign(NB, 0);
   gammaLines.assign(16000, 0); xrays = brems = gammaLines; electrons.assign(1000, 0);
@@ -535,6 +560,7 @@ int main(int argc, char** argv) {
   else if (mode == "close") { put(together, n); put(alone, n); }
   else if (mode == "shower") { put(photonPath, n); put(electronPath, n); }
   else if (mode == "beta" || mode == "xray") { table.resize(size_t(NBETA) * NB); put(table, n); }
+  else if (mode == "wall") { put(table, n); put(straight, n); }
   else { put(uncollided, n); put(table, n); }
   std::fclose(f);
   delete rm;
