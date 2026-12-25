@@ -15,6 +15,7 @@ import numpy as np
 
 from gammanet.activity import SOURCES, fit_line
 from gammanet.background import config_dir
+from gammanet.paths import write_json
 from gammanet.regions import find_regions
 
 LINE = {"Serie Ra-226": 609.3, "Serie U-238": 609.3, "Co-60": 1332.5}   # to follow; the first one of the rest
@@ -119,10 +120,7 @@ def load_checks() -> list:
 
 
 def save_checks(checks):
-    os.makedirs(config_dir(), exist_ok=True)
-    with open(_path() + ".tmp", "w", encoding="utf-8") as f:
-        json.dump({"version": FORMAT_VERSION, "checks": [asdict(c) for c in checks]}, f, indent=1)
-    os.replace(_path() + ".tmp", _path())
+    write_json(_path(), {"version": FORMAT_VERSION, "checks": [asdict(c) for c in checks]}, indent=1)
 
 
 def write_csv(path, checks, date):

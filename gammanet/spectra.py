@@ -12,6 +12,7 @@ import re
 import struct
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 from dataclasses import dataclass
 from datetime import datetime
 from xml.sax.saxutils import escape
@@ -25,6 +26,7 @@ from gammanet.spectrogram import Sample, Spectrogram
 EXTENSIONS = (".xml", ".csv", ".rcspg", ".zip")
 MAX_BYTES = 200_000_000  # far above any real file: a wrong one must not fill the memory
 MAX_CHANNELS = 65536
+MAX_DATE = 4_102_444_800  # year 2100, Unix time. Windows cannot show dates before 1970 or far away
 _FILETIME_1970 = 116_444_736_000_000_000  # .rcspg dates are Windows ones: units of 100 ns since 1601
 
 
@@ -64,7 +66,7 @@ def read_spectra(path: str) -> list[Spectrum]:
                     found += _read(inner, archive.read(info))
                 except ValueError as e:  # the others may be fine
                     problem = e
-    except (zipfile.BadZipFile, RuntimeError, NotImplementedError) as e:  # damaged, or with a password
+    except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, NotImplementedError) as e:  # damaged, or with a password
         raise ValueError(tr("The .zip file could not be read: {e}", e=e)) from e
     if not found:
         raise problem or ValueError(tr("The .zip file has no spectra."))
@@ -103,6 +105,8 @@ def _check(s: Spectrum):
                             "includes it."))
     if s.live_time_s is not None and not 0 < s.live_time_s < float("inf"):
         s.live_time_s = None
+    if s.measured_at is not None and not 86400 < s.measured_at < MAX_DATE:
+        s.measured_at = None
 
 
 # ------------------------------------------------------------------
@@ -147,7 +151,7 @@ def _xml_layer(el) -> Spectrum:
 def _read_xml(data: bytes) -> list[Spectrum]:
     try:
         root = ET.fromstring(data)
-    except ET.ParseError as e:
+    except (ET.ParseError, LookupError) as e:  # LookupError: an encoding that does not exist
         raise ValueError(tr("The .xml file could not be read: {e}", e=e)) from e
     spectra = []
     for result in [el for el in root.iter() if _tag(el) == "ResultData"] or [root]:
@@ -265,7 +269,10 @@ def _read_csv(name: str, text: str) -> Spectrum:
     delimiter = max(",;\t", key=sample.count)
     if delimiter == "," and sample.count(";"):  # "12,5;30": the commas are decimal ones
         delimiter = ";"
-    rows = [r for r in csv.reader(io.StringIO(text), delimiter=delimiter) if any(cell.strip() for cell in r)]
+    try:
+        rows = [r for r in csv.reader(io.StringIO(text), delimiter=delimiter) if any(cell.strip() for cell in r)]
+    except csv.Error as e:
+        raise ValueError(tr("Could not read numeric energy and counts columns from the CSV file.")) from e
     if not rows:
         raise ValueError(tr("The CSV file is empty."))
 
@@ -323,7 +330,7 @@ def _read_rcspg(text: str) -> Spectrum:
             seconds += float(values[1])
             end = (int(values[0]) - _FILETIME_1970) / 1e7
             samples.append(Sample(float(values[1]), sample, end))
-    except (ValueError, IndexError, struct.error) as e:
+    except (ValueError, IndexError, OverflowError, struct.error) as e:
         raise ValueError(tr("The .rcspg file could not be read: it does not have the structure of a Radiacode "
                             "spectrogram.")) from e
     if not counts.any() and len(before) == n:  # nothing recorded: what there was before is all there is

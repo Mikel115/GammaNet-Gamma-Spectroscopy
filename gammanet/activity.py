@@ -17,6 +17,7 @@ from dataclasses import asdict, dataclass, field, replace
 import numpy as np
 
 from gammanet.background import config_dir, fwhm_kev
+from gammanet.paths import write_json
 from gammanet.regions import Region, around, find_regions, fit_regions, peak_energies
 
 # Geant4 (training/physics.npz): photons that leave all their energy in the crystal, for the same flux, in cm2
@@ -337,7 +338,4 @@ def load_geometries() -> list[Geometry]:
 
 
 def save_geometries(geometries):
-    os.makedirs(config_dir(), exist_ok=True)
-    with open(_path() + ".tmp", "w", encoding="utf-8") as f:
-        json.dump({"version": FORMAT_VERSION, "geometries": [asdict(g) for g in geometries]}, f, indent=1)
-    os.replace(_path() + ".tmp", _path())
+    write_json(_path(), {"version": FORMAT_VERSION, "geometries": [asdict(g) for g in geometries]}, indent=1)

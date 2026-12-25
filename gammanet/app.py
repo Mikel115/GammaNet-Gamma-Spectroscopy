@@ -49,7 +49,7 @@ from gammanet.i18n import LANGUAGES, Texts, label_name, number, set_language, tr
 from gammanet.isotopes import identify_peak, score_isotopes
 from gammanet.network import Network
 from gammanet.open_dialog import OpenSpectrumDialog, dropped_file
-from gammanet.paths import ICON_LOGO_PATH, LOGO_PATH, NETWORK_PATH, SETTINGS_PATH, SIMULATION_PATH, user_data_dir
+from gammanet.paths import ICON_LOGO_PATH, LOGO_PATH, NETWORK_PATH, SETTINGS_PATH, SIMULATION_PATH, user_data_dir, write_json
 from gammanet.rate_page import Alarm, RatePage
 from gammanet.ratios_page import RatiosPage
 from gammanet.regions_page import Analysis, RegionsPage
@@ -524,20 +524,25 @@ class RadiaCodeWorker(QThread):
         smooth_cpm = None
         smooth_dose = None
 
+        shown = None  # last spectrum emitted
+
         while self.running:
             try:
                 if self._reset_requested:
                     self._reset_requested = False
                     self.rc.spectrum_reset()
                     self.reset_done.emit()
+                    shown = None
 
                 spec = self.rc.spectrum()
-                counts = np.array(spec.counts, dtype=float)
-                channels = np.arange(len(counts))
-                a0, a1, a2 = spec.a0, spec.a1, spec.a2
-                energies = a0 + a1 * channels + a2 * (channels ** 2)
                 dur_s = _duration_to_seconds(getattr(spec, "duration", None)) or 0.0
-                self.spectrum_updated.emit(energies, counts, dur_s)
+                reading = (dur_s, spec.a0, spec.a1, spec.a2, spec.counts)
+                if reading != shown:  # the device is read more often than its spectrum changes
+                    shown = reading
+                    counts = np.array(spec.counts, dtype=float)
+                    channels = np.arange(len(counts))
+                    energies = spec.a0 + spec.a1 * channels + spec.a2 * (channels ** 2)
+                    self.spectrum_updated.emit(energies, counts, dur_s)
 
                 now = time.monotonic()
                 if now - last_metrics_time >= 0.5:
@@ -619,6 +624,7 @@ class RadiaCodeWorker(QThread):
 
     def stop(self):
         self.running = False
+        self.blockSignals(True)  # what it reads from now on would arrive when the window has already stopped
         self.wait()
 
 
@@ -729,9 +735,7 @@ def load_settings() -> dict:
 
 
 def save_settings(settings: dict):
-    os.makedirs(os.path.dirname(SETTINGS_PATH), exist_ok=True)
-    with open(SETTINGS_PATH, "w", encoding="utf-8") as f:
-        json.dump(settings, f, indent=2)
+    write_json(SETTINGS_PATH, settings, indent=2)
 
 
 class SettingsPage(QWidget):
@@ -1113,11 +1117,9 @@ class GammaSpecApp(QMainWindow):
         found = dialog.calibration
         self.custom_cal_coeffs = found.coefficients
         try:
-            os.makedirs(user_data_dir(), exist_ok=True)
-            with open(self._cal_path(), "w", encoding="utf-8") as f:
-                json.dump({**dict(zip(("a0", "a1", "a2"), found.coefficients)), "kind": found.kind,
-                           "sources": sorted({p.source for p in found.peaks}),
-                           "error_after_percent": found.error("after")}, f, indent=2)
+            write_json(self._cal_path(), {
+                **dict(zip(("a0", "a1", "a2"), found.coefficients)), "kind": found.kind,
+                "sources": sorted({p.source for p in found.peaks}), "error_after_percent": found.error("after")}, indent=2)
         except OSError as e:
             QMessageBox.warning(self, tr("Warning"), tr("Could not save calibration.json: {e}", e=e))
         self.last_energies = self._apply_custom_calibration(self.device_energies)
@@ -1125,18 +1127,22 @@ class GammaSpecApp(QMainWindow):
         self.refresh_display(force_peaks=True)
 
     def reset_calibration(self):
-        self.custom_cal_coeffs = None
         path = self._cal_path()
         if os.path.exists(path):
             try:
                 os.remove(path)
-            except Exception:
-                pass
+            except OSError as e:  # it would come back the next time that the app opens
+                QMessageBox.warning(self, tr("Warning"), tr("Could not delete calibration.json: {e}", e=e))
+                return
+        self.custom_cal_coeffs = None
         self.btn_reset_cal.setEnabled(False)
+        if self.device_energies is not None:
+            self.last_energies = self.device_energies
+            self.refresh_display(force_peaks=True)
         QMessageBox.information(
             self,
             tr("Calibration restored"),
-            tr("calibration.json has been deleted. The next reading will use the original calibration of the device.")
+            tr("calibration.json has been deleted. The original calibration of the device is in use again.")
         )
 
     @staticmethod
@@ -2015,6 +2021,8 @@ class GammaSpecApp(QMainWindow):
         self.btn_reset.setEnabled(True)
 
     def _update_status(self, text):
+        if self.worker is None:
+            return  # it was waiting to be shown when the measurement stopped
         if "Connected" in text or "Simulation" in text:
             self._set_status(text, "ok")
         else:
@@ -2310,6 +2318,10 @@ class GammaSpecApp(QMainWindow):
             QMessageBox.information(self, tr("Update"),
                                     tr("The background is being measured. Finish or cancel it before updating."))
             return
+        if self.timed_run is not None:
+            QMessageBox.information(self, tr("Update"),
+                                    tr("There is a scheduled measurement. Wait until it ends, or cancel it, before updating."))
+            return
         try:
             updater.start_install(self._update_exe, self.settings["language"])
         except OSError as e:
@@ -2366,6 +2378,8 @@ class GammaSpecApp(QMainWindow):
 
     def _on_device_identified(self, serial):
         """Load the background of the device that has just been connected."""
+        if self.worker is None:
+            return  # stopped before it could answer
         self.device_serial = serial
         stored = load_background(serial) if serial else None
         current = self.background
@@ -2804,7 +2818,8 @@ class GammaSpecApp(QMainWindow):
             self._close_file()
         new_calibration = self.device_energies is None or not np.array_equal(energies, self.device_energies)
         self.device_energies = energies
-        self.spectrum_origin = (self.device_serial, self.worker is not None and self.worker.simulate)
+        if self.worker is not None:  # the last reading may arrive after stopping: it is still from the same device
+            self.spectrum_origin = (self.device_serial, self.worker.simulate)
         self.last_energies = self._apply_custom_calibration(energies)
         self.last_counts = counts
         self.last_duration_s = duration_s if duration_s > 0 else None
@@ -3656,10 +3671,12 @@ class GammaSpecApp(QMainWindow):
 
     def closeEvent(self, event):
         self.stop_acquisition()
+        self.hide()  # what follows may take a few seconds
         if self._update_download is not None:
             self._update_download.cancelled = True
-        for thread in (self._update_check, self._update_download):
+        for thread in (self._update_check, self._update_download, self._driver_install):
             if thread is not None:
+                thread.blockSignals(True)  # its result has no window to be shown in
                 thread.wait()
         if self.settings["remember_view"]:
             self.settings["view_smooth"] = self.slider_smooth.value()

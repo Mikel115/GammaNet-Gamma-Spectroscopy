@@ -87,16 +87,22 @@ class BatchPage(QWidget):
     # --- Files ---
     def add_files(self, paths):
         """Analyse files, and the spectra inside the folders."""
-        files = []
+        files, unreadable = [], []
         for path in paths:
             if os.path.isdir(path):
-                files += [os.path.join(path, name) for name in sorted(os.listdir(path)) if os.path.splitext(name)[1].lower() in EXTENSIONS]
+                try:
+                    names = sorted(os.listdir(path))
+                except OSError as e:   # a folder without permission
+                    unreadable.append(f"{path}: {e}")
+                    continue
+                files += [os.path.join(path, name) for name in names if os.path.splitext(name)[1].lower() in EXTENSIONS]
             else:
                 files.append(path)
         have = {r.path for r in self.results} | set(self._queue)
         files = [path for path in dict.fromkeys(files) if path not in have]
         if not self._queue:
             self._total, self.problems = 0, []
+        self.problems += unreadable
         self._queue.extend(files)
         self._total += len(files)
         if self._queue:
@@ -110,7 +116,7 @@ class BatchPage(QWidget):
             for spectrum in read_spectra(path):
                 self.results.append(batch.analyse(spectrum, path, network, min_snr, geometry))
                 self._add_row(self.results[-1])
-        except (OSError, ValueError) as e:
+        except Exception as e:   # whatever it is, the rest of the files have to be analysed
             self.problems.append(f"{os.path.basename(path)}: {e}")
         if not self._queue:
             self._timer.stop()

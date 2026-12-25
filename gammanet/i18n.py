@@ -139,6 +139,8 @@ ES = {
         "No se pudo descargar la versión nueva: {e}\n\nPrueba más tarde o descárgala de:\n{url}",
     "The background is being measured. Finish or cancel it before updating.":
         "Se está midiendo el fondo. Termínalo o cancélalo antes de actualizar.",
+    "There is a scheduled measurement. Wait until it ends, or cancel it, before updating.":
+        "Hay una medida programada. Espera a que termine, o cancélala, antes de actualizar.",
     "The update could not start: {e}": "No se pudo iniciar la actualización: {e}",
     "The previous version is still open.": "La versión anterior sigue abierta.",
     "GammaNet could not be updated, and the version you had is still there. Close every GammaNet window and try again, or download the new version from:\n{url}\n\nDetails: {e}":
@@ -318,8 +320,8 @@ ES = {
     "Cancel": "Cancelar",
     "Warning": "Aviso",
     "Calibration restored": "Calibración restaurada",
-    "calibration.json has been deleted. The next reading will use the original calibration of the device.":
-        "Se ha eliminado calibration.json. En la próxima lectura se usará la calibración original del dispositivo.",
+    "calibration.json has been deleted. The original calibration of the device is in use again.":
+        "Se ha eliminado calibration.json. Se vuelve a usar la calibración original del dispositivo.",
     "Connect USB": "Conectar USB",
     "Simulation": "Simulación",
     "Stop": "Detener",
@@ -482,6 +484,7 @@ ES = {
         "\"Conectar USB\" de nuevo.\n\nDetalles: {e}",
     "Error reading the spectrum: {e}": "Error leyendo espectro: {e}",
     "Could not save settings.json: {e}": "No se pudo guardar settings.json: {e}",
+    "Could not delete calibration.json: {e}": "No se pudo eliminar calibration.json: {e}",
     "Could not save calibration.json: {e}": "No se pudo guardar calibration.json: {e}",
     "The background will be used now, but it could not be saved: {e}":
         "El fondo se usará ahora, pero no se pudo guardar: {e}",

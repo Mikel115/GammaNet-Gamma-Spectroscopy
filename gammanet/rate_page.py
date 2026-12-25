@@ -1,6 +1,7 @@
 """Count rate and dose against time, with an alarm. The page only shows them: the window decides how to warn."""
 import csv
 import time
+from bisect import bisect_left
 
 import numpy as np
 import pyqtgraph as pg
@@ -37,8 +38,8 @@ class RateHistory:
 
     def since(self, start=None) -> np.ndarray:
         """Columns of time, cpm and dose from `start`, or from the beginning."""
-        data = np.array(self.rows, dtype=float).reshape(-1, 3)
-        return data if start is None else data[np.searchsorted(data[:, 0], start):]
+        first = 0 if start is None else bisect_left(self.rows, start, key=lambda row: row[0])
+        return np.array(self.rows[first:], dtype=float).reshape(-1, 3)
 
 
 class Alarm:
