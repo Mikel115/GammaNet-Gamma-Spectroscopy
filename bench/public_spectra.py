@@ -20,6 +20,7 @@ Sources, at a fixed version:
   github.com/dmamontov/periodic-table               (c) Dmitrii Mamontov, MIT    RadiaCode-102, from the copy that is in
                                                     github.com/staticx57/AlphaHoundGUI
   github.com/Antonille/SpectraKit                   (c) Scott Antonille, PolyForm Noncommercial 1.0.0   RadiaCode-102
+  github.com/Am6er/BecqMoni                         (c) Am6er, GPL 2.0           RadiaCode-101 and 103
   github.com/usenix17/radiacode_plot                no licence is given          RadiaCode-110
 """
 import io
@@ -48,6 +49,7 @@ REPOSITORIES = {
     "firefighters": "r00tat/ffn-hydrantenmap/32472a6c85cbf2309d5cdf1fe4c6af4c7eac9556/examples",
     "elements": "staticx57/AlphaHoundGUI/b59974816a902cb9bf694cbb79d23f169a3b460e/backend/tests/data/web_spectra/dmamontov",
     "spectrakit": "Antonille/SpectraKit/1fb3974cc1581ee2ec04e6b54a7b0ded980d7e6d/data/snapshots/20260815",
+    "becqmoni": "Am6er/BecqMoni/1794cceb89bfa47d26f311fd0bb6210cf6c6e83f/tools/CORPUS/corpus/spectra",
     "plot": "usenix17/radiacode_plot/2300f4a12a2ab90d205bb62a87d4677b0b832498",
     "community": "juhele/opengeodata/535a9bdc52d5c43488c378ad8b64bbb8a49e4173/amateur_spectrometry/Community_data",
 }
@@ -163,6 +165,15 @@ UNSEEN = [
     Case("Wall with lead paint", "plot/Spectrum_18-02-2026.xml", acceptable=NATURAL, background="Background, RC-110, 2"),
     Case("In a pocket", "plot/Pocket.xml", acceptable=NATURAL, background="Background, RC-110, 2"),
     Case("Radium vial", "plot/Spectrum_19-02-2026.xml", ({RA, U},), background="Background, RC-110, 2"),
+    # There is another one with potassium, but its energies are 90 keV off at the beginning of the scale
+    Case("I-131, RC-101", "becqmoni/RC101_I131.xml", ("I-131",), background="-"),   # 4,000 counts per second; its background has another calibration
+    Case("Charoite", "becqmoni/RC103_Charoite.xml", ({RA, U},), NATURAL),
+    Case("Cs-137 at 0 cm", "becqmoni/RC103_Cs137_0cm.xml", ("Cs-137",)),
+    Case("Cs-137 at 5 cm", "becqmoni/RC103_Cs137_50mm.xml", ("Cs-137",)),
+    Case("Potassium chloride, 680 g", "becqmoni/RC103_K40.xml", ("K-40",)),
+    Case("Lu-176", "becqmoni/RC103_Lu176.xml", ("Lu-176",)),
+    Case("Thorium, 2", "becqmoni/RC103_Th232Village.xml", (TH,), NATURAL),
+    Case("Thoriated tungsten, 2", "becqmoni/RC103_Th232WT20.xml", (TH,)),
 ]
 
 
