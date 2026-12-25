@@ -38,14 +38,15 @@ from gammanet.background import (
     rebin, save_background, significant_peaks,
 )
 from gammanet.calibration_dialog import CalibrationDialog
-from gammanet.i18n import LANGUAGES, Texts, label_name, set_language, tr
+from gammanet.i18n import LANGUAGES, Texts, label_name, number, set_language, tr
 from gammanet.isotopes import identify_peak, score_isotopes
 from gammanet.network import Network
 from gammanet.open_dialog import OpenSpectrumDialog, dropped_file
 from gammanet.paths import ICON_LOGO_PATH, LOGO_PATH, NETWORK_PATH, ROOT, SIMULATION_PATH
 from gammanet.rate_page import Alarm, RatePage
 from gammanet.regions_page import Analysis, RegionsPage
-from gammanet.share import save_shared_spectrum, shared_spectrum
+from gammanet.report import Report, ReportDialog, write_report
+from gammanet.share import detector_model, save_shared_spectrum, shared_spectrum
 from gammanet.sidebar import ICON_GAP, Sidebar, line_icon
 from gammanet.spectra import EXTENSIONS, Spectrum, read_spectra, write_rcspg, write_xml
 from gammanet.spectrogram import Recorder
@@ -1671,8 +1672,10 @@ class GammaSpecApp(QMainWindow):
         self.btn_regions_open.clicked.connect(self.btn_open.click)
         self.btn_regions_csv = self.texts.label(self._side_button("save"), "Save as .csv…")
         self.btn_regions_csv.clicked.connect(self.save_regions)
+        self.btn_report = self.texts.label(self._side_button("file"), "PDF report…")
+        self.btn_report.clicked.connect(self.save_report)
         self._add_function(self.btn_regions, self.regions_page, (
-            (self.texts.label(QLabel(), "Regions"), (self.btn_regions_open, self.btn_regions_csv)),
+            (self.texts.label(QLabel(), "Regions"), (self.btn_regions_open, self.btn_regions_csv, self.btn_report)),
         ))
 
     def _build_rate_page(self):
@@ -2907,6 +2910,56 @@ class GammaSpecApp(QMainWindow):
                 self.regions_page.save_csv(path)
             except OSError as e:
                 QMessageBox.critical(self, title, str(e))
+
+    def save_report(self):
+        """PDF with what is on the page of the regions."""
+        title = tr("PDF report")
+        if self.regions_page.analysis is None or self.bg_run is not None:
+            QMessageBox.information(self, title, tr("There is no spectrum for the report.") if self.bg_run is None else
+                                    tr("Wait until the background has been measured."))
+            return
+        report = self._report()  # the measurement goes on while the dialogs are open
+        dialog = ReportDialog(report.title, report.serial, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        report.title = dialog.title.text().strip() or report.title
+        report.notes = dialog.notes.toPlainText().strip()
+        report.include_fits = dialog.chk_fits.isChecked()
+        if not dialog.chk_serial.isChecked():
+            report.serial = ""
+        path, _ = QFileDialog.getSaveFileName(
+            self, title, re.sub(r'[\\/:*?"<>|]', "_", report.title) + ".pdf", "PDF (*.pdf)")
+        if not path:
+            return
+        try:
+            write_report(path, report)
+        except OSError as e:
+            QMessageBox.critical(self, title, str(e))
+            return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    def _report(self):
+        serial, simulated = self.spectrum_origin
+        date = lambda when: f"{datetime.fromtimestamp(when):%Y-%m-%d %H:%M}" if when else "–"
+        a, total, seconds = self.regions_page.analysis, float(np.sum(self.last_counts)), self.last_duration_s
+        background = tr("Not subtracted")
+        if a.background is not None:
+            measured = " · ".join(text for text in (
+                date(self.background.measured_at) if self.background.measured_at else "",
+                clock(self.background.live_time_s) if self.background.live_time_s else "") if text)
+            background = tr("Subtracted") + (f" ({measured})" if measured else "")
+        facts = [
+            (tr("Measured"), date(self.measured_at)),
+            (tr("Detector"), tr("Simulation") if simulated else detector_model(serial) or "–"),
+            (tr("Measurement time"), clock(seconds) if seconds else "–"),
+            (tr("Total counts"), number(total)),
+            (tr("Mean count rate"), f"{number(total / seconds * 60)} cpm" if seconds else "–"),
+            (tr("Background"), background),
+            (tr("Calibration"), tr("Of the file") if self.opened_file else
+             tr("Of the Radiacode") if self.custom_cal_coeffs is None else tr("With a source, in GammaNet")),
+        ]
+        name = self.opened_file or (a.title if self._identified else tr("Gamma spectrum"))
+        return Report(a, list(self.regions_page.fits), self.lbl_reasons.text(), facts, serial or "", name)
 
     # --- Verdict ---
     def _show_verdict(self, verdict, excess=None):
