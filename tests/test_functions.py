@@ -12,14 +12,16 @@ import numpy as np
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [REPO, os.path.join(REPO, "bench")]
+sys.path[:0] = [REPO, os.path.join(REPO, "bench"), os.path.join(REPO, "tests")]
 
 import common as C  # noqa: E402
 from gammanet import i18n  # noqa: E402
 from gammanet.rate_page import Alarm, RateHistory  # noqa: E402
 from gammanet.spectra import read_spectra, write_rcspg  # noqa: E402
 from gammanet.spectrogram import Recorder, Sample, Spectrogram  # noqa: E402
-from gammanet.verdict import judge  # noqa: E402
+from gammanet.background import Background  # noqa: E402
+from gammanet.verdict import BETA, MIN_COUNTS, UNKNOWN, judge  # noqa: E402
+from fake_network import FakeNetwork  # noqa: E402
 
 E = -6.0 + 2.4 * np.arange(1024) + 4e-4 * np.arange(1024) ** 2
 FLAT = np.full(1024, 3.0)
@@ -368,6 +370,7 @@ class Window(unittest.TestCase):
 
     def test_verdict_in_both_languages(self):
         w = self.window
+        w.network = FakeNetwork({"Cs-137": 0.99})
         peak = np.round(2000 * np.exp(-0.5 * ((E - 661.7) / 22) ** 2) + 60 * np.exp(-E.clip(0) / 300))
         for language, text in (("en", "confidence"), ("es", "Confianza")):
             w.settings["language"] = language
@@ -379,23 +382,42 @@ class Window(unittest.TestCase):
 
     def test_nothing_is_predicted_until_there_are_enough_counts(self):
         w = self.window
+        w.network = FakeNetwork({"Cs-137": 0.99})
         shape = 2000 * np.exp(-0.5 * ((E - 661.7) / 22) ** 2) + 60 * np.exp(-E.clip(0) / 300)
-        for total, rows, title in ((4500, 0, "Not enough counts yet"), (5500, 5, "Cs-137")):
+        for total, rows, title in ((0.9 * MIN_COUNTS, 0, "Not enough counts yet"), (1.1 * MIN_COUNTS, 5, "Cs-137")):
             w.on_new_spectrum(E, np.round(shape * total / shape.sum()), 60.0)
             w.refresh_display(force_peaks=True)
             self.assertEqual((w.ai_table.rowCount(), w.lbl_verdict.text()), (rows, i18n.tr(title)))
             self.assertEqual(w.cand_table.rowCount() > 0, rows > 0)
 
+    def test_the_network_receives_the_background_as_it_was_measured(self):
+        w = self.window
+        w.network = FakeNetwork({})
+        w._use_background(Background(E, FLAT * 40, 36000.0), store=False)
+        w.on_new_spectrum(E, FLAT * 2, 600.0)
+        w.refresh_display(force_peaks=True)
+        energies, counts, background, factor = w.network.received
+        self.assertAlmostEqual(factor, 600.0 / 36000.0)
+        np.testing.assert_allclose(background, FLAT[:-4] * 40)
+        np.testing.assert_array_equal(counts, FLAT[:-4] * 2)
+        w.chk_auto_scale.setChecked(False)   # a factor set by hand is not the ratio of the times
+        w.refresh_display(force_peaks=True)
+        self.assertEqual(w.network.received[2:], (None, 0.0))
+
     def test_seeing_nothing_is_not_final_with_few_counts(self):
         w = self.window
-        for total, title in ((5000, "Nothing identified yet"), (20000, "No source identified")):
+        for total, title in ((MIN_COUNTS, "Nothing identified yet"), (20000, "No source identified")):
             w._show_verdict(judge([], [], total))
             self.assertEqual(w.lbl_verdict.text(), i18n.tr(title))
 
     def test_beta_does_not_look_like_an_isotope(self):
         w = self.window
-        w._show_verdict(judge([], [], 20000, has_background=True, beta=True), 0.84)
-        self.assertEqual((w.verdict_card.property("state"), w.lbl_level.text()), ("beta", i18n.tr("Isotope not identified")))
+        for verdict, excess, reason in ((judge([], [], 20000, 0.84, beta=True), 0.84, "84%"), (judge([(BETA, 90.0)], [], 20000), None, "90%"),
+                                        (judge([(UNKNOWN, 80.0)], [], 20000), None, "80%")):
+            w._show_verdict(verdict, excess)
+            self.assertEqual((w.verdict_card.property("state"), w.lbl_level.text()), ("beta", i18n.tr("Isotope not identified")))
+            self.assertIn(reason, w.lbl_reasons.text())
+            self.assertEqual(w._identified, [])
         w._show_verdict(judge([("Cs-137", 99.0)], [], 20000))
         self.assertEqual((w.verdict_card.property("state"), w.lbl_verdict_title.text()), ("found", i18n.tr("Identified isotope(s)")))
 

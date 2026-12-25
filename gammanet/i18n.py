@@ -23,7 +23,7 @@ def tr(text: str, **values) -> str:
 
 
 def label_name(label: str) -> str:
-    """Name to show for a class or isotope. Internally they keep the Spanish names of gamma_labels.json."""
+    """Name to show for a class or isotope. Internally they keep the Spanish names of the training."""
     return label if _language == "es" else LABELS_EN.get(label, label)
 
 
@@ -58,6 +58,9 @@ LABELS_EN = {
     "Fallout (Fisión persistente)": "Fallout (long-lived fission)",
     "Fallout (Fisión reciente)": "Fallout (recent fission)",
     "Uranio purificado (sin Ra)": "Purified uranium (no Ra)",
+    "Emisor beta puro (Sr-90)": "Pure beta emitter (Sr-90)",
+    "Emisor de positrones (F-18)": "Positron emitter (F-18)",
+    "Emisor gamma desconocido": "Unknown gamma source",
     "Aniq. e+e-": "e+e- annih.",
 }
 
@@ -132,20 +135,26 @@ ES = {
     "Not enough counts yet": "Faltan cuentas",
     "Nothing identified yet": "Nada identificado todavía",
     "No source identified": "Ninguna fuente identificada",
-    "The neural network does not recognise anything with a probability of 50% or more.":
-        "La red neuronal no reconoce nada con una probabilidad del 50 % o más.",
+    "The neural network does not recognise anything with a probability of {percent}% or more.":
+        "La red neuronal no reconoce nada con una probabilidad del {percent} % o más.",
+    "Perhaps, but not sure: {names}.": "Quizá, pero no es seguro: {names}.",
     "Excess without gamma peaks": "Exceso sin picos gamma",
     "Isotope not identified": "Isótopo sin identificar",
     "Possible pure β emitter": "Posible emisor β puro",
     "{percent}% more counts than your background, without peaks that explain them. Typical of beta emitters such as Sr-90, but it can also be a shielded gamma source.":
         "{percent} % más de cuentas que tu fondo, sin picos que lo expliquen. Es típico de emisores beta como el Sr-90, pero también puede ser una fuente gamma blindada.",
+    "The neural network recognises the spectrum without peaks of the beta emitters, such as Sr-90 ({percent}%), but it can also be a shielded gamma source.":
+        "La red neuronal reconoce el espectro sin picos de los emisores beta, como el Sr-90 ({percent} %), pero también puede ser una fuente gamma blindada.",
+    "Unidentified source": "Fuente sin identificar",
+    "Unknown gamma source": "Fuente gamma desconocida",
+    "The neural network sees a source that is none of those it knows ({percent}%). The energies of its peaks can tell you which one it is.":
+        "La red neuronal ve una fuente que no es ninguna de las que conoce ({percent} %). Las energías de sus picos te pueden decir cuál es.",
+    "There may also be a source that GammaNet does not know.": "Puede haber también una fuente que GammaNet no conoce.",
     "Only natural background": "Solo fondo natural",
-    "No isotope is clearly recognised in what the sample adds to your background.":
-        "En lo que la muestra añade a tu fondo no se reconoce con claridad ningún isótopo.",
-    "Stands out from your background: {names}.": "Destaca sobre tu fondo: {names}.",
+    "The sample adds nothing to your background that the neural network recognises.":
+        "La red neuronal no reconoce nada en lo que la muestra añade a tu fondo.",
     "{names}: slightly above your background. It may be just a change in the radon of the air.":
         "{names}: un poco por encima de tu fondo. Puede ser solo un cambio en el radón del aire.",
-    "{names}: does not clearly exceed your background.": "{names}: no supera de forma clara a tu fondo.",
     "Neural network: {names}.": "Red neuronal: {names}.",
     "Peaks that support it: {names}.": "Picos que lo apoyan: {names}.",
     "No peak supports {names}.": "Ningún pico apoya {names}.",
@@ -421,9 +430,6 @@ ES = {
     "Error exporting": "Error al exportar",
     "Error": "Error",
     "peak": "pico",
-    "background?": "posible fondo",
-    "Possibly natural background: its peaks do not clearly exceed those of your background.":
-        "Posible fondo natural: sus picos no superan de forma clara a los de tu fondo.",
     "Unknown": "Desconocido",
     "USB connection error: {e}": "Error de conexión USB: {e}",
     "USB driver": "Controlador USB",

@@ -15,12 +15,14 @@ from unittest import mock
 import numpy as np
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [REPO, os.path.join(REPO, "bench")]
+sys.path[:0] = [REPO, os.path.join(REPO, "bench"), os.path.join(REPO, "tests")]
 
 import common as C  # noqa: E402
 from gammanet import i18n  # noqa: E402
 from gammanet.isotopes import ISOTOPE_LIBRARY  # noqa: E402
-from gammanet.paths import LABELS_PATH  # noqa: E402
+from gammanet.network import Network  # noqa: E402
+from gammanet.paths import NETWORK_PATH  # noqa: E402
+from fake_network import FakeNetwork  # noqa: E402
 
 
 def fields(text):
@@ -61,8 +63,7 @@ class Translations(unittest.TestCase):
             self.assertEqual(fields(en), fields(es), en)
 
     def test_class_names_have_an_english_one(self):
-        with open(LABELS_PATH, encoding="utf-8") as f:
-            names = set(json.load(f)) | {line[0] for line in ISOTOPE_LIBRARY}
+        names = set(Network(NETWORK_PATH).labels) | {line[0] for line in ISOTOPE_LIBRARY}
         names |= set(C.app.DAUGHTER_TO_CHAIN.values()) | set(C.app.DECAY_CHAIN_MAP)
         for name in names:
             shown = i18n.LABELS_EN.get(name, name)
@@ -106,6 +107,7 @@ class Window(unittest.TestCase):
 
     def test_change_with_a_spectrum_on_screen_and_remember(self):
         window = self.window()
+        window.network = FakeNetwork({"K-40": 0.99})
         e = np.linspace(0, 3000, 1024)
         window.on_new_spectrum(e, np.round(2000 * np.exp(-0.5 * ((e - 1460.8) / 28) ** 2)), 60.0)
         self.choose(window, "es")
@@ -115,8 +117,7 @@ class Window(unittest.TestCase):
         self.assertEqual(window.table.horizontalHeaderItem(2).text(), "Área neta")
         self.assertIn("Espectro", window.lbl_legend.text())
         self.assertIn("Sin fondo", window.lbl_bg_info.text())
-        if window.cnn_model is not None:
-            self.assertIn("pico", [window.ai_table.item(r, 2).text() for r in range(5)])
+        self.assertIn("pico", [window.ai_table.item(r, 2).text() for r in range(5)])
 
         window.settings_page.restore_defaults()  # keeps the language
         again = self.window()

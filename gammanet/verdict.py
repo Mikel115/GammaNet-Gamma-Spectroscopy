@@ -1,37 +1,35 @@
 """
 A single answer from the neural network and the peaks: what there is, how sure it is and why. No Qt here.
 
-The network decides, because in the benchmark with real spectra it makes far fewer mistakes than the peak rules; the
-peaks confirm it or lower the confidence. The rules alone never name a source: with few counts, or in rich spectra
-such as Ra-226, they match isotopes that are not there.
-
-With the user's background and a weak sample, the fit of the whole spectrum decides instead (see spectrum_fit.py),
-because the network does not know what the background is.
+The network decides: it receives the whole spectrum and, if there is one, the background of the user, and in the
+benchmark with real spectra it makes far fewer mistakes than the peak rules. The peaks confirm it or lower the
+confidence. The rules alone never name a source: with few counts, or in rich spectra such as Ra-226, they match isotopes
+that are not there.
 """
 import math
 from dataclasses import dataclass, field
 
 from gammanet.isotopes import DECAY_CHAINS, PEAK_CONFIDENCE
-from gammanet.spectrum_fit import alike
 
 # Total counts, background included. A strong sample reaches them in seconds and a weak one in several minutes, so they
-# also set the time. Chosen by diluting real spectra of radium, thorium and uranium in a real background.
-MIN_COUNTS = 5000         # below, nothing is said
+# also set the time
+MIN_COUNTS = 1000         # below, nothing is said
 RELIABLE_COUNTS = 20000   # below, the confidence is never high, and seeing nothing is not a final answer
-SEEN_PCT = 50.0           # probability from which the network says that something is there
-SURE_PCT = 80.0
-# Excess over the background, as a fraction of it
-STRONG_EXCESS = 1.0       # above, the network decides alone
-CLEAR_EXCESS = 0.30       # below, what the network sees and the fit does not is taken as background
-RADON_EXCESS = 0.10       # below, the radium series can be just a change in the radon of the air
-RADIUM = {"Serie Ra-226", "Serie U-238"}
-NATURAL = {"K-40", "Serie Th-232", "Serie Ra-226", "Serie U-238"}
+SEEN_PCT = 80.0           # probability from which something is named: about 1% of the simulated spectra get a wrong name
+SURE_PCT = 95.0           # and 0.3% from this one
+MAYBE_PCT = 50.0          # from here to SEEN_PCT, it is only mentioned as possible
+SMALL_EXCESS = 0.10       # of the background: below, it changes that much by itself, and most of all the radon of the air
+RADIUM, URANIUM = "Serie Ra-226", "Serie U-238"
+BETA, UNKNOWN = "Emisor beta puro (Sr-90)", "Emisor gamma desconocido"   # neither of them says which isotope it is
+POSITRON = "Emisor de positrones (F-18)"
+NATURAL = {"K-40", "Serie Th-232", RADIUM, URANIUM}
 # Isotopes whose peaks confirm a class that is not just one isotope
 CONFIRMED_BY = {
     "Serie Th-232": {"Ac-228", "Pb-212", "Bi-212", "Tl-208"},
     "Serie Ra-226": {"Ra-226", "Pb-214", "Bi-214"},
     "Serie U-238": {"Th-234", "Pa-234m", "Ra-226", "Pb-214", "Bi-214"},
     "Uranio purificado (sin Ra)": {"Th-234", "Pa-234m", "U-235"},
+    POSITRON: {"Aniq. e+e-"},
 }
 # Isotopes that each of those classes contains, as in the training: any of them can be behind a peak. Except Ra-224:
 # its line cannot be told apart from that of Pb-212, which is about 11 times stronger in the series
@@ -44,6 +42,7 @@ CLASS_ISOTOPES = {
                                   "Ru-103", "Ce-141"},
     "Fallout (Fisión persistente)": {"Cs-137", "Cs-134", "Zr-95", "Nb-95", "Ru-106", "Ce-144", "Sb-125"},
     "Activación / Material fisible": {"Co-60", "Mn-54", "Eu-152", "Eu-154", "U-235", "Am-241", "Pu-239"},
+    POSITRON: {"Aniq. e+e-"},
 }
 LEVELS = ("low", "medium", "high")
 
@@ -54,76 +53,73 @@ class Finding:
     level: str                 # one of LEVELS
     probability: float         # %, of the network
     peaks: list = field(default_factory=list)  # isotopes of the rules that confirm it
-    background: bool = False   # could be just the user's background
     unchecked: bool = False    # natural, and there is no background to compare it with
-    fitted: bool = False       # the fit with the background finds it
-    radon: bool = False        # in `background`, because it could be a change in the radon of the air
 
 
 @dataclass
 class Verdict:
-    state: str                 # "few" counts, "nothing" seen, only "background", possible "beta" emitter, or "found"
+    # "few" counts, "nothing" seen, only "background", a "beta" emitter or an "unknown" gamma source, or "found"
+    state: str
     findings: list = field(default_factory=list)  # the surest first
     missing_counts: int = 0    # how many more are needed: for a first answer if "few", for a reliable one otherwise
-    compared: bool = False     # whether the fit with the background was used
+    radon: bool = False        # the network also sees radium, but too little of it to tell it from the radon of the air
+    beta: float = 0.0          # %, probability that the network gives to a beta emitter, if there is nothing else
+    unknown: float = 0.0       # %, and to a source that is none of its classes
+    possible: list = field(default_factory=list)  # (class, %) of what may also be there, the most likely first
 
 
-def _classes(seen, fit):
-    """Classes of the result, from those that the network sees and the fit with the background (None without it)."""
-    if fit is None or fit.excess > STRONG_EXCESS:
-        return seen or (fit.sure[:1] if fit else [])
-    if not fit.sure:
-        return seen if fit.excess >= CLEAR_EXCESS else []
-    first = fit.sure[0]  # the others can be small differences between the simulated shapes and the real detector
-    both = [label for label in seen if any(label == c or alike(label, c) for c in fit.sure + fit.possible)]
-    return both if any(label == first or alike(label, first) for label in both) else [first] + both
-
-
-def judge(predictions, candidates, total_counts, in_background=(), has_background=False, beta=False,
-          fit=None) -> Verdict:
+def judge(predictions, candidates, total_counts, excess=None, beta=False) -> Verdict:
     """
-    `predictions`: (class, probability in %) pairs of the network. `candidates`: the result of score_isotopes.
-    `in_background`: classes that do not clearly exceed the user's background. `beta`: whether there is a large
-    excess over it without any peak. It goes before the network, which sometimes sees gamma sources in it.
-    `fit`: the result of SpectrumFit, or None if there is no background or its scale is not known.
+    `predictions`: (class, probability in %, share of the counts) of each class, from the network; the share can be left
+    out. `candidates`: the result of score_isotopes. `excess`: how much the sample adds to the background of the user, as
+    a fraction of it, or None if there is none. `beta`: whether it is a lot and there are no peaks (see beta_excess).
     """
     if total_counts < MIN_COUNTS:
         return Verdict("few", missing_counts=math.ceil(MIN_COUNTS - total_counts))
     missing = max(0, math.ceil(RELIABLE_COUNTS - total_counts))
     confident = {c["isotope"] for c in candidates if c["confidence"] >= PEAK_CONFIDENCE}
-    probability = dict(predictions)
-    seen = [label for label, pct in predictions if pct >= SEEN_PCT]
-    classes = _classes(seen, fit)
-    fitted = {label for label in classes if fit and any(label == c or alike(label, c) for c in fit.sure)}
-    radon = bool(classes) and fit is not None and fit.excess < RADON_EXCESS and set(classes) <= RADIUM
+    seen = {label: pct for label, pct, *_ in predictions if pct >= MAYBE_PCT}
+    others = {name: pct if pct >= SEEN_PCT else 0.0 for name, pct in (("beta", seen.get(BETA, 0.0)), ("unknown", seen.get(UNKNOWN, 0.0)))}
+    others["radon"] = False
+    if seen.get(URANIUM, 0.0) >= min(seen.get(RADIUM, 0.0), SEEN_PCT):   # it contains the series of radium
+        seen.pop(RADIUM, None)
+    if RADIUM in seen and excess is not None:
+        share = {label: s[0] for label, _, *s in predictions if s}.get(RADIUM, 1.0)
+        if share * (1 + excess) < SMALL_EXCESS or len(seen) == 1 and excess < SMALL_EXCESS:
+            seen.pop(RADIUM)
+            others["radon"] = True
     findings = []
-    # Of what the network sees and the fit does not, only what looks like the background is mentioned
-    for label in classes + [label for label in seen if label in in_background and label not in classes]:
-        pct = probability.get(label, 0.0)
+    for label, pct in seen.items():
+        if pct < SEEN_PCT or label in (BETA, UNKNOWN):
+            continue
         peaks = sorted(confident & CONFIRMED_BY.get(label, {label}))
         enough = 2 if label.startswith("Serie ") else 1  # a series has several isotopes: one may be a coincidence
-        rank = (1 if pct >= SURE_PCT or label in fitted else 0) + (1 if len(peaks) >= enough else 0)
-        maybe_radon = radon and label in classes
-        background = maybe_radon or (label in in_background and label not in fitted)
-        unchecked = label in NATURAL and not has_background
-        if missing:
-            rank = min(rank, 1)
-        if background:
-            rank = 0
-        findings.append(Finding(label, LEVELS[rank], pct, peaks, background, unchecked,
-                                label in fitted, maybe_radon))
-    if beta:
-        return Verdict("beta", findings, missing, fit is not None)
-    if not findings:
-        return Verdict("nothing", missing_counts=missing, compared=fit is not None)
-    findings.sort(key=lambda f: (f.background, -LEVELS.index(f.level), -round(f.probability / 10), f.label in NATURAL))
-    return Verdict("background" if all(f.background for f in findings) else "found", findings, missing,
-                   fit is not None)
+        rank = (1 if pct >= SURE_PCT else 0) + (1 if len(peaks) >= enough else 0)
+        findings.append(Finding(label, LEVELS[min(rank, 1) if missing else rank], pct, peaks,
+                                label in NATURAL and excess is None))
+    findings.sort(key=lambda f: (-LEVELS.index(f.level), -round(f.probability / 10), f.label in NATURAL))
+    if findings:
+        state = "found"
+        others["beta"] = 0.0   # most sources emit betas too: next to another one, they are not a finding
+    elif others["unknown"]:
+        state = "unknown"
+    elif others["beta"] or beta and not set(seen) - {BETA}:   # few counts of a rock have no clear peaks either
+        state = "beta"
+    else:
+        state = "background" if excess is not None and excess < SMALL_EXCESS else "nothing"
+    said = {BETA} if state in ("found", "beta") else set()
+    if excess is None:
+        said |= NATURAL   # they are in every background
+    possible = sorted(((label, pct) for label, pct in seen.items() if pct < SEEN_PCT and label not in said), key=lambda item: -item[1])
+    return Verdict(state, findings, missing, possible=possible, **others)
 
 
 def supported_isotopes(verdict):
-    """Isotopes that the result contains, for the labels of the peaks (see identify_peak). None if there is no result."""
-    if verdict.state not in ("found", "background"):
+    """
+    Isotopes that the result contains, for the labels of the peaks (see identify_peak). None if there is no result, or if
+    there is also something unknown: then the peaks can be of any isotope.
+    """
+    if verdict.unknown or verdict.state not in ("found", "background"):
         return None
     return set().union(*(CLASS_ISOTOPES.get(f.label, {f.label}) for f in verdict.findings))
 

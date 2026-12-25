@@ -7,7 +7,7 @@
 
 <h1 align="center">GammaNet</h1>
 
-GammaNet is a desktop application that reads the gamma spectrum of a Radiacode over USB, or from a saved file, and identifies isotopes in real time. It combines a neural network (CNN), which recognises the whole spectrum, with rules that compare the peaks against a library of gamma lines.
+GammaNet is a desktop application that reads the gamma spectrum of a Radiacode over USB, or from a saved file, and identifies isotopes in real time. It combines a neural network, which compares the whole spectrum with your own background and learned only from physics simulations, with rules that compare the peaks against a library of gamma lines.
 
 ![The application in simulation mode, with Cs-137 and K-40](docs/screenshot.png)
 
@@ -25,8 +25,8 @@ GammaNet is a desktop application that reads the gamma spectrum of a Radiacode o
 - Opens spectra saved with the Radiacode apps (`.xml`, `.csv`, `.rcspg`) and analyses them without a detector.
 - Compares two spectra on the same plot, scaled by time.
 - Saves the spectrum as a Radiacode `.xml` or as CSV.
-- Gives the five most likely sources according to the CNN, which distinguishes 30 classes: single isotopes, natural series (Th-232, U-238, Ra-226), purified uranium, and fission or activation mixtures.
-- Detects peaks and compares them with 196 gamma and X-ray lines from 51 labels (isotopes and artefacts).
+- Gives the most likely sources according to the neural network, which distinguishes 35 classes: single isotopes, natural series (Th-232, U-238, Ra-226), purified uranium, fission or activation mixtures, positron emitters, pure beta emitters, and gamma sources that are none of the others.
+- Detects peaks and compares them with 205 gamma and X-ray lines from 53 labels (isotopes and artefacts).
 - Remembers your own background for each Radiacode and subtracts it, scaled by time. It can be measured in the app or loaded from a file.
 - Recalibrates the energy with Th-232, Ra-226, K-40, Cs-137, Co-60, Eu-152 or Na-22 sources.
 - Tells you when there is a new version and, on Windows, installs it.
@@ -69,7 +69,7 @@ pip install -r requirements.txt
 pip install libusb-package
 ```
 
-`libusb-package` provides the USB library on Windows. PyTorch is only needed to train the CNN: the app runs it with NumPy.
+`libusb-package` provides the USB library on Windows. PyTorch is only needed to train the neural network: the app runs it with NumPy.
 
 ## Usage
 
@@ -79,7 +79,7 @@ python main.py
 
 1. Press **Connect USB**. Without a detector, open a [saved spectrum](#saved-spectra), or press **Simulation** to try the app.
 2. Measure your own background the first time (see [below](#your-own-background)). The app loads it by itself whenever you connect that Radiacode.
-3. Place the sample and let counts accumulate. The first result comes at 5,000 counts, and below about 20,000 the results are unreliable.
+3. Place the sample and let counts accumulate. The first result comes at 1,000 counts, and below about 20,000 it is less reliable.
 4. Read the verdict above the plot: what there is, how sure it is and why. The tables on the right have the details.
 
 **Clear** also erases the spectrum accumulated in the Radiacode. Save it first if you want to keep it.
@@ -90,26 +90,23 @@ The button with three lines, in the top left corner, shows and hides the side ba
 
 ### Verdict
 
-It joins the neural network and the peaks. The network decides, because it makes far fewer mistakes than the peak rules in the [benchmark](bench/README.md), and the peaks confirm it:
+It joins the neural network and the peaks. The network decides, because it makes far fewer mistakes than the peak rules in the [benchmark](bench/README.md): it names what it gives at least 80%, and what it gives between 50% and 80% is only mentioned as possible. The peaks confirm it:
 
-- **High**: the network gives at least 80%, the peaks support it and there are at least 20,000 counts.
+- **High**: the network gives at least 95%, the peaks support it and there are at least 20,000 counts.
 - **Medium**: one of the two is missing, or there are fewer than 20,000 counts.
 - **Low**: both are missing.
 
-If your own background is loaded, the app also fits the whole spectrum as your background plus the simulated shape of each class. The network does not know what your background is, so with a weak sample this fit decides:
+The network receives your own background too, if it is loaded, so it can recognise a sample that adds little to it. Without a background it cannot know whether the potassium, uranium or thorium that it sees are in the sample or in the room, and the verdict says so. If the sample adds less than 10% to your background and it looks like radium, it is shown as background, because it may be just a change in the radon of the air.
 
-- **The sample adds less than your background does**: the first name is the one that the fit gives, and the network can only add others that the fit also accepts. It counts as the 80% of the network for the confidence.
-- **It adds less than 30%**: without the support of the fit, nothing is named.
-- **It adds less than 10% and it looks like radium**: it is shown as background, because it may be just a change in the radon of the air.
-- **It adds more than your background does**: the network decides, as without a background.
+Below 1,000 counts it says nothing, so a weak sample takes a few minutes and a strong one takes seconds. It also says how many counts are missing for a reliable result.
 
-The families of fission and activation products always need the network. If you set the factor of the background by hand, the fit is not used.
+### Unknown gamma source
 
-Below 5,000 counts it says nothing, so a weak sample takes several minutes and a strong one takes seconds. It also says how many counts are missing, and whether what it sees may be just the natural background.
+If the network sees a source that is none of those it knows, the verdict is **Unknown gamma source**, in a card of its own. The energies of its peaks, on the right, can tell you which one it is.
 
 ### Possible pure β emitter
 
-Emitters such as Sr-90/Y-90 give no useful gamma peaks, only a continuous excess: betas that enter the detector and bremsstrahlung. If your background is loaded, the excess is large (at least 30% and 40 sigma) and there is no peak above 40 keV, the verdict is **Possible pure β emitter**, in a card of its own because no isotope has been identified, whatever the network says: in short measurements it sometimes sees gamma sources in that continuum. It does not say which isotope it is, and a gamma source behind a thick shield can look the same. It has only been tried with one source, the Sr-90 check source of a DP-5V.
+Emitters such as Sr-90/Y-90 give no useful gamma peaks, only a continuous excess: betas that enter the detector and bremsstrahlung. If the network recognises that shape and nothing else, the verdict is **Possible pure β emitter**, in a card of its own because no isotope has been identified. The same happens if your background is loaded, the excess is large (at least 30% and 40 sigma), there is no peak above 40 keV and the network sees nothing else, not even as possible. It does not say which isotope it is, and a gamma source behind a thick shield can look the same.
 
 ### Area of the peaks
 
@@ -168,7 +165,7 @@ The background depends on the place and on the detector, so nobody else's is val
 
 It is stored for that serial number in your user configuration folder (`%APPDATA%\GammaNet` on Windows), outside the repository. The app tells you when there is no background, when it is more than 30 days old and when the calibration of the device has changed.
 
-With a background, the plot and the rules use the subtracted spectrum. The CNN always gets the raw one, because subtracting gave more false positives in most of our short measurements. If it detects K-40 or a natural series whose peaks do not clearly exceed your background, the table says **background?**. In measurements under about a minute this also happens with real sources.
+With a background, the plot and the rules use the subtracted spectrum. The neural network gets both spectra as they were measured, because subtracting them would hide how much noise each one has.
 
 ### Energy calibration
 
@@ -190,31 +187,33 @@ Do not expect it to be exact at all the energies: in our Radiacode 110 the peaks
 
 ## Results
 
-| Test | Result |
-|---|---|
-| 40,000 simulated spectra | F1 of 0.937 (precision 0.968; recall 0.908) |
-| Real Th-232, from 10,000 counts | Detected in 100% of the repetitions |
-| Real Ra-226, from 10,000 counts | Detected in 100% of the repetitions |
-| Real Ra-226, with 1,000–3,000 counts | Detected in 62–80% |
-| Real Ra-226 adding 25% to the background, 10 minutes, with your background | Right verdict in 100% of the repetitions; 34% without the fit |
-| Real background, from 10,000 counts | No artificial class detected by the CNN |
+What the verdict says of real spectra, none of which was used to train the network:
 
-The real tests are subsamples of only three spectra: Th-232, Ra-226 and one background. The other classes have only been evaluated with simulated data. The rules give many more false positives than the CNN.
+| Test | Counts | Names the source | Names something that is not there |
+|---|---|---|---|
+| 39 spectra published by others, not looked at until the network was finished | 1,000 | 43% | 1% |
+| | 3,000 | 77% | 1% |
+| | 10,000 or more | 92% | 4% |
+| The same ones, with the previous network | 10,000 or more | 84% | 20% |
+| 30 others, ours and published, that showed what the simulator lacked | 10,000 or more | 97% | 0.3% |
 
-Details: [real spectra](bench/results/report.md), [weak samples](bench/results/weak_sources.md), [synthetic test](bench/results/synthetic_test.md) and [how to repeat the tests](bench/README.md).
+The first group is the one to trust. With your own background, weak samples can also be recognised: thorium or uranium glass that adds 10% to the background is named after an hour in 100% of the repetitions, and thorium in 97% of those of 10 minutes. Radium needs to add about 25%, because less could be the radon of the air.
 
-## Training the CNN
+It still makes mistakes, and these came up again and again in those spectra:
 
-This section documents how the model was made. The [license](#license) does not allow modified versions of the code or the model.
+- A strong Ba-133 source is named together with I-123, and one of Co-60, together with something unknown.
+- Weak contamination with Cs-137, in soil or mushrooms, was named together with purified uranium when it was compared with the background.
+- With a background measured in an office, the natural radiation of a mining town looked like a pure beta emitter. Measure the background where you measure the sample.
 
-```powershell
-pip install torch
-python training/train_cnn_gpu_chains_3.py
-```
+Many classes, such as most medical isotopes, have only been tested with simulated spectra.
 
-Training simulates new spectra at every step from `gammanet/isotopes.py`. It takes about 24 minutes on an RTX 3080 and needs a [PyTorch build with CUDA](https://pytorch.org/get-started/locally/) to use the GPU. When it finishes, it overwrites `training/gamma_cnn.pt` and, in `gammanet/model/`, `gamma_cnn.npz` (the same weights, in the form the app reads) and `gamma_labels.json`: keep a copy if you want to compare models.
+Details: [real spectra](bench/results/real_spectra.md), [weak samples](bench/results/weak_sources.md) and [how to repeat the tests](bench/README.md).
 
-If you change `gammanet/isotopes.py`, the rules are updated immediately, but the CNN does not change until you retrain it.
+## Training the network
+
+The network learns only from simulated spectra. [Geant4](https://geant4.web.cern.ch) follows the radiation of 117 nuclides through samples, shields and the crystals of the Radiacode, and `training/simulator.py` combines the results at random into tens of millions of different measurements. No real spectrum is used to train it: they are only for the tests.
+
+[training/README.md](training/README.md) documents how the model was made. The [license](#license) does not allow modified versions of the code or the model.
 
 ## Building the .exe
 
@@ -234,12 +233,10 @@ The result is in `dist/`: the program folder and the `.zip` to publish. `GammaNe
 |---|---|
 | `main.py` | Opens the app |
 | `gammanet/` | Code of the app |
-| `training/` | Simulator, CNN training and the trained model in PyTorch. The app does not need it |
+| `training/` | Physics, simulator and training of the network. The app does not need it |
 | `bench/` | Benchmark and results |
 | `tests/` | Tests: `python -m unittest discover tests` |
 | `tools/ensdf_lines.py` | Calculation of the lines from ENSDF |
-| `tools/export_cnn.py` | Writes `gamma_cnn.npz` from `gamma_cnn.pt` |
-| `tools/export_templates.py` | Writes `templates.npz`, the shapes of the fit, from the simulator |
 | `release/` | Packaging of the Windows version |
 | `docs/` | Logo and images |
 
@@ -250,11 +247,10 @@ The main files in `gammanet/`:
 | `app.py` | Main window |
 | `background.py` | Storage and use of the user's background, and peak detection |
 | `isotopes.py` | Line library and identification rules |
-| `cnn.py` | Runs the CNN with NumPy |
+| `network.py` | Runs the neural network with NumPy |
 | `calibration.py`, `calibration_dialog.py` | Energy calibration with known sources |
-| `model/` | Trained model, in the form the app reads, and its classes |
-| `verdict.py` | Verdict: joins the CNN, the fit and the peaks |
-| `spectrum_fit.py` | Fit of the whole spectrum with the user's background |
+| `model/` | Trained network, and the spectrum of the simulation mode |
+| `verdict.py` | Verdict: joins the network and the peaks |
 | `spectra.py` | Reading and writing of spectrum files |
 | `spectrogram.py`, `spectrogram_page.py` | Spectrogram and its page |
 | `rate_page.py`, `alarm_sound.py` | Time plot and alarm |

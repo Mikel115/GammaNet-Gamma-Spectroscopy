@@ -5,7 +5,7 @@ Reuses the real code of the app (the gammanet package) whenever possible,
 to measure exactly what the user sees:
   - file loading:            app.load_spectrum_file
   - Th-232 self-calibration: app.compute_th232_calibration
-  - CNN prediction:          app.GammaSpecApp._predict_cnn (called without a window)
+  - neural network:          network.Network
   - rules:                   isotopes.score_isotopes
   - peak detection:          background.significant_peaks
 """
@@ -25,11 +25,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
 from gammanet import app  # noqa: E402
-from gammanet.background import significant_peaks  # noqa: E402
+from gammanet.background import beta_excess, significant_peaks  # noqa: E402
 from gammanet.isotopes import score_isotopes  # noqa: E402
-from gammanet.paths import LABELS_PATH, MODEL_PATH  # noqa: E402
+from gammanet.network import Network  # noqa: E402
+from gammanet.paths import NETWORK_PATH  # noqa: E402
+from gammanet.verdict import BETA, UNKNOWN, judge  # noqa: E402
 
-# True label of each real file -> CNN class. Class names are in Spanish, as in gamma_labels.json.
+# True class of each real file. Class names are in Spanish, as in the training.
 # "acceptable": classes that are not the correct one but physically describe the same thing
 # (a Ra-226 source has the same daughters as the U-238 series).
 REAL_SPECTRA = {
@@ -68,47 +70,18 @@ def trim_overflow(energies, counts):
 
 
 # ------------------------------------------------------------------
-# CNN (app code)
+# Neural network
 # ------------------------------------------------------------------
-_cnn_ctx = None
+NETWORK = Network(NETWORK_PATH)
 
 
-def _cnn_context():
-    global _cnn_ctx
-    if _cnn_ctx is None:
-        with open(LABELS_PATH, encoding="utf-8") as f:
-            labels = json.load(f)
-        _cnn_ctx = SimpleNamespace(cnn_model=app.GammaCNN(MODEL_PATH), cnn_labels=labels)
-    return _cnn_ctx
-
-
-def cnn_labels():
-    return list(_cnn_context().cnn_labels)
-
-
-def cnn_predict(energies, counts):
-    """The app's top 5: list of (label, prob_%, evidence)."""
-    return app.GammaSpecApp._predict_cnn(_cnn_context(), energies, counts)
-
-
-def cnn_probs(energies, counts):
-    """Probabilities of all classes (same preprocessing as the app)."""
-    ctx = _cnn_context()
-    clean = counts.astype(np.float32).copy()
-    if len(clean) > 6:
-        clean[-4:] = 0.0
-    grid_e = np.linspace(0.0, 3000.0, 1024, dtype=np.float32)
-    interp_c = np.interp(grid_e, energies, clean, left=0.0, right=0.0).astype(np.float32)
-    x0 = np.log1p(np.clip(interp_c, 0.0, None)).astype(np.float32)
-    if x0.max() <= 0:
-        return {lbl: 0.0 for lbl in ctx.cnn_labels}
-    x0 /= x0.max()
-    k = np.ones(41, dtype=np.float32) / 41.0
-    base = np.convolve(np.pad(x0, 20, mode="edge"), k, mode="valid")
-    x1 = x0 - base
-    if np.abs(x1).max() > 1e-6:
-        x1 /= np.abs(x1).max()
-    return dict(zip(ctx.cnn_labels, ctx.cnn_model(np.stack([x0, x1])).tolist()))
+def predictions(energies, counts, background=None, factor=0.0):
+    """
+    (class, probability in %, share of the counts) of each class, as `judge` wants them. `background`: its raw counts;
+    `factor`: time of the sample / time of the background.
+    """
+    probabilities, shares = NETWORK(energies, counts, background, factor)
+    return list(zip(NETWORK.labels, (100.0 * probabilities).tolist(), shares.tolist()))
 
 
 # ------------------------------------------------------------------
@@ -123,13 +96,23 @@ def rules_predict(energies, counts, scaled_bg=None, bg_scale=1.0):
     return score_isotopes(peak_e, peak_c), peak_e
 
 
-def rules_chain_scores(candidates):
-    """Maximum confidence of the rules per chain (and per single isotope)."""
-    out = {}
-    for c in candidates:
-        key = RULES_TO_CHAIN.get(c["isotope"], c["isotope"])
-        out[key] = max(out.get(key, 0.0), float(c["confidence"]))
-    return out
+def verdict(energies, counts, background=None, factor=0.0):
+    """What the app says, with the same steps. `background` and `factor`: see predictions."""
+    known = background is not None and factor > 0
+    scaled = np.asarray(background) * factor if known else None
+    candidates, _ = rules_predict(energies, counts, scaled, factor if known else 1.0)
+    total = float(counts.sum())
+    excess = total / max(float(scaled.sum()), 1.0) - 1.0 if known else None
+    beta = known and beta_excess(energies, counts, scaled, factor) is not None
+    return judge(predictions(energies, counts, background, factor), candidates, total, excess, beta)
+
+
+def named(result):
+    """Classes that a verdict names."""
+    names = {f.label for f in result.findings}
+    if result.state == "beta":
+        names.add(BETA)
+    return names | ({UNKNOWN} if result.unknown else set())
 
 
 # ------------------------------------------------------------------

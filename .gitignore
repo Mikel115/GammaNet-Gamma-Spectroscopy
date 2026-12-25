@@ -4,7 +4,10 @@ calibration.json
 settings.json
 bench/data/*.xml
 bench/data/*.csv
+bench/data/public/
 gamma_train.ckpt*
+training/runs/
+training/physics/out/
 tools/cache/
 build/
 dist/
