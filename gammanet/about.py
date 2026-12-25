@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QMessageBox, QV
 
 from gammanet.i18n import tr
 
-APP_VERSION = "0.4.0-beta"
+APP_VERSION = "0.5.0-beta"
 APP_AUTHOR = "GammaNet"
 DONATE_URL = "https://ko-fi.com/gammanet"
 FEEDBACK_URL = "https://tally.so/r/aOxWOy"  # form for suggestions and questions
