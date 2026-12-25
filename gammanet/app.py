@@ -31,16 +31,17 @@ from PySide6.QtGui import (
 from PySide6.QtSvg import QSvgRenderer
 import pyqtgraph as pg
 
-from gammanet import alarm_sound, nuclides, updater
+from gammanet import alarm_sound, nuclides, theme, updater
 from gammanet.about import APP_VERSION, DONATE_URL, FEEDBACK_URL, SPECTRUM_URL, AboutDialog, open_page
 from gammanet.background import (
-    MAX_AGE_DAYS, MIN_BACKGROUND_S, Background, beta_excess, config_dir, delete_background, load_background,
+    MAX_AGE_DAYS, MIN_BACKGROUND_S, Background, beta_excess, delete_background, load_background,
     rebin, save_background, significant_peaks,
 )
 from gammanet.calibration_dialog import CalibrationDialog
 from gammanet.activity_page import ActivityPage
 from gammanet.batch_page import BatchPage
 from gammanet.nuclides_page import NuclidesPage
+from gammanet.plots import paint_plot
 from gammanet.quality_page import QualityPage
 from gammanet.dose_page import DosePage
 from gammanet.composition_page import CompositionPage, Sample
@@ -48,7 +49,7 @@ from gammanet.i18n import LANGUAGES, Texts, label_name, number, set_language, tr
 from gammanet.isotopes import identify_peak, score_isotopes
 from gammanet.network import Network
 from gammanet.open_dialog import OpenSpectrumDialog, dropped_file
-from gammanet.paths import ICON_LOGO_PATH, LOGO_PATH, NETWORK_PATH, ROOT, SIMULATION_PATH
+from gammanet.paths import ICON_LOGO_PATH, LOGO_PATH, NETWORK_PATH, SETTINGS_PATH, SIMULATION_PATH, user_data_dir
 from gammanet.rate_page import Alarm, RatePage
 from gammanet.ratios_page import RatiosPage
 from gammanet.regions_page import Analysis, RegionsPage
@@ -59,13 +60,9 @@ from gammanet.spectra import EXTENSIONS, Spectrum, read_spectra, write_rcspg, wr
 from gammanet.spectrogram import Recorder
 from gammanet.spectrogram_page import SpectrogramPage, clock
 from gammanet.summary_page import Result, SummaryPage
+from gammanet.theme_switch import ThemeSwitch
 from gammanet.verdict import MIN_COUNTS, RADIUM, SEEN_PCT, judge, shown_candidates, supported_isotopes
 from gammanet.welcome import WelcomeDialog
-from gammanet.theme import (
-    C_BG, C_SIDEBAR, C_SURFACE, C_RAISED, C_HOVER, C_BORDER, C_STRIPE, C_SELECTED, C_TEXT, C_TEXT_DIM, C_TEXT_OFF, C_AXIS,
-    C_ACCENT, C_ACCENT_HOVER, C_ON_ACCENT, C_PEAK, C_BACKGROUND, C_COMPARE, C_ALARM, C_ICON_BG,
-    S_OK, S_WARN, S_BUSY, S_ALARM, S_BETA,
-)
 
 # Values of Background.source. They are stored in the user's files: do not translate or change them
 SOURCE_ASSISTANT = "Medir fondo"
@@ -134,220 +131,225 @@ def usb_error_text(e):
                   "app) and press \"Connect USB\" again.\n\nDetails: {e}", e=e)
     return tr("USB connection error: {e}", e=e)
 
-APP_STYLE = f"""
+
+def app_style() -> str:
+    return f"""
 QWidget {{
-    color: {C_TEXT};
+    color: {theme.C_TEXT};
     font-family: "Segoe UI", sans-serif;
     font-size: 13px;
 }}
-QMainWindow, QDialog {{ background-color: {C_BG}; }}
-QWidget:disabled {{ color: {C_TEXT_OFF}; }}
+QMainWindow, QDialog {{ background-color: {theme.C_BG}; }}
+QWidget:disabled {{ color: {theme.C_TEXT_OFF}; }}
 QToolTip {{
-    background-color: {C_RAISED};
-    color: {C_TEXT};
-    border: 1px solid {C_BORDER};
+    background-color: {theme.C_RAISED};
+    color: {theme.C_TEXT};
+    border: 1px solid {theme.C_BORDER};
     padding: 4px;
 }}
 QFrame#card {{
-    background-color: {C_SURFACE};
-    border: 1px solid {C_BORDER};
+    background-color: {theme.C_SURFACE};
+    border: 1px solid {theme.C_BORDER};
     border-radius: 4px;
 }}
-QFrame#sidebar {{ background-color: {C_SIDEBAR}; border-radius: 4px; }}
-QScrollArea#sideScroll, QWidget#sideContent {{ background-color: {C_SIDEBAR}; }}
-QScrollArea#card, QWidget#sidePanel {{ background-color: {C_SURFACE}; }}
-QFrame#separator {{ background-color: {C_BORDER}; }}
+QFrame#sidebar {{ background-color: {theme.C_SIDEBAR}; border-radius: 4px; }}
+QScrollArea#sideScroll, QWidget#sideContent {{ background-color: {theme.C_SIDEBAR}; }}
+QScrollArea#card, QWidget#sidePanel {{ background-color: {theme.C_SURFACE}; }}
+QFrame#separator {{ background-color: {theme.C_BORDER}; }}
 QLabel#appTitle {{ font-size: 17px; font-weight: 600; }}
 QLabel#panelTitle {{ font-size: 13px; font-weight: 600; padding-top: 4px; }}
-QLabel#dim {{ color: {C_TEXT_DIM}; font-size: 12px; }}
+QLabel#dim {{ color: {theme.C_TEXT_DIM}; font-size: 12px; }}
 QLabel#regionsTitle {{ font-size: 20px; font-weight: 700; }}
-QLabel#regionValue {{ font-size: 15px; font-weight: 600; padding-bottom: 5px; border-bottom: 1px solid {C_BORDER}; }}
+QLabel#regionValue {{ font-size: 15px; font-weight: 600; padding-bottom: 5px; border-bottom: 1px solid {theme.C_BORDER}; }}
 QLabel#emptyTitle {{ font-size: 18px; font-weight: 600; }}
 QLabel#welcomeTitle {{ font-size: 24px; font-weight: 600; }}
-QLabel#metricTitle {{ color: {C_TEXT_DIM}; font-size: 12px; }}
+QLabel#metricTitle {{ color: {theme.C_TEXT_DIM}; font-size: 12px; }}
 QLabel#metricValue {{ font-size: 21px; font-weight: 600; }}
 QLabel#statusBadge {{
-    background-color: {C_RAISED};
-    color: {C_TEXT_DIM};
-    border: 1px solid {C_BORDER};
+    background-color: {theme.C_RAISED};
+    color: {theme.C_TEXT_DIM};
+    border: 1px solid {theme.C_BORDER};
     border-radius: 12px;
     padding: 3px 12px;
     font-size: 12px;
 }}
 QLabel#statusBadge[state="ok"] {{
-    background-color: {S_OK[0]};
-    color: {S_OK[2]};
-    border-color: {S_OK[1]};
+    background-color: {theme.S_OK[0]};
+    color: {theme.S_OK[2]};
+    border-color: {theme.S_OK[1]};
 }}
 QLabel#statusBadge[state="busy"] {{
-    background-color: {S_WARN[0]};
-    color: {S_WARN[2]};
-    border-color: {S_WARN[1]};
+    background-color: {theme.S_WARN[0]};
+    color: {theme.S_WARN[2]};
+    border-color: {theme.S_WARN[1]};
 }}
 QFrame#bgStrip {{
-    background-color: {C_SURFACE};
-    border: 1px solid {C_BORDER};
+    background-color: {theme.C_SURFACE};
+    border: 1px solid {theme.C_BORDER};
     border-radius: 4px;
 }}
-QFrame#bgStrip[state="warn"] {{ background-color: {S_WARN[0]}; border-color: {S_WARN[1]}; }}
-QFrame#bgStrip[state="alarm"] {{ background-color: {S_ALARM[0]}; border-color: {S_ALARM[1]}; }}
-QFrame#bgStrip[state="ok"] {{ background-color: {S_OK[0]}; border-color: {S_OK[1]}; }}
-QFrame#dropZone {{ background-color: {C_SURFACE}; border: 2px dashed {C_AXIS}; border-radius: 10px; }}
-QFrame#dropZone[state="over"] {{ background-color: {S_BUSY[0]}; border-color: {C_ACCENT}; }}
-QFrame#dropZone[state="bad"] {{ background-color: {S_WARN[0]}; border-color: {S_WARN[1]}; }}
+QFrame#bgStrip[state="warn"] {{ background-color: {theme.S_WARN[0]}; border-color: {theme.S_WARN[1]}; }}
+QFrame#bgStrip[state="alarm"] {{ background-color: {theme.S_ALARM[0]}; border-color: {theme.S_ALARM[1]}; }}
+QFrame#bgStrip[state="ok"] {{ background-color: {theme.S_OK[0]}; border-color: {theme.S_OK[1]}; }}
+QFrame#dropZone {{ background-color: {theme.C_SURFACE}; border: 2px dashed {theme.C_AXIS}; border-radius: 10px; }}
+QFrame#dropZone[state="over"] {{ background-color: {theme.S_BUSY[0]}; border-color: {theme.C_ACCENT}; }}
+QFrame#dropZone[state="bad"] {{ background-color: {theme.S_WARN[0]}; border-color: {theme.S_WARN[1]}; }}
 QLabel#verdictTitle {{ font-size: 15px; font-weight: 600; }}
 QLabel#verdict {{ font-size: 16px; font-weight: 500; }}
-QLabel#verdict[state="found"] {{ font-size: 22px; font-weight: 700; color: {C_TEXT}; }}
-QFrame#card[state="beta"] {{ background-color: {S_BETA[0]}; border-color: {S_BETA[1]}; }}
-QLabel#verdictTitle[state="beta"] {{ color: {S_BETA[2]}; }}
+QLabel#verdict[state="found"] {{ font-size: 22px; font-weight: 700; color: {theme.C_TEXT}; }}
+QFrame#card[state="beta"] {{ background-color: {theme.S_BETA[0]}; border-color: {theme.S_BETA[1]}; }}
+QLabel#verdictTitle[state="beta"] {{ color: {theme.S_BETA[2]}; }}
 QLabel#verdict[state="beta"] {{ font-size: 20px; font-weight: 600; }}
 QLabel#level {{ border-radius: 10px; padding: 2px 10px; font-size: 12px; font-weight: 600;
-    background-color: {C_RAISED}; color: {C_TEXT_DIM}; }}
-QLabel#level[state="high"] {{ background-color: {S_OK[0]}; color: {S_OK[2]}; }}
-QLabel#level[state="medium"] {{ background-color: {S_WARN[0]}; color: {S_WARN[2]}; }}
-QLabel#level[state="low"] {{ background-color: {S_ALARM[0]}; color: {S_ALARM[2]}; }}
-QLabel#level[state="beta"] {{ background-color: {S_BETA[0]}; color: {S_BETA[2]}; }}
+    background-color: {theme.C_RAISED}; color: {theme.C_TEXT_DIM}; }}
+QLabel#level[state="high"] {{ background-color: {theme.S_OK[0]}; color: {theme.S_OK[2]}; }}
+QLabel#level[state="medium"] {{ background-color: {theme.S_WARN[0]}; color: {theme.S_WARN[2]}; }}
+QLabel#level[state="low"] {{ background-color: {theme.S_ALARM[0]}; color: {theme.S_ALARM[2]}; }}
+QLabel#level[state="beta"] {{ background-color: {theme.S_BETA[0]}; color: {theme.S_BETA[2]}; }}
 QLabel#resultTitle {{ font-size: 28px; font-weight: 700; }}
 QLabel#headerValue {{ font-size: 18px; font-weight: 600; }}
 QLabel#factValue {{ font-weight: 600; }}
-QLabel#factValue[state="ok"] {{ color: {S_OK[2]}; }}
-QLabel#factValue[state="warn"] {{ color: {S_WARN[2]}; }}
-QFrame#conclusion {{ background-color: {C_RAISED}; border: 1px solid {C_BORDER}; border-radius: 4px; }}
-QFrame#conclusion[state="ok"] {{ background-color: {S_OK[0]}; border-color: {S_OK[1]}; }}
-QFrame#conclusion[state="warn"] {{ background-color: {S_WARN[0]}; border-color: {S_WARN[1]}; }}
+QLabel#factValue[state="ok"] {{ color: {theme.S_OK[2]}; }}
+QLabel#factValue[state="warn"] {{ color: {theme.S_WARN[2]}; }}
+QFrame#conclusion {{ background-color: {theme.C_RAISED}; border: 1px solid {theme.C_BORDER}; border-radius: 4px; }}
+QFrame#conclusion[state="ok"] {{ background-color: {theme.S_OK[0]}; border-color: {theme.S_OK[1]}; }}
+QFrame#conclusion[state="warn"] {{ background-color: {theme.S_WARN[0]}; border-color: {theme.S_WARN[1]}; }}
 QLabel#conclusionTitle {{ font-size: 15px; font-weight: 700; }}
-QLabel#conclusionTitle[state="ok"] {{ color: {S_OK[2]}; }}
-QLabel#conclusionTitle[state="warn"] {{ color: {S_WARN[2]}; }}
-QFrame#bgStrip[state="busy"] {{ background-color: {S_BUSY[0]}; border-color: {S_BUSY[1]}; }}
+QLabel#conclusionTitle[state="ok"] {{ color: {theme.S_OK[2]}; }}
+QLabel#conclusionTitle[state="warn"] {{ color: {theme.S_WARN[2]}; }}
+QFrame#bgStrip[state="busy"] {{ background-color: {theme.S_BUSY[0]}; border-color: {theme.S_BUSY[1]}; }}
 QPushButton {{
-    background-color: {C_RAISED};
-    border: 1px solid {C_BORDER};
+    background-color: {theme.C_RAISED};
+    border: 1px solid {theme.C_BORDER};
     border-radius: 4px;
     padding: 6px 12px;
 }}
-QPushButton:hover {{ background-color: {C_HOVER}; border-color: {C_AXIS}; }}
-QPushButton:pressed {{ background-color: {C_BORDER}; }}
-QPushButton:focus {{ border-color: {C_ACCENT}; }}
+QPushButton:hover {{ background-color: {theme.C_HOVER}; border-color: {theme.C_AXIS}; }}
+QPushButton:pressed {{ background-color: {theme.C_BORDER}; }}
+QPushButton:focus {{ border-color: {theme.C_ACCENT}; }}
 QPushButton:disabled {{
     background-color: transparent;
-    color: {C_TEXT_OFF};
-    border-color: {C_BORDER};
+    color: {theme.C_TEXT_OFF};
+    border-color: {theme.C_BORDER};
 }}
 QPushButton#btnPrimary:enabled {{
-    background-color: {C_ACCENT};
-    border-color: {C_ACCENT};
-    color: {C_ON_ACCENT};
+    background-color: {theme.C_ACCENT};
+    border-color: {theme.C_ACCENT};
+    color: {theme.C_ON_ACCENT};
     font-weight: 600;
 }}
-QPushButton#btnPrimary:enabled:hover {{ background-color: {C_ACCENT_HOVER}; }}
-QPushButton#btnDanger:enabled {{ color: {C_ALARM}; }}
+QPushButton#btnPrimary:enabled:hover {{ background-color: {theme.C_ACCENT_HOVER}; }}
+QPushButton#btnDanger:enabled {{ color: {theme.C_ALARM}; }}
 QPushButton#btnDanger:enabled:hover {{
-    background-color: {C_ALARM};
-    border-color: {C_ALARM};
-    color: {C_ON_ACCENT};
+    background-color: {theme.C_ALARM};
+    border-color: {theme.C_ALARM};
+    color: {theme.C_ON_ACCENT};
 }}
 QPushButton#btnLog:checked {{
-    background-color: {C_SELECTED};
-    border-color: {C_ACCENT};
-    color: {C_TEXT};
+    background-color: {theme.C_SELECTED};
+    border-color: {theme.C_ACCENT};
+    color: {theme.C_TEXT};
 }}
 QPushButton#btnSidebar {{ padding: 0; background-color: transparent; border-color: transparent; }}
-QPushButton#btnSidebar:hover {{ background-color: {C_RAISED}; }}
-QPushButton#btnSidebar:focus {{ border-color: {C_ACCENT}; }}
-QLabel#sideTitle {{ color: {C_TEXT_DIM}; font-size: 12px; padding: 10px 8px 4px 8px; }}
+QPushButton#btnSidebar:hover {{ background-color: {theme.C_RAISED}; }}
+QPushButton#btnSidebar:focus {{ border-color: {theme.C_ACCENT}; }}
+QLabel#sideTitle {{ color: {theme.C_TEXT_DIM}; font-size: 12px; padding: 10px 8px 4px 8px; }}
 QPushButton#sideButton {{
     background-color: transparent;
     border-color: transparent;
     padding: 6px 8px;
     text-align: left;
 }}
-QPushButton#sideButton:hover:enabled {{ background-color: {C_HOVER}; }}
-QPushButton#sideButton:focus {{ border-color: {C_ACCENT}; }}
-QPushButton#sideButton:checked {{ background-color: {C_ACCENT}; color: {C_ON_ACCENT}; font-weight: 600; }}
+QPushButton#sideButton:hover:enabled {{ background-color: {theme.C_HOVER}; }}
+QPushButton#sideButton:focus {{ border-color: {theme.C_ACCENT}; }}
+QPushButton#sideButton:checked {{ background-color: {theme.C_ACCENT}; color: {theme.C_ON_ACCENT}; font-weight: 600; }}
 QRadioButton {{ spacing: 8px; }}
 QRadioButton::indicator {{
     width: 12px;
     height: 12px;
-    border: 2px solid {C_AXIS};
+    border: 2px solid {theme.C_AXIS};
     border-radius: 8px;
 }}
-QRadioButton::indicator:hover, QRadioButton::indicator:focus {{ border-color: {C_ACCENT}; }}
+QRadioButton::indicator:hover, QRadioButton::indicator:focus {{ border-color: {theme.C_ACCENT}; }}
 QRadioButton::indicator:checked {{
     width: 6px;
     height: 6px;
-    border: 5px solid {C_ACCENT};
-    background-color: {C_ON_ACCENT};
+    border: 5px solid {theme.C_ACCENT};
+    background-color: {theme.C_ON_ACCENT};
 }}
 QMenu {{
-    background-color: {C_RAISED};
-    border: 1px solid {C_BORDER};
+    background-color: {theme.C_RAISED};
+    border: 1px solid {theme.C_BORDER};
     padding: 4px;
 }}
 QMenu::item {{ padding: 6px 20px; border-radius: 4px; }}
-QMenu::item:selected {{ background-color: {C_ACCENT}; color: {C_ON_ACCENT}; }}
-QMenu::item:disabled {{ color: {C_TEXT_OFF}; background-color: transparent; }}
+QMenu::item:selected {{ background-color: {theme.C_ACCENT}; color: {theme.C_ON_ACCENT}; }}
+QMenu::item:disabled {{ color: {theme.C_TEXT_OFF}; background-color: transparent; }}
 QTableWidget {{
     background-color: transparent;
-    alternate-background-color: {C_STRIPE};
+    alternate-background-color: {theme.C_STRIPE};
     border: none;
-    selection-background-color: {C_SELECTED};
-    selection-color: {C_TEXT};
+    selection-background-color: {theme.C_SELECTED};
+    selection-color: {theme.C_TEXT};
 }}
 QTableWidget::item {{ padding: 0 6px; }}
 QHeaderView {{ background-color: transparent; }}
 QHeaderView::section {{
-    background-color: {C_SURFACE};
-    color: {C_TEXT_DIM};
+    background-color: {theme.C_SURFACE};
+    color: {theme.C_TEXT_DIM};
     padding: 4px 9px;
     border: none;
-    border-bottom: 1px solid {C_BORDER};
+    border-bottom: 1px solid {theme.C_BORDER};
     font-size: 12px;
 }}
 QScrollBar:vertical {{ background: transparent; width: 8px; margin: 0; }}
 QScrollBar::handle:vertical {{
-    background: {C_BORDER};
+    background: {theme.C_BORDER};
     border-radius: 4px;
     min-height: 24px;
 }}
-QScrollBar::handle:vertical:hover {{ background: {C_AXIS}; }}
+QScrollBar::handle:vertical:hover {{ background: {theme.C_AXIS}; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
 QSplitter::handle {{ background: transparent; }}
 QSlider#smoothSlider {{ min-width: 80px; max-width: 100px; min-height: 20px; }}
 QSlider#smoothSlider::groove:horizontal {{
     height: 4px;
-    background: {C_BORDER};
+    background: {theme.C_BORDER};
     border-radius: 2px;
 }}
-QSlider#smoothSlider::sub-page:horizontal {{ background: {C_ACCENT}; border-radius: 2px; }}
-QSlider#smoothSlider::sub-page:horizontal:disabled {{ background: {C_BORDER}; }}
+QSlider#smoothSlider::sub-page:horizontal {{ background: {theme.C_ACCENT}; border-radius: 2px; }}
+QSlider#smoothSlider::sub-page:horizontal:disabled {{ background: {theme.C_BORDER}; }}
 QSlider#smoothSlider::handle:horizontal {{
-    background: {C_TEXT};
+    background: {theme.C_TEXT};
     width: 14px;
     height: 14px;
     margin: -5px 0;
     border-radius: 7px;
 }}
-QSlider#smoothSlider::handle:horizontal:disabled {{ background: {C_TEXT_OFF}; }}
+QSlider#smoothSlider::handle:horizontal:disabled {{ background: {theme.C_TEXT_OFF}; }}
 """
 
 
-def apply_theme(app):
-    """Light theme: Fusion + palette (for native controls) + style sheet."""
-    app.setStyle("Fusion")
+def apply_theme(app, dark=False):
+    """Light or dark theme: Fusion + palette (for native controls) + style sheet."""
+    theme.use(dark)
+    if not app.styleSheet():     # the first time: it is slow
+        app.setStyle("Fusion")
+    app.styleHints().setColorScheme(Qt.ColorScheme.Dark if dark else Qt.ColorScheme.Light)  # the title bars of Windows
     pal = QPalette()
     role = QPalette.ColorRole
     for r, color in (
-        (role.Window, C_BG), (role.Base, C_BG), (role.AlternateBase, C_SURFACE),
-        (role.Button, C_RAISED), (role.WindowText, C_TEXT), (role.Text, C_TEXT),
-        (role.ButtonText, C_TEXT), (role.Highlight, C_ACCENT),
-        (role.HighlightedText, C_ON_ACCENT), (role.PlaceholderText, C_TEXT_DIM),
+        (role.Window, theme.C_BG), (role.Base, theme.C_FIELD), (role.AlternateBase, theme.C_SURFACE),
+        (role.Button, theme.C_RAISED), (role.WindowText, theme.C_TEXT), (role.Text, theme.C_TEXT),
+        (role.ButtonText, theme.C_TEXT), (role.Highlight, theme.C_ACCENT),
+        (role.HighlightedText, theme.C_ON_ACCENT), (role.PlaceholderText, theme.C_TEXT_DIM),
     ):
         pal.setColor(r, QColor(color))
     for r in (role.WindowText, role.Text, role.ButtonText):
-        pal.setColor(QPalette.ColorGroup.Disabled, r, QColor(C_TEXT_OFF))
+        pal.setColor(QPalette.ColorGroup.Disabled, r, QColor(theme.C_TEXT_OFF))
     app.setPalette(pal)
-    app.setStyleSheet(APP_STYLE)
+    app.setStyleSheet(app_style())
 
 
 def _format_duration(seconds) -> str:
@@ -369,19 +371,19 @@ class PercentBarDelegate(QStyledItemDelegate):
         painter.save()
         painter.setRenderHint(painter.RenderHint.Antialiasing)
         if option.state & QStyle.StateFlag.State_Selected:
-            painter.fillRect(option.rect, QColor(C_SELECTED))
+            painter.fillRect(option.rect, QColor(theme.C_SELECTED))
         r = QRectF(option.rect).adjusted(6, 0, -6, 0)
         text_w = 48.0
         track = QRectF(r.left(), r.center().y() - 3, r.width() - text_w, 6)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(C_BORDER))
+        painter.setBrush(QColor(theme.C_BORDER))
         painter.drawRoundedRect(track, 3, 3)
         frac = max(0.0, min(1.0, float(value) / 100.0))
         if frac * track.width() >= 1.0:
             track.setWidth(max(6.0, frac * track.width()))
-            painter.setBrush(QColor(C_ACCENT))
+            painter.setBrush(QColor(theme.C_ACCENT))
             painter.drawRoundedRect(track, 3, 3)
-        painter.setPen(QColor(C_TEXT))
+        painter.setPen(QColor(theme.C_TEXT))
         painter.setFont(option.font)
         painter.drawText(
             r, int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter), index.data()
@@ -622,7 +624,7 @@ class RadiaCodeWorker(QThread):
 
 def logo_pixmap(height: int, dpr: float = 1.0) -> QPixmap:
     """Logo with a transparent background; null if the file is missing."""
-    renderer = QSvgRenderer(LOGO_PATH)
+    renderer = QSvgRenderer(ICON_LOGO_PATH if theme.is_dark else LOGO_PATH)
     if not renderer.isValid():
         return QPixmap()
     box = renderer.viewBoxF()
@@ -650,7 +652,7 @@ def logo_icon() -> QIcon:
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(C_ICON_BG))
+        painter.setBrush(QColor(theme.C_ICON_BG))
         painter.drawRoundedRect(QRectF(0, 0, size, size), size * 0.18, size * 0.18)
         w = size * 0.92
         h = w * box.height() / box.width()
@@ -660,14 +662,6 @@ def logo_icon() -> QIcon:
     return icon
 
 
-def user_data_dir() -> str:
-    """Folder of settings.json and calibration.json: that of main.py or, in the .exe, the user's one."""
-    if getattr(sys, "frozen", False):
-        return config_dir()
-    return ROOT
-
-
-SETTINGS_PATH = os.path.join(user_data_dir(), "settings.json")
 
 DEFAULT_SETTINGS = {
     "language": "en",
@@ -687,6 +681,7 @@ DEFAULT_SETTINGS = {
     "view_log_mult": 1,
     # Changed with its button, not in the settings page
     "show_sidebar": True,
+    "dark": False,
     # Alarm of the time plot, changed in its page
     "alarm_dose_on": False,
     "alarm_dose": 0.5,       # µSv/h
@@ -961,6 +956,11 @@ class GammaSpecApp(QMainWindow):
         app.removeTranslator(self._qt_translator)
         if self._qt_translator.load(locale, "qtbase", "_", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
             app.installTranslator(self._qt_translator)
+        self._refresh_pages()
+
+    def _refresh_pages(self):
+        """Put again the texts and the colours of everything, in the language and the theme in use."""
+        self.theme_switch.retranslate()
         self.texts.refresh()
         self.settings_page.texts.refresh()
         self.summary_page.retranslate()
@@ -982,6 +982,19 @@ class GammaSpecApp(QMainWindow):
         self._update_sidebar_button()
         self._update_bg_strip()
         self._show_update_strip()
+
+    def _set_dark(self, dark):
+        if dark == self.settings["dark"]:
+            return
+        self.settings["dark"] = dark
+        self.setUpdatesEnabled(False)
+        try:
+            apply_theme(QApplication.instance(), dark)
+            self._refresh_pages()
+            self._apply_settings()
+        finally:
+            self.setUpdatesEnabled(True)
+        self._save_settings()
 
     def _apply_settings(self):
         s = self.settings
@@ -1340,7 +1353,8 @@ class GammaSpecApp(QMainWindow):
 
         self.btn_sidebar = QPushButton()
         self.btn_sidebar.setObjectName("btnSidebar")
-        self.btn_sidebar.setIcon(line_icon("menu", C_TEXT, C_TEXT_OFF, self.devicePixelRatioF(), 20))
+        self.texts.paint(lambda: self.btn_sidebar.setIcon(
+            line_icon("menu", theme.C_TEXT, theme.C_TEXT_OFF, self.devicePixelRatioF(), 20)))
         self.btn_sidebar.setIconSize(QSize(20, 20))
         self.btn_sidebar.setFixedSize(34, 34)
         self.btn_sidebar.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1352,7 +1366,7 @@ class GammaSpecApp(QMainWindow):
         header.setSpacing(8)
         header.addWidget(self.btn_sidebar)
         app_logo = QLabel()
-        app_logo.setPixmap(logo_pixmap(30, self.devicePixelRatioF()))
+        self.texts.paint(lambda: app_logo.setPixmap(logo_pixmap(30, self.devicePixelRatioF())))
         header.addWidget(app_logo)
         app_title = QLabel("GammaNet")
         app_title.setObjectName("appTitle")
@@ -1362,6 +1376,10 @@ class GammaSpecApp(QMainWindow):
         header.addStretch()
         for widget in (self.btn_connect, self.btn_sim, self.btn_stop, self.btn_reset):
             header.addWidget(widget)
+        self.theme_switch = ThemeSwitch(self.settings["dark"])
+        self.theme_switch.chosen.connect(self._set_dark)
+        header.addSpacing(6)
+        header.addWidget(self.theme_switch)
         root_layout.addLayout(header)
 
         # Below the header, the side bar and the content
@@ -1493,42 +1511,24 @@ class GammaSpecApp(QMainWindow):
         splitter.setChildrenCollapsible(False)
 
         self.plot_widget = pg.PlotWidget()
-        self.plot_widget.setBackground(C_SURFACE)
         self.plot_widget.setAcceptDrops(False)  # the window takes the files dropped on it
         self.setAcceptDrops(True)
-        self.texts.bind(lambda text: self.plot_widget.setLabel("bottom", text, color=C_TEXT_DIM), "Energy (keV)")
+        self.texts.bind(lambda text: self.plot_widget.setLabel("bottom", text, color=theme.C_TEXT_DIM), "Energy (keV)")
         self.plot_widget.getAxis("bottom").enableAutoSIPrefix(False)
-        self.texts.bind(lambda text: self.plot_widget.setLabel("left", text, color=C_TEXT_DIM), "Counts")
-        for axis_name in ("bottom", "left"):
-            axis = self.plot_widget.getAxis(axis_name)
-            axis.setPen(pg.mkPen(color=C_AXIS))
-            axis.setTextPen(pg.mkPen(color=C_TEXT_DIM))
+        self.texts.bind(lambda text: self.plot_widget.setLabel("left", text, color=theme.C_TEXT_DIM), "Counts")
         self.plot_widget.getAxis("left").setWidth(64)
 
         # Overlaid background curve (semi-transparent grey)
-        self.bg_curve = self.plot_widget.plot(
-            pen=pg.mkPen(color=self._alpha(C_BACKGROUND, 150), width=1.1),
-            fillLevel=0,
-            brush=pg.mkBrush(self._alpha(C_BACKGROUND, 25)),
-        )
+        self.bg_curve = self.plot_widget.plot(fillLevel=0)
         self.bg_curve.setZValue(1)
 
-        self.curve = self.plot_widget.plot(
-            pen=pg.mkPen(color=C_ACCENT, width=1.5),
-            stepMode="center",
-            fillLevel=0,
-            brush=pg.mkBrush(self._alpha(C_ACCENT, 45)),
-        )
+        self.curve = self.plot_widget.plot(stepMode="center", fillLevel=0)
         self.curve.setZValue(2)
 
-        self.compare_curve = self.plot_widget.plot(pen=pg.mkPen(color=C_COMPARE, width=1.3))
+        self.compare_curve = self.plot_widget.plot()
         self.compare_curve.setZValue(2.2)
 
-        self.peak_scatter = pg.ScatterPlotItem(
-            size=9,
-            brush=pg.mkBrush(C_PEAK),
-            pen=pg.mkPen(C_SURFACE, width=1.5),
-        )
+        self.peak_scatter = pg.ScatterPlotItem(size=9)
         self.peak_scatter.setZValue(3)
         self.plot_widget.addItem(self.peak_scatter)
 
@@ -1536,25 +1536,16 @@ class GammaSpecApp(QMainWindow):
         self.headroom = pg.ScatterPlotItem(size=1, pen=None, brush=pg.mkBrush(0, 0, 0, 0))
         self.plot_widget.addItem(self.headroom)
 
-        self.v_line = pg.InfiniteLine(
-            angle=90, movable=False,
-            pen=pg.mkPen(self._alpha(C_TEXT_DIM, 120), width=1)
-        )
-        self.h_line = pg.InfiniteLine(
-            angle=0, movable=False,
-            pen=pg.mkPen(self._alpha(C_TEXT_DIM, 120), width=1)
-        )
+        self.v_line = pg.InfiniteLine(angle=90, movable=False)
+        self.h_line = pg.InfiniteLine(angle=0, movable=False)
         self.plot_widget.addItem(self.v_line, ignoreBounds=True)
         self.plot_widget.addItem(self.h_line, ignoreBounds=True)
 
-        self.cursor_label = pg.TextItem(
-            text="", color=C_TEXT, anchor=(1, 0),
-            fill=pg.mkBrush(self._alpha(C_RAISED, 235)),
-            border=pg.mkPen(C_BORDER, width=1),
-        )
+        self.cursor_label = pg.TextItem(text="", anchor=(1, 0))
         self.cursor_label.setFont(self._label_font)
         self.plot_widget.addItem(self.cursor_label, ignoreBounds=True)
         self.cursor_label.setZValue(10)
+        self.texts.paint(self._paint_spectrum)
         for item in (self.v_line, self.h_line, self.cursor_label):
             item.hide()
         self.plot_widget.getPlotItem().getViewBox().sigRangeChanged.connect(
@@ -1870,6 +1861,22 @@ class GammaSpecApp(QMainWindow):
             widget.style().unpolish(widget)
             widget.style().polish(widget)
 
+    def _paint_spectrum(self):
+        paint_plot(self.plot_widget)
+        self.bg_curve.setPen(pg.mkPen(color=self._alpha(theme.C_BACKGROUND, 150), width=1.1))
+        self.bg_curve.setBrush(pg.mkBrush(self._alpha(theme.C_BACKGROUND, 25)))
+        self.curve.setPen(pg.mkPen(color=theme.C_ACCENT, width=1.5))
+        self.curve.setBrush(pg.mkBrush(self._alpha(theme.C_ACCENT, 45)))
+        self.compare_curve.setPen(pg.mkPen(color=theme.C_COMPARE, width=1.3))
+        self.peak_scatter.setBrush(pg.mkBrush(theme.C_PEAK))
+        self.peak_scatter.setPen(pg.mkPen(theme.C_SURFACE, width=1.5))
+        for line in (self.v_line, self.h_line):
+            line.setPen(pg.mkPen(self._alpha(theme.C_TEXT_DIM, 120), width=1))
+        self.cursor_label.setColor(theme.C_TEXT)
+        self.cursor_label.fill = pg.mkBrush(self._alpha(theme.C_RAISED, 235))
+        self.cursor_label.border = pg.mkPen(theme.C_BORDER, width=1)
+        self.cursor_label.update()
+
     @staticmethod
     def _alpha(color, alpha):
         c = QColor(color)
@@ -1879,7 +1886,8 @@ class GammaSpecApp(QMainWindow):
     def _side_button(self, icon, leaves_settings=True):
         """Button of the side bar. What most of them do is seen in the main view, so they leave the settings page."""
         btn = QPushButton()
-        btn.setIcon(line_icon(icon, C_TEXT_DIM, C_TEXT_OFF, self.devicePixelRatioF(), gap=ICON_GAP, on_color=C_ON_ACCENT))
+        self.texts.paint(lambda: btn.setIcon(line_icon(
+            icon, theme.C_TEXT_DIM, theme.C_TEXT_OFF, self.devicePixelRatioF(), gap=ICON_GAP, on_color=theme.C_ON_ACCENT)))
         btn.setIconSize(QSize(18 + ICON_GAP, 18))
         if leaves_settings:
             btn.clicked.connect(lambda: self.btn_settings.setChecked(False))
@@ -1937,13 +1945,13 @@ class GammaSpecApp(QMainWindow):
         tbl.setItem(row, col, item)
 
     def _update_legend(self, show_bg):
-        entries = [(C_ACCENT, "━", tr("Spectrum"))]
+        entries = [(theme.C_ACCENT, "━", tr("Spectrum"))]
         if show_bg:
-            entries.append((C_BACKGROUND, "━", tr("Background")))
+            entries.append((theme.C_BACKGROUND, "━", tr("Background")))
         if self.comparison is not None:
             name = self.comparison.name
-            entries.append((C_COMPARE, "━", html.escape(name if len(name) <= 28 else name[:27] + "…")))
-        entries += [(C_PEAK, "●", tr("Identified peak")), (C_PEAK, "○", tr("Unidentified"))]
+            entries.append((theme.C_COMPARE, "━", html.escape(name if len(name) <= 28 else name[:27] + "…")))
+        entries += [(theme.C_PEAK, "●", tr("Identified peak")), (theme.C_PEAK, "○", tr("Unidentified"))]
         self.lbl_legend.setText("&nbsp;&nbsp;&nbsp;&nbsp;".join(
             f'<span style="color:{color}">{mark}</span> {name}' for color, mark, name in entries
         ))
@@ -2735,7 +2743,7 @@ class GammaSpecApp(QMainWindow):
             top, base = np.log10(np.maximum(top, 0.1)), np.log10(np.maximum(base, 0.1))
         x = energies[region]
         fill = pg.FillBetweenItem(pg.PlotCurveItem(x, np.maximum(top, base)), pg.PlotCurveItem(x, base),
-                                  brush=pg.mkBrush(self._alpha(C_PEAK, 80)))
+                                  brush=pg.mkBrush(self._alpha(theme.C_PEAK, 80)))
         fill.setZValue(1)
         self.plot_widget.addItem(fill, ignoreBounds=True)
         self.peak_fills.append(fill)
@@ -2874,8 +2882,8 @@ class GammaSpecApp(QMainWindow):
             self._update_legend(show_bg=False)
 
         if smooth_level == 1:
-            self.curve.setPen(pg.mkPen(color=C_ACCENT, width=1.5))
-            self.curve.setBrush(pg.mkBrush(self._alpha(C_ACCENT, 45)))
+            self.curve.setPen(pg.mkPen(color=theme.C_ACCENT, width=1.5))
+            self.curve.setBrush(pg.mkBrush(self._alpha(theme.C_ACCENT, 45)))
             if len(energies) > 1:
                 de = np.diff(energies)
                 edges = np.concatenate(([energies[0] - de[0] / 2], energies[:-1] + de / 2, [energies[-1] + de[-1] / 2]))
@@ -2886,8 +2894,8 @@ class GammaSpecApp(QMainWindow):
             width_map = {2: 1.6, 3: 1.8, 4: 2.0, 5: 2.2}
             smooth_counts = gaussian_filter1d(vis_counts, sigma=sigma_map[smooth_level], mode="nearest")
             smooth_display = np.clip(smooth_counts, 0.1, None) if is_log else smooth_counts
-            self.curve.setPen(pg.mkPen(color=C_ACCENT, width=width_map[smooth_level]))
-            self.curve.setBrush(pg.mkBrush(self._alpha(C_ACCENT, 45)))
+            self.curve.setPen(pg.mkPen(color=theme.C_ACCENT, width=width_map[smooth_level]))
+            self.curve.setBrush(pg.mkBrush(self._alpha(theme.C_ACCENT, 45)))
             self.curve.setData(energies, smooth_display, stepMode=None)
         shown = display_counts if smooth_level == 1 else smooth_display
 
@@ -2983,17 +2991,17 @@ class GammaSpecApp(QMainWindow):
                 iso = label_name(iso)
                 self._set_cell(self.table, row, 3, f"{iso} ({line_e:.0f})")
                 self._set_cell(self.table, row, 4, f"±{diff:.1f}")
-                tag_html = f'<b>{iso}</b><br><span style="color:{C_TEXT_DIM}">{e_val:.0f} keV</span>'
+                tag_html = f'<b>{iso}</b><br><span style="color:{theme.C_TEXT_DIM}">{e_val:.0f} keV</span>'
             else:
                 self._set_cell(self.table, row, 3, tr("Unknown"))
                 self._set_cell(self.table, row, 4, "-")
-                tag_html = f'<span style="color:{C_TEXT_DIM}">{e_val:.0f} keV</span>'
-            peak_brushes.append(pg.mkBrush(C_PEAK if match else C_SURFACE))
+                tag_html = f'<span style="color:{theme.C_TEXT_DIM}">{e_val:.0f} keV</span>'
+            peak_brushes.append(pg.mkBrush(theme.C_PEAK if match else theme.C_SURFACE))
 
             text_item = pg.TextItem(
-                html=f'<div style="text-align:center; color:{C_TEXT}">{tag_html}</div>',
+                html=f'<div style="text-align:center; color:{theme.C_TEXT}">{tag_html}</div>',
                 anchor=(0.5, 1.25),
-                fill=pg.mkBrush(self._alpha(C_SURFACE, 215)),
+                fill=pg.mkBrush(self._alpha(theme.C_SURFACE, 215)),
             )
             text_item.setFont(self._label_font)
             text_item.setPos(e_val, y_pos)
@@ -3006,14 +3014,14 @@ class GammaSpecApp(QMainWindow):
                     pos=line_e,
                     angle=90,
                     movable=False,
-                    pen=pg.mkPen(color=self._alpha(C_PEAK, 90), width=1),
+                    pen=pg.mkPen(color=self._alpha(theme.C_PEAK, 90), width=1),
                 )
                 self.plot_widget.addItem(ref_line)
                 self.peak_lines.append(ref_line)
 
         self.peak_scatter.setData(
             peak_e, peak_c, brush=peak_brushes,
-            pen=[pg.mkPen(C_PEAK, width=1.5)] * len(peaks),
+            pen=[pg.mkPen(theme.C_PEAK, width=1.5)] * len(peaks),
         )
         new_labels.sort(key=lambda item: item[:2], reverse=True)
         self.peak_labels = [item[2] for item in new_labels]
@@ -3670,7 +3678,7 @@ class GammaSpecApp(QMainWindow):
 def run(app, loading):
     """Open the main window in place of the loading screen, and wait until it closes. Returns the exit code."""
     app.setWindowIcon(logo_icon())
-    apply_theme(app)
+    apply_theme(app, load_settings()["dark"])
     window = GammaSpecApp()
     loading.advance(100)
     window.show()

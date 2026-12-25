@@ -6,10 +6,10 @@ from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
-from gammanet import activity as act, nuclides as nuc, summary
+from gammanet import activity as act, nuclides as nuc, summary, theme
 from gammanet.activity_page import amount
 from gammanet.composition import LAST_KEV, Shapes, bin_edges, rebin
-from gammanet.composition_page import COLORS, LIMIT_SIGMA
+from gammanet.composition_page import LIMIT_SIGMA, MAX_SOURCES
 from gammanet.dose import BACKGROUND, Shields
 from gammanet.dose_page import dose_text
 from gammanet.i18n import Texts, label_name, number, tr
@@ -17,7 +17,6 @@ from gammanet.nuclides_page import half_life
 from gammanet.paths import SHAPES_PATH, SHIELDS_PATH
 from gammanet.plots import StackPlot, last_kev, legend, lighter
 from gammanet.spectrogram_page import clock
-from gammanet.theme import C_ACCENT, C_BACKGROUND, C_TEXT, C_TEXT_DIM
 from gammanet.verdict import Verdict
 from gammanet.widgets import EmptyPage, dim_label, make_table, set_row
 
@@ -303,23 +302,23 @@ class SummaryPage(QWidget):
         s, c = self.sample, self.composition
         if c is not None:
             edges, measured, names = c.edges, c.counts, [tr("Background")] + [label_name(part.label) for part in c.parts]
-            parts = [(c.background.curve, lighter(C_BACKGROUND, 0.6))]
-            parts += [(part.curve, lighter(COLORS[self._order(part.label)])) for part in c.parts]
+            parts = [(c.background.curve, lighter(theme.C_BACKGROUND, 0.6))]
+            parts += [(part.curve, lighter(theme.C_SOURCES[self._order(part.label)])) for part in c.parts]
         else:   # without a background, just the spectrum
             edges = bin_edges(min(LAST_KEV, float(s.energies[-1])))
             measured, names = rebin(s.energies, s.counts, edges), []
-            parts = [(measured, lighter(C_ACCENT, 0.8))]
+            parts = [(measured, lighter(theme.C_ACCENT, 0.8))]
         self.graph.show_parts(edges, measured, parts, last_kev(s.energies, s.counts), c.residuals if c else None)
         self.legend.setText(legend([(name, color) for name, (_, color) in zip(names, parts)][::-1]))
         placed, (first, last) = [], self.graph.plot.getViewBox().viewRange()[0]
         for energy, _, name in sorted(self.result.peaks, key=lambda peak: -peak[1]):
             if name and len(placed) < LABELS and all(abs(energy - other) > APART * (last - first) for other in placed) and first < energy < last:
                 placed.append(energy)
-                self.graph.add_label(energy, f'<div style="text-align:center"><b style="color:{C_TEXT}">{name}</b><br>'
-                                             f'<span style="color:{C_TEXT_DIM}">{number(energy)} keV</span></div>')
+                self.graph.add_label(energy, f'<div style="text-align:center"><b style="color:{theme.C_TEXT}">{name}</b><br>'
+                                             f'<span style="color:{theme.C_TEXT_DIM}">{number(energy)} keV</span></div>')
 
     def _order(self, label):
-        return self.sample.labels.index(label) % len(COLORS)
+        return self.sample.labels.index(label) % MAX_SOURCES
 
     def _fill_table(self):
         c, r = self.composition, self.result
@@ -333,10 +332,10 @@ class SummaryPage(QWidget):
                          else f"< {number(100 * (part.counts + LIMIT_SIGMA * part.error) / c.total, 1)}%")
             a = self.activities.get(label)
             activity = (tr("interference") if self.activities and len(self.sample.labels) > 1 else "–") if a is None else amount(a.value, a.error) if a.value is not None else f"< {amount(a.limit)}"
-            rows.append((label_name(label), f"{number(chances.get(label, 0))}%", share, activity, lighter(COLORS[self._order(label)])))
+            rows.append((label_name(label), f"{number(chances.get(label, 0))}%", share, activity, lighter(theme.C_SOURCES[self._order(label)])))
         if c is not None:
             rows.append((tr("Background"), "–", f"{number(100 * c.background.counts / c.total)} ± {number(max(1, 100 * c.background.error / c.total))}%",
-                         "–", lighter(C_BACKGROUND, 0.6)))
+                         "–", lighter(theme.C_BACKGROUND, 0.6)))
         self.table.setRowCount(len(rows))
         for i, (*texts, color) in enumerate(rows):
             set_row(self.table, i, texts)

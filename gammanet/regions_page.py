@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 from gammanet.i18n import Texts, number, tr
 from gammanet.plots import faded, graph_plot, residual_plot
 from gammanet.regions import Region, around, find_regions, fit_regions, write_csv
-from gammanet.theme import C_ACCENT, C_BACKGROUND, C_PEAK, C_TEXT_DIM
+from gammanet import theme
 
 POOR_CHI2 = 2.0  # from here, the shape of the fit does not match the data
 
@@ -85,10 +85,10 @@ class RegionsPage(QWidget):
         header.addWidget(self.lbl_info)
         header.addWidget(self.chk_log)
         top_layout.addLayout(header)
-        self.plot = graph_plot()
+        self.plot = graph_plot(self.texts)
         self.plot.setLimits(xMin=0, xMax=self.MAX_KEV, minXRange=50)
-        self.bg_curve = self.plot.plot(pen=None, brush=pg.mkBrush(faded(C_BACKGROUND, 60)))
-        self.curve = self.plot.plot(pen=pg.mkPen(C_ACCENT, width=1.6))
+        self.bg_curve = self.plot.plot(pen=None)
+        self.curve = self.plot.plot()
         self.curve.setZValue(3)
         self.plot.scene().sigMouseClicked.connect(self._on_click)
         self.plot.getViewBox().sigRangeChanged.connect(lambda *_: self._place_numbers())
@@ -101,25 +101,24 @@ class RegionsPage(QWidget):
         self.lbl_fit = QLabel()
         self.lbl_fit.setObjectName("panelTitle")
         fit_layout.addWidget(self.lbl_fit)
-        self.fit_plot = graph_plot()
-        self.residual_plot = residual_plot(self.fit_plot)
+        self.fit_plot = graph_plot(self.texts)
+        self.residual_plot = residual_plot(self.fit_plot, self.texts)
         self.fit_plot.getAxis("bottom").setStyle(showValues=False)
         for plot in (self.fit_plot, self.residual_plot):
             plot.setMouseEnabled(x=False, y=False)
             plot.hideButtons()
-        line = pg.mkPen(C_PEAK, width=2.2)
-        self.continuum_curve = pg.PlotDataItem(pen=pg.mkPen(C_TEXT_DIM, width=1.2, style=Qt.PenStyle.DashLine))
-        self.model_curve = pg.PlotDataItem(pen=line)
-        self.fill = pg.FillBetweenItem(self.model_curve, self.continuum_curve, pg.mkBrush(faded(C_PEAK, 40)))
+        self.continuum_curve, self.model_curve = pg.PlotDataItem(), pg.PlotDataItem()
+        self.fill = pg.FillBetweenItem(self.model_curve, self.continuum_curve)
         self.fit_plot.addItem(self.fill)
-        self.error_bars = pg.ErrorBarItem(x=np.zeros(1), y=np.zeros(1), height=np.zeros(1), pen=pg.mkPen(C_ACCENT, width=1))
-        self.points = pg.ScatterPlotItem(size=5, pen=None, brush=pg.mkBrush(C_ACCENT))
+        self.error_bars = pg.ErrorBarItem(x=np.zeros(1), y=np.zeros(1), height=np.zeros(1))
+        self.points = pg.ScatterPlotItem(size=5, pen=None)
         for item in (self.continuum_curve, self.model_curve, self.error_bars, self.points):
             self.fit_plot.addItem(item)
-        self.residual_points = pg.ScatterPlotItem(size=5, pen=None, brush=pg.mkBrush(C_ACCENT))
+        self.residual_points = pg.ScatterPlotItem(size=5, pen=None)
         self.residual_plot.addItem(self.residual_points)
-        self.texts.bind(lambda text: self.fit_plot.setLabel("left", text, color=C_TEXT_DIM), "Counts")
-        self.texts.bind(lambda text: self.residual_plot.setLabel("left", text, color=C_TEXT_DIM), "Residuals (σ)")
+        self.texts.paint(self._paint)
+        self.texts.bind(lambda text: self.fit_plot.setLabel("left", text, color=theme.C_TEXT_DIM), "Counts")
+        self.texts.bind(lambda text: self.residual_plot.setLabel("left", text, color=theme.C_TEXT_DIM), "Residuals (σ)")
         fit_layout.addWidget(self.fit_plot, stretch=1)
         fit_layout.addWidget(self.residual_plot)
 
@@ -227,6 +226,16 @@ class RegionsPage(QWidget):
             shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             shortcut.activated.connect(action)
         self._set_adding(False)
+
+    def _paint(self):
+        self.bg_curve.setBrush(pg.mkBrush(faded(theme.C_BACKGROUND, 60)))
+        self.curve.setPen(pg.mkPen(theme.C_ACCENT, width=1.6))
+        self.continuum_curve.setPen(pg.mkPen(theme.C_TEXT_DIM, width=1.2, style=Qt.PenStyle.DashLine))
+        self.model_curve.setPen(pg.mkPen(theme.C_PEAK, width=2.2))
+        self.fill.setBrush(pg.mkBrush(faded(theme.C_PEAK, 40)))
+        self.error_bars.setOpts(pen=pg.mkPen(theme.C_ACCENT, width=1))
+        for points in (self.points, self.residual_points):
+            points.setBrush(pg.mkBrush(theme.C_ACCENT))
 
     # --- Data ---
     def show_analysis(self, analysis):
@@ -338,11 +347,11 @@ class RegionsPage(QWidget):
         used = self.rows[self.current][0] if self.rows else None
         for i, region in enumerate(self.regions):
             selected = i == used
-            color = C_PEAK if selected else C_ACCENT
+            color = theme.C_PEAK if selected else theme.C_ACCENT
             brush = pg.mkBrush(faded(color, 45 if selected else 24))
             item = pg.LinearRegionItem((region.low, region.high), movable=selected, brush=brush, hoverBrush=brush,
                                        pen=pg.mkPen(faded(color, 255 if selected else 90), width=2 if selected else 1),
-                                       hoverPen=pg.mkPen(C_PEAK, width=4), swapMode="block")
+                                       hoverPen=pg.mkPen(theme.C_PEAK, width=4), swapMode="block")
             item.setZValue(1)
             self.plot.addItem(item, ignoreBounds=True)
             self._items.append(item)
@@ -351,7 +360,7 @@ class RegionsPage(QWidget):
                 item.sigRegionChangeFinished.connect(self._on_dragged)
                 self._movable = item
         for row, (i, _) in enumerate(self.rows):
-            text = pg.TextItem(str(row + 1), color=C_PEAK if row == self.current else C_ACCENT, anchor=(0.5, 0))
+            text = pg.TextItem(str(row + 1), color=theme.C_PEAK if row == self.current else theme.C_ACCENT, anchor=(0.5, 0))
             font = QFont("Segoe UI", 10)
             font.setBold(True)
             text.setFont(font)
@@ -417,7 +426,7 @@ class RegionsPage(QWidget):
         limit = tr("{n} counts", n=number(peak.limit))
         self.values["limit"].setText(f"{limit} · {number(peak.limit / time, 3)} cps" if time else limit)
         poor = fit.chi2 > POOR_CHI2
-        self.values["chi2"].setText(number(fit.chi2, 2) + (f' <span style="color:{C_PEAK}">{tr("poor")}</span>' if poor else ""))
+        self.values["chi2"].setText(number(fit.chi2, 2) + (f' <span style="color:{theme.C_PEAK}">{tr("poor")}</span>' if poor else ""))
 
     # --- What the user does ---
     def _on_row(self):

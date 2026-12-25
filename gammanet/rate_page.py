@@ -9,9 +9,9 @@ from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QLabel, QSlider, QVBoxLayout, QWidget
 )
 
-from gammanet import alarm_sound
+from gammanet import alarm_sound, theme
 from gammanet.i18n import Texts, tr
-from gammanet.theme import C_ACCENT, C_ALARM, C_AXIS, C_COMPARE, C_SURFACE, C_TEXT_DIM
+from gammanet.plots import paint_plot
 
 
 class RateHistory:
@@ -153,8 +153,8 @@ class RatePage(QWidget):
         card.setObjectName("card")
         plots = QVBoxLayout(card)
         plots.setContentsMargins(12, 10, 12, 8)
-        self.lbl_cpm, self.plot_cpm, self.curve_cpm, self.line_cpm = self._plot(plots, C_ACCENT)
-        self.lbl_dose, self.plot_dose, self.curve_dose, self.line_dose = self._plot(plots, C_COMPARE)
+        self.lbl_cpm, self.plot_cpm, self.curve_cpm, self.line_cpm = self._plot(plots, "C_ACCENT")
+        self.lbl_dose, self.plot_dose, self.curve_dose, self.line_dose = self._plot(plots, "C_COMPARE")
         note = self.texts.label(QLabel(), "The alarm is only a help: it does not replace a calibrated dosimeter.")
         note.setObjectName("dim")
         plots.addWidget(note)
@@ -213,23 +213,26 @@ class RatePage(QWidget):
         self.refresh()
 
     def _plot(self, layout, color):
+        """`color`: its name in the theme."""
         label = QLabel()
         label.setTextFormat(Qt.TextFormat.RichText)
         plot = pg.PlotWidget(axisItems={"bottom": pg.DateAxisItem()})
-        plot.setBackground(C_SURFACE)
         plot.setMouseEnabled(x=False, y=False)  # it follows the measurement
         plot.setMenuEnabled(False)
         plot.hideButtons()
         for name in ("bottom", "left"):
-            axis = plot.getAxis(name)
-            axis.enableAutoSIPrefix(False)
-            axis.setPen(pg.mkPen(color=C_AXIS))
-            axis.setTextPen(pg.mkPen(color=C_TEXT_DIM))
+            plot.getAxis(name).enableAutoSIPrefix(False)
         plot.getAxis("left").setWidth(64)
-        curve = plot.plot(pen=pg.mkPen(color=color, width=1.5), connect="finite")
+        curve = plot.plot(connect="finite")
         curve.setDownsampling(auto=True, method="peak")
         curve.setClipToView(True)
-        line = pg.InfiniteLine(angle=0, pen=pg.mkPen(C_ALARM, width=1.5, style=Qt.PenStyle.DashLine))
+        line = pg.InfiniteLine(angle=0)
+
+        def paint():
+            paint_plot(plot)
+            curve.setPen(pg.mkPen(color=getattr(theme, color), width=1.5))
+            line.setPen(pg.mkPen(theme.C_ALARM, width=1.5, style=Qt.PenStyle.DashLine))
+        self.texts.paint(paint)
         plot.addItem(line, ignoreBounds=True)
         layout.addWidget(label)
         layout.addWidget(plot, stretch=1)
@@ -247,6 +250,10 @@ class RatePage(QWidget):
 
     def retranslate(self):
         self.texts.refresh()
+        for _, lines in self._marks:
+            for line in lines:
+                line.setPen(pg.mkPen(theme.C_ALARM, width=1.5))
+                line.label.setColor(theme.C_ALARM)
         self._update_sound_controls()
         self.refresh()
 
@@ -262,9 +269,9 @@ class RatePage(QWidget):
         """Vertical line, with the time, at the reading that made the alarm go off."""
         lines = []
         for plot in (self.plot_cpm, self.plot_dose):
-            line = pg.InfiniteLine(when, angle=90, pen=pg.mkPen(C_ALARM, width=1.5),
+            line = pg.InfiniteLine(when, angle=90, pen=pg.mkPen(theme.C_ALARM, width=1.5),
                                    label=time.strftime("%H:%M:%S", time.localtime(when)),
-                                   labelOpts={"position": 0.94, "color": C_ALARM})
+                                   labelOpts={"position": 0.94, "color": theme.C_ALARM})
             plot.addItem(line, ignoreBounds=True)
             lines.append(line)
         self._marks.append((when, lines))
@@ -318,7 +325,7 @@ class RatePage(QWidget):
             text = f"<b>{name}</b> ({unit})"
             if len(known):
                 numbers = ((tr("Now"), known[-1]), (tr("Mean"), known.mean()), (tr("Maximum"), known.max()))
-                text += f'<span style="color:{C_TEXT_DIM}">' + "".join(
+                text += f'<span style="color:{theme.C_TEXT_DIM}">' + "".join(
                     f"&nbsp;&nbsp;&nbsp;&nbsp;{word}: {number:,.{digits}f}" for word, number in numbers) + "</span>"
             label.setText(text)
             curve.setData(data[:, 0], values)

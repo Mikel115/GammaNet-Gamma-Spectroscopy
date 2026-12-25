@@ -13,9 +13,11 @@ def main() -> int:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GammaNet")
     from PySide6.QtWidgets import QApplication
     app = QApplication(sys.argv)
-    from gammanet.paths import LOGO_PATH
-    from gammanet.splash import Splash
-    loading = Splash(LOGO_PATH)
+    from gammanet import theme
+    from gammanet.paths import ICON_LOGO_PATH, LOGO_PATH
+    from gammanet.splash import Splash, saved_dark
+    theme.use(saved_dark())
+    loading = Splash(ICON_LOGO_PATH if theme.is_dark else LOGO_PATH)
     loading.show()
     loading.import_slow_modules()  # gammanet.app finds them already loaded
     from gammanet.app import run
