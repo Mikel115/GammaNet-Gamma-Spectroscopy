@@ -19,7 +19,17 @@ python training/train.py --name large --size large --hours 8 --batch 640 --lr 7e
 python training/train.py --name medium --hours 6 --batch 768 --lr 9e-4 --teacher training/runs/large/network.npz
 ```
 
-This is how the network of the app was made, in 14 hours with an RTX 3080. The first one, with 17.9 million parameters, learned from 79 million spectra. The second one, with 7.6 million, learned from 70 million more, with their labels and the answers of the first one: it is as good, and takes less than half the space and the time. While the large one was learning, the simulator was corrected twice, so a new training will not give exactly the same network.
+This is how the first network was made, in 14 hours with an RTX 3080. The large one, with 17.9 million parameters, learned from 79 million spectra. The medium one, with 7.6 million, learned from 70 million more, with their labels and the answers of the large one: it is as good, and takes less than half the space and the time.
+
+The network of the app is the second one. It goes on from the first one, with the simulator corrected (see [below](#what-is-simulated)), in 8.4 hours more and 92 million spectra:
+
+```powershell
+python training/train.py --name pilot --start training/runs/medium/checkpoint.pt --hours 0.42 --batch 768 --lr 3e-4
+python training/train.py --name large2 --size large --start training/runs/large/checkpoint.pt --hours 4 --batch 640 --lr 4e-4
+python training/train.py --name medium2 --start training/runs/pilot/checkpoint.pt --hours 4 --batch 768 --lr 5e-4 --teacher training/runs/large2/network.npz
+```
+
+The simulator was also corrected a little between some of these steps, so a new training will not give exactly the same network.
 
 It needs a [PyTorch build with CUDA](https://pytorch.org/get-started/locally/). The result is `training/runs/<name>/network.npz`; copy it to `gammanet/model/` to use it in the app. If the training stops, the same command goes on from the last checkpoint.
 
@@ -33,7 +43,7 @@ It needs a [PyTorch build with CUDA](https://pytorch.org/get-started/locally/). 
 
 Comparing the first versions with real spectra, our own and others that people have published, showed what was missing: the matter between the walls and the detector, the lead in the glaze of old dishes, the X-rays that betas make in heavy samples, the energy that they lose before the crystal, the light of the crystal, larger calibration errors, at low energies and in the whole range, the small pulses near the threshold, bundles of tungsten rods, and that the shape of a source can be a few percent off also at the scale of a peak. All of it was added from physics and with wide ranges, without fitting any number to those spectra, but it means that they are not a completely independent test. For that there are others that were not looked at until the network was finished (`UNSEEN` in `bench/public_spectra.py`).
 
-The first network made the same mistakes with several of those: I-123 besides Ba-133, an unknown source besides Co-60, and uranium or a beta emitter in weak samples with cesium. They came from two things that were missing or too weak, the photons that turn back behind the source and the detector, and the change that the sample makes in the background. With both in the simulator, the first network names something wrong in 6.8% of the simulated spectra with a background, instead of 0.7%.
+The first network made the same mistakes with several of those: I-123 besides Ba-133, an unknown source besides Co-60, and uranium or a beta emitter in weak samples with cesium. They came from two things that were missing or too weak, the photons that turn back behind the source and the detector, and the change that the sample makes in the background. With both in the simulator, the first network names something wrong in 6.8% of the simulated spectra with a background, instead of 0.7%. After training with them, the second one makes a third of the mistakes of the first in the spectra that showed the problem, but only a tenth fewer in others that had not been looked at (see [the benchmark](../bench/README.md#the-two-networks)).
 
 To repeat the Geant4 runs you need Geant4 11.4 with its data files, and about an hour with four cores:
 

@@ -312,19 +312,20 @@ What the verdict says of real spectra, none of which was used to train the netwo
 
 | Test | Counts | Names the source | Names something that is not there |
 |---|---|---|---|
-| 39 spectra published by others, not looked at until the network was finished | 1,000 | 43% | 1% |
-| | 3,000 | 77% | 1% |
-| | 10,000 or more | 92% | 4% |
-| The same ones, with the previous network | 10,000 or more | 84% | 20% |
-| 30 others, ours and published, that showed what the simulator lacked | 10,000 or more | 97% | 0.3% |
+| 33 spectra published by others, not looked at until the network was finished | 1,000 | 50% | 2% |
+| | 3,000 | 87% | 4% |
+| | 10,000 or more | 90% | 10% |
+| The same ones, with the previous network | 10,000 or more | 90% | 11% |
+| 69 others, ours and published, that showed what the simulator lacked | 10,000 or more | 93% | 0.6% |
 
-The first group is the one to trust. With your own background, weak samples can also be recognised: thorium or uranium glass that adds 10% to the background is named after an hour in 100% of the repetitions, and thorium in 97% of those of 10 minutes. Radium needs to add about 25%, because less could be the radon of the air.
+The first group is the one to trust. Most of its wrong names come from five spectra, and one of them was published as Sr-90 but also has the lines of thorium and Co-60. With your own background, weak samples can also be recognised: thorium or uranium glass that adds 10% to the background is named after an hour in 99% of the repetitions or more, and thorium in 97% of those of 10 minutes. Radium needs to add about 25%, because less could be the radon of the air.
 
 It still makes mistakes, and these came up again and again in those spectra:
 
-- A strong Ba-133 source is named together with I-123, and one of Co-60, together with something unknown.
-- Weak contamination with Cs-137, in soil or mushrooms, was named together with purified uranium when it was compared with the background.
-- With a background measured in an office, the natural radiation of a mining town looked like a pure beta emitter. Measure the background where you measure the sample.
+- Some thoriated tungsten rods are named together with Am-241, because the X-rays of the tungsten have almost the same energy.
+- A weak radium source was named together with thorium when it was compared with the background, and weak contamination with Cs-137, in soil or mushrooms, sometimes with purified uranium.
+- A strong Cs-137 source in a Radiacode 101 was named together with other fission products.
+- Sr-90 behind 1 cm of plastic is not recognised.
 
 Many classes, such as most medical isotopes, have only been tested with simulated spectra.
 
