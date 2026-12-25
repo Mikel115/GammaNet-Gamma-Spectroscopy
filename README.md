@@ -89,7 +89,7 @@ python main.py
 
 ### Side bar
 
-The button with three lines, in the top left corner, shows and hides the side bar (also Ctrl+B). At the top are the functions of the app: **Gamma spectrum**, [**Regions**](#regions-of-interest), [**Composition**](#composition), [**Time plot**](#time-plot-and-alarm) and [**Spectrogram**](#spectrogram). Below them are the options of the one in use, and at the bottom the settings and the help. The app remembers whether you left it open.
+The button with three lines, in the top left corner, shows and hides the side bar (also Ctrl+B). At the top are the functions of the app: **Gamma spectrum**, [**Regions**](#regions-of-interest), [**Composition**](#composition), [**Activity**](#activity), [**Nuclides**](#nuclides), [**Batch analysis**](#batch-analysis), [**Quality control**](#quality-control), [**Time plot**](#time-plot-and-alarm) and [**Spectrogram**](#spectrogram). Below them are the options of the one in use, and at the bottom the settings and the help. The app remembers whether you left it open.
 
 ### Verdict
 
@@ -140,6 +140,51 @@ If your background is being subtracted, it is subtracted from the areas too, wit
 - **Save as .csv** keeps the table.
 
 It needs your background. The shapes of the sources come from the same simulator as the training of the network, with many materials, thicknesses and shields, and the resolution and small errors of the calibration are fitted too. A sample unlike all of them leaves residuals even if no source is missing, above all if it is strong. The shares are of the counts: they are not activities.
+
+### Activity
+
+![Activity of a sample of radium, with the efficiency calibrated with potassium chloride](docs/activity.png)
+
+**Activity** gives the becquerels of each source, with their error, and the Bq/kg if you write the weight of the sample. The efficiency of the detector depends on the distance and on the container, so each geometry has to be calibrated once with a source of known activity:
+
+1. Load or measure your background, and keep it on.
+2. Measure the known source. Potassium chloride is enough: all of it has 16.6 Bq of K-40 per gram. Fill the container that you will use for the samples and measure for some hours: with 100 g next to the detector there are few counts.
+3. In **Activity**, press **Calibrate**, write a name for the geometry, choose the source and how much there is: grams of potassium chloride or of potassium, or Bq, kBq, nCi or µCi with the date of the certificate.
+4. Measure the samples in the same place, in the same container and filled to the same height.
+
+How the efficiency changes with the energy comes from a simulation of the crystal of your Radiacode, so one source is enough. The farther a line is from those measured, the larger the error that is shown. Other known sources can be added to the same geometry to reduce it.
+
+- **Time to detect** says how long to measure to be able to see an activity that you write, with the same background.
+- A source that is not detected has an upper limit, with “<”. One whose lines are hidden by those of another source has no result.
+- The page warns when the lines of a source do not agree with each other, or when the geometry was calibrated with another detector.
+- In a series, such as those of radium and thorium, the activity is that of the first isotope, and all the others are taken as being in equilibrium with it.
+- Some sources of the neural network do not have a line that can be measured this way, such as Ba-133 and the pure beta emitters.
+
+The method was checked with simulated sources: calibrating with one and measuring another, the typical error was 15-20% from 350 keV up. With Am-241, at 60 keV, it can be more than 50% if the geometry has not been calibrated with a source of low energy. It is an estimate, not the result of a certified laboratory.
+
+### Nuclides
+
+![Lines of Bi-214 over a spectrum of radium](docs/nuclides.png)
+
+The library of the app, with about 50 isotopes and 200 lines. Search by energy or by name, or click on a peak of the spectrum to find what it can be. For the isotope chosen, the page draws its lines and says which ones are in the spectrum, how many counts were expected in each and which ones are **missing**. One line that matches is not enough: an isotope whose other lines are missing is probably not there. It also shows the half-life, where the isotope is usually found and how much is left after some time.
+
+The expected counts come from the simulation of the crystal, without a shield: with one, the lines of low energy may be missing even if the isotope is there.
+
+### Batch analysis
+
+![Table with the analysis of several spectra](docs/batch.png)
+
+Choose several files, or a folder, and every spectrum is analysed: time, counts, excess over the background, sources, peaks and, if there is a [geometry](#activity) for that detector, activities. **Add up the chosen ones** makes a single spectrum with the counts and the time of several measurements of the same sample, where weak lines are seen better. The table can be saved as .csv.
+
+### Quality control
+
+![Control charts of the energy, the resolution and the counts of a source](docs/quality.png)
+
+Control charts, as in a laboratory, to know whether the detector still measures the same. Measure the same source now and then, in the same place, and press **Add the spectrum on screen**. The page follows the energy, the resolution and the counts of its main line, these corrected for the decay of the source. From the sixth measurement, each one is compared with the previous ones:
+
+- farther than 2 sigmas from the mean, it is worth repeating it: one in 20 is, by chance;
+- farther than 3, something has changed: the place of the source, the temperature, the calibration or the detector;
+- seven in a row on the same side of the mean are a slow drift.
 
 ### Scheduled measurement
 
@@ -282,6 +327,11 @@ The main files in `gammanet/`:
 | `verdict.py` | Verdict: joins the network and the peaks |
 | `regions.py`, `regions_page.py` | Fit of the peaks in the regions of interest and their page |
 | `composition.py`, `composition_page.py` | Composition of the spectrum and its page |
+| `activity.py`, `activity_page.py` | Activity of the sources, calibration of the efficiency, and their page |
+| `nuclides.py`, `nuclides_page.py` | Library of isotopes, evidence of each one in the spectrum, and their page |
+| `batch.py`, `batch_page.py` | Analysis of many files, sum of spectra, and their page |
+| `quality.py`, `quality_page.py` | Control charts of a check source, and their page |
+| `widgets.py` | Tables and empty pages that several pages share |
 | `report.py` | PDF report |
 | `theme.py` | Colours of the interface |
 | `spectra.py` | Reading and writing of spectrum files |
