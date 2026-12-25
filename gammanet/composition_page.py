@@ -35,6 +35,7 @@ class Sample:
     serial: str                      # empty if unknown
     labels: list                     # sources of the result
     live: bool                       # it is still being measured
+    measured_at: float | None = None
 
 
 class ShareBar(QWidget):

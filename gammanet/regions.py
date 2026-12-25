@@ -93,10 +93,15 @@ def find_regions(energies, counts, min_snr=3.5, scaled_bg=None, bg_scale=1.0) ->
     return [Region(r.low, min(r.high, end)) for r in regions]
 
 
-def fit_regions(regions, energies, counts, min_snr=3.5, scaled_bg=None, bg_scale=1.0) -> list[RegionFit]:
-    """`counts` is the raw spectrum and `scaled_bg` the background already multiplied by `bg_scale`, or None."""
+def fit_regions(regions, energies, counts, min_snr=3.5, scaled_bg=None, bg_scale=1.0, known=()) -> list[RegionFit]:
+    """
+    `counts` is the raw spectrum and `scaled_bg` the background already multiplied by `bg_scale`, or None. `known`:
+    energies where there has to be a peak too, even if it was not detected apart from its neighbours.
+    """
     found, _, _ = significant_peaks(energies, counts, min_snr, scaled_bg, bg_scale)
-    return [_fit(r, energies, counts, energies[found], scaled_bg, bg_scale) for r in regions]
+    peaks = [float(e) for e in energies[found]]
+    peaks += [k for k in known if all(abs(k - p) > 0.6 * float(fwhm_kev(k)) for p in peaks)]
+    return [_fit(r, energies, counts, sorted(peaks), scaled_bg, bg_scale) for r in regions]
 
 
 def _fit(region, energies, counts, peaks, scaled_bg, bg_scale) -> RegionFit:

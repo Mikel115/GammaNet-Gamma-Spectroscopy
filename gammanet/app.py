@@ -38,6 +38,7 @@ from gammanet.background import (
     rebin, save_background, significant_peaks,
 )
 from gammanet.calibration_dialog import CalibrationDialog
+from gammanet.activity_page import ActivityPage
 from gammanet.composition_page import CompositionPage, Sample
 from gammanet.i18n import LANGUAGES, Texts, label_name, number, set_language, tr
 from gammanet.isotopes import identify_peak, score_isotopes
@@ -945,6 +946,7 @@ class GammaSpecApp(QMainWindow):
         self.settings_page.texts.refresh()
         self.regions_page.retranslate()
         self.composition_page.retranslate()
+        self.activity_page.retranslate()
         self.rate_page.retranslate()
         self.spectrogram_page.retranslate()
         self._update_alarm_strip()
@@ -1412,6 +1414,7 @@ class GammaSpecApp(QMainWindow):
         pg.setConfigOptions(antialias=True)
         self._build_regions_page()
         self._build_composition_page()
+        self._build_activity_page()
         self._build_rate_page()
         self._build_spectrogram_page()
         self._show_function(self.main_page)
@@ -1692,6 +1695,17 @@ class GammaSpecApp(QMainWindow):
             (self.texts.label(QLabel(), "Composition"), (self.btn_composition_open, self.btn_composition_csv)),
         ))
 
+    def _build_activity_page(self):
+        self.activity_page = ActivityPage()
+        self.btn_activity = self.texts.label(self._side_button("activity", leaves_settings=False), "Activity")
+        self.btn_activity_open = self.texts.label(self._side_button("open"), "Open spectrum…")
+        self.btn_activity_open.clicked.connect(self.btn_open.click)
+        self.btn_activity_csv = self.texts.label(self._side_button("save"), "Save as .csv…")
+        self.btn_activity_csv.clicked.connect(self.save_activity)
+        self._add_function(self.btn_activity, self.activity_page, (
+            (self.texts.label(QLabel(), "Activity"), (self.btn_activity_open, self.btn_activity_csv)),
+        ))
+
     def _build_rate_page(self):
         self.rate_page = RatePage(self.settings)
         self.rate_page.changed.connect(self._on_page_setting)
@@ -1964,7 +1978,7 @@ class GammaSpecApp(QMainWindow):
             # The last readings may still be queued: they must not arrive after the file and replace it
             QCoreApplication.sendPostedEvents(None, QEvent.Type.MetaCall.value)
         self._set_status("● Saved spectrum", "ok")
-        if self.current_function not in (self.regions_page, self.composition_page):  # they also show the spectrum
+        if self.current_function not in (self.regions_page, self.composition_page, self.activity_page):  # they also show the spectrum
             self._show_function(self.main_page)
         self.btn_settings.setChecked(False)
 
@@ -2889,24 +2903,39 @@ class GammaSpecApp(QMainWindow):
         self._declutter_labels()
         self._update_analysis_page()
 
-    # --- Regions of interest and composition ---
+    # --- Regions of interest, composition and activity ---
     def _update_analysis_page(self):
         """Give the spectrum on screen to the page of analysis that is in use, if there is one."""
         if self.current_function is self.regions_page:
             self._update_regions()
         elif self.current_function is self.composition_page:
-            self._update_composition()
+            self.composition_page.show_sample(self._sample())
+        elif self.current_function is self.activity_page:
+            self.activity_page.show_sample(self._sample())
 
-    def _update_composition(self):
+    def _sample(self):
+        """The spectrum on screen, or None if there is none."""
         if self.last_counts is None or self.last_energies is None or len(self.last_counts) <= 10:
-            self.composition_page.show_sample(None)
-            return
+            return None
         background = self._get_scaled_background()
-        self.composition_page.show_sample(Sample(
+        return Sample(
             self.last_energies[:-4], self.last_counts[:-4], None if background is None else background[:-4],
             float(self.spin_bg_scale.value()), self.last_duration_s, self.spectrum_origin[0], list(self._identified),
-            self.worker is not None,
-        ))
+            self.worker is not None, self.measured_at,
+        )
+
+    def save_activity(self):
+        title = tr("Save the activities")
+        if not self.activity_page.can_save():
+            QMessageBox.information(self, title, tr("There are no activities to save."))
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, title, f"GammaNet_{datetime.now():%Y-%m-%d_%H-%M-%S}_activity.csv", tr("Table") + " (*.csv)")
+        if path:
+            try:
+                self.activity_page.save_csv(path)
+            except OSError as e:
+                QMessageBox.critical(self, title, str(e))
 
     def save_composition(self):
         title = tr("Save the composition")
