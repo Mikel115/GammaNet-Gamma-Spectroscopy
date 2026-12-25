@@ -1,23 +1,22 @@
 """Regions of interest: the spectrum with its regions, the fit of the one in use, and the table with all the peaks."""
-import math
 from dataclasses import dataclass
 from typing import Callable
 
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QFont, QKeySequence, QShortcut
+from PySide6.QtGui import QFont, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QCheckBox, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QPushButton, QSplitter,
     QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from gammanet.i18n import Texts, number, tr
+from gammanet.plots import faded, graph_plot, residual_plot
 from gammanet.regions import Region, around, find_regions, fit_regions, write_csv
-from gammanet.theme import C_ACCENT, C_AXIS, C_BACKGROUND, C_PEAK, C_SURFACE, C_TEXT_DIM
+from gammanet.theme import C_ACCENT, C_BACKGROUND, C_PEAK, C_TEXT_DIM
 
 POOR_CHI2 = 2.0  # from here, the shape of the fit does not match the data
-GRID = 0.45
 
 
 @dataclass
@@ -33,22 +32,6 @@ class Analysis:
     title: str                         # the verdict...
     level: str                         # ...and how sure it is, in words
     state: str                         # "high", "medium", "low", or empty
-
-
-def _color(name, alpha):
-    color = QColor(name)
-    color.setAlpha(alpha)
-    return color
-
-
-class CountsAxis(pg.AxisItem):
-    """On a logarithmic scale, only 1, 2 and 5 of each decade have a number, or only 1 if there are many decades."""
-
-    def logTickStrings(self, values, scale, spacing):
-        low, high = self.range
-        shown = ("1", "2", "5") if high - low < 2.5 else ("1",)
-        counts = [10 ** value for value in values]
-        return [number(c, max(0, -math.floor(math.log10(c) + 1e-6))) if f"{c:.0e}"[0] in shown else "" for c in counts]
 
 
 class RegionsPage(QWidget):
@@ -102,9 +85,9 @@ class RegionsPage(QWidget):
         header.addWidget(self.lbl_info)
         header.addWidget(self.chk_log)
         top_layout.addLayout(header)
-        self.plot = self._plot()
+        self.plot = graph_plot()
         self.plot.setLimits(xMin=0, xMax=self.MAX_KEV, minXRange=50)
-        self.bg_curve = self.plot.plot(pen=None, brush=pg.mkBrush(_color(C_BACKGROUND, 60)))
+        self.bg_curve = self.plot.plot(pen=None, brush=pg.mkBrush(faded(C_BACKGROUND, 60)))
         self.curve = self.plot.plot(pen=pg.mkPen(C_ACCENT, width=1.6))
         self.curve.setZValue(3)
         self.plot.scene().sigMouseClicked.connect(self._on_click)
@@ -118,12 +101,8 @@ class RegionsPage(QWidget):
         self.lbl_fit = QLabel()
         self.lbl_fit.setObjectName("panelTitle")
         fit_layout.addWidget(self.lbl_fit)
-        self.fit_plot = self._plot()
-        self.residual_plot = self._plot()
-        self.residual_plot.setFixedHeight(92)
-        self.residual_plot.setXLink(self.fit_plot)
-        self.residual_plot.setYRange(-4, 4, padding=0)
-        self.residual_plot.getAxis("left").setTicks([[(v, str(v)) for v in (-3, 0, 3)]])
+        self.fit_plot = graph_plot()
+        self.residual_plot = residual_plot(self.fit_plot)
         self.fit_plot.getAxis("bottom").setStyle(showValues=False)
         for plot in (self.fit_plot, self.residual_plot):
             plot.setMouseEnabled(x=False, y=False)
@@ -131,13 +110,12 @@ class RegionsPage(QWidget):
         line = pg.mkPen(C_PEAK, width=2.2)
         self.continuum_curve = pg.PlotDataItem(pen=pg.mkPen(C_TEXT_DIM, width=1.2, style=Qt.PenStyle.DashLine))
         self.model_curve = pg.PlotDataItem(pen=line)
-        self.fill = pg.FillBetweenItem(self.model_curve, self.continuum_curve, pg.mkBrush(_color(C_PEAK, 40)))
+        self.fill = pg.FillBetweenItem(self.model_curve, self.continuum_curve, pg.mkBrush(faded(C_PEAK, 40)))
         self.fit_plot.addItem(self.fill)
         self.error_bars = pg.ErrorBarItem(x=np.zeros(1), y=np.zeros(1), height=np.zeros(1), pen=pg.mkPen(C_ACCENT, width=1))
         self.points = pg.ScatterPlotItem(size=5, pen=None, brush=pg.mkBrush(C_ACCENT))
         for item in (self.continuum_curve, self.model_curve, self.error_bars, self.points):
             self.fit_plot.addItem(item)
-        self.residual_plot.addItem(pg.InfiniteLine(0, angle=0, pen=pg.mkPen(C_AXIS, width=1)))
         self.residual_points = pg.ScatterPlotItem(size=5, pen=None, brush=pg.mkBrush(C_ACCENT))
         self.residual_plot.addItem(self.residual_points)
         self.texts.bind(lambda text: self.fit_plot.setLabel("left", text, color=C_TEXT_DIM), "Counts")
@@ -250,23 +228,6 @@ class RegionsPage(QWidget):
             shortcut.activated.connect(action)
         self._set_adding(False)
 
-    @staticmethod
-    def _plot():
-        plot = pg.PlotWidget(axisItems={"left": CountsAxis("left")})
-        plot.setBackground(C_SURFACE)
-        plot.setMouseEnabled(x=True, y=False)
-        plot.setMenuEnabled(False)
-        plot.setAcceptDrops(False)  # the window takes the files dropped on it
-        plot.showGrid(x=True, y=True, alpha=GRID)
-        plot.getPlotItem().getViewBox().setBorder(pg.mkPen(C_AXIS))
-        for name in ("bottom", "left"):
-            axis = plot.getAxis(name)
-            axis.enableAutoSIPrefix(False)
-            axis.setPen(pg.mkPen(color=C_AXIS))
-            axis.setTextPen(pg.mkPen(color=C_TEXT_DIM))
-        plot.getAxis("left").setWidth(58)
-        return plot
-
     # --- Data ---
     def show_analysis(self, analysis):
         """New data of the same spectrum or another one. None leaves the page empty."""
@@ -378,9 +339,9 @@ class RegionsPage(QWidget):
         for i, region in enumerate(self.regions):
             selected = i == used
             color = C_PEAK if selected else C_ACCENT
-            brush = pg.mkBrush(_color(color, 45 if selected else 24))
+            brush = pg.mkBrush(faded(color, 45 if selected else 24))
             item = pg.LinearRegionItem((region.low, region.high), movable=selected, brush=brush, hoverBrush=brush,
-                                       pen=pg.mkPen(_color(color, 255 if selected else 90), width=2 if selected else 1),
+                                       pen=pg.mkPen(faded(color, 255 if selected else 90), width=2 if selected else 1),
                                        hoverPen=pg.mkPen(C_PEAK, width=4), swapMode="block")
             item.setZValue(1)
             self.plot.addItem(item, ignoreBounds=True)
