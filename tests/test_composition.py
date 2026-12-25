@@ -95,16 +95,16 @@ class Page(RegionsCase):
         self.assertIn("No spectrum", self.comp.lbl_empty_title.text())
         self.open({RA: 20000}, background=False)
         self.assertIsNone(self.comp.result)
-        self.assertIn("background", self.comp.lbl_empty_title.text())
+        self.assertIn("Background", self.comp.lbl_empty_title.text())
 
     def test_sources_of_the_result_and_of_the_user(self):
         self.open({RA: 20000, TH: 12000})
         self.assertIs(self.window.pages.currentWidget(), self.comp)
-        self.assertEqual(self.names(), ["Ra-226 series", "Th-232 series", "Your background"])
+        self.assertEqual(self.names(), ["Ra-226 series", "Th-232 series", "Background"])
         self.assertFalse(self.comp.btn_remove.isEnabled() or self.comp.btn_auto.isEnabled())
         self.comp.table.selectRow(1)
         self.comp.btn_remove.click()
-        self.assertEqual(self.names(), ["Ra-226 series", "Your background"])
+        self.assertEqual(self.names(), ["Ra-226 series", "Background"])
         self.comp._fill_menu()
         self.assertIn("Th-232 series", [action.text() for action in self.comp.menu.actions()])
         self.assertNotIn("Ra-226 series", [action.text() for action in self.comp.menu.actions()])
@@ -137,7 +137,7 @@ class Page(RegionsCase):
             rows = list(csv.DictReader(f))
         self.assertEqual([row["Detected"] for row in rows], ["yes", "yes"])
         self.window._on_setting_changed("language", "es")
-        self.assertEqual(self.names(), [RA, "Tu fondo"])
+        self.assertEqual(self.names(), [RA, "Fondo"])
 
 
 if __name__ == "__main__":

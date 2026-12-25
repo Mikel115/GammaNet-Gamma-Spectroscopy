@@ -64,6 +64,21 @@ SOURCES = {
                            ((338.3, 0.113), (510.8, 0.081), (727.3, 0.066), (911.2, 0.258), (966.0, 0.208), (860.6, 0.045), (1588.2, 0.032))),
     "Uranio purificado (sin Ra)": Source(1.63e12, ((1001.0, 0.0084, 0.15),), ((92.6, 0.056), (185.7, 0.027), (766.4, 0.0032))),
 }
+# True coincidence summing. When a decay gives several photons at once and two of them reach the crystal, their energies add
+# up and the count leaves the peak. (keV: share of the peak lost, efficiency) of whole decays simulated with Geant4 at 5 mm
+# from the case (training/physics/gnmc.cc, mode "close"), for the crystals of 14 and of 10 mm. The share that is lost grows
+# with the efficiency, so that of any other geometry comes from it. Lines that are not here lose less than 1%
+SUMMING = {
+    "Co-60": ({1173.2: (0.024, 0.0033), 1332.5: (0.022, 0.0027)}, {1173.2: (0.012, 0.0013), 1332.5: (0.011, 0.0010)}),
+    "Na-22": ({1274.5: (0.067, 0.0031)}, {1274.5: (0.038, 0.0012)}),
+    "Cs-134": ({796.5: (0.048, 0.0063)}, {796.5: (0.022, 0.0026)}),
+    "Eu-152": ({121.8: (0.153, 0.105), 344.3: (0.030, 0.029), 1408.0: (0.169, 0.0028)},
+               {121.8: (0.095, 0.064), 344.3: (0.013, 0.0135), 1408.0: (0.132, 0.00072)}),
+    "Serie Ra-226": ({609.3: (0.035, 0.0099), 1764.5: (0.035, 0.0014)}, {609.3: (0.018, 0.0040), 1764.5: (0.018, 0.0006)}),
+    "Serie Th-232": ({583.2: (0.036, 0.030), 2614.5: (0.036, 0.0024)}, {583.2: (0.019, 0.0135), 2614.5: (0.019, 0.00085)}),
+}
+SUMMING["Serie U-238"] = SUMMING["Serie Ra-226"]
+MAX_SUMMING = 0.4                        # nothing is known of geometries that lose more
 MAX_EFFICIENCY = 0.5                     # half of the photons do not even go towards the detector
 POTASSIUM_BQ_PER_G = 31.7                # of K-40 in any natural potassium
 KCL_BQ_PER_G = 0.5245 * POTASSIUM_BQ_PER_G   # potassium chloride
@@ -162,6 +177,7 @@ class Activity:
     limit: float | None      # Bq, the smallest activity that would be detected 95% of the times
     limit_rate: float        # the same in counts per second of its line
     lines: list = field(default_factory=list)       # (Line, its activity, its error without that of the efficiency)
+    summing: float = 0.0     # largest share of a line that was corrected, see SUMMING
 
     @property
     def consistent(self):
@@ -201,16 +217,28 @@ def measure(source, lines, energies, counts, seconds, background=None, bg_scale=
     return out
 
 
+def summing_loss(source, energy, efficiency, crystal) -> float:
+    """Share of the counts of a line that leave its peak because another photon of the same decay arrives with it."""
+    lost, close = SUMMING.get(source, ({}, {}))[min(crystal, 1)].get(energy, (0.0, 1.0))
+    return min(MAX_SUMMING, lost * efficiency / close)
+
+
 def decayed(activity, source, days):
     """Activity `days` after the date of the certificate."""
     return activity * 0.5 ** (days / SOURCES[source].half_life_days)
 
 
-def calibrate(source, activity, activity_error, lines, now=None) -> list[Point]:
+def calibrate(source, activity, activity_error, lines, now=None, crystal=0) -> list[Point]:
     """Points for a geometry, from the lines of a source of `activity` Bq today; `activity_error` is relative."""
     now = time.time() if now is None else now
-    return [Point(source, line.energy, line.rate / (activity * line.intensity), line.rate_error / line.rate, activity_error, line.error, now)
-            for line in lines if line.detected]
+    out = []
+    for line in lines:
+        if line.detected:
+            seen = efficiency = line.rate / (activity * line.intensity)
+            for _ in range(5):   # the loss depends on the efficiency without it
+                efficiency = seen / (1 - summing_loss(source, line.energy, efficiency, crystal))
+            out.append(Point(source, line.energy, efficiency, line.rate_error / line.rate, activity_error, line.error, now))
+    return out
 
 
 def activity(source, geometry, lines) -> Activity | None:
@@ -219,7 +247,8 @@ def activity(source, geometry, lines) -> Activity | None:
         return None
     efficiency, covariance = geometry.efficiency([line.energy for line in lines])
     known = np.array([line.error for line in lines])
-    factor = efficiency * [line.intensity for line in lines]
+    lost = np.array([summing_loss(source, line.energy, e, geometry.crystal) for line, e in zip(lines, efficiency)])
+    factor = efficiency * [line.intensity for line in lines] * (1 - lost)
     values, errors = (np.array([getattr(line, name) for line in lines]) / factor for name in ("rate", "rate_error"))
     limits = np.array([line.limit for line in lines]) / factor * np.exp(np.sqrt(np.diag(covariance) + known ** 2))
     limit, limit_rate = float(limits.min()), lines[int(limits.argmin())].limit
@@ -235,7 +264,8 @@ def activity(source, geometry, lines) -> Activity | None:
     value = float(weights @ v)
     spread = max(1.0, float(((v - value) ** 2 / own).sum() / (len(v) - 1))) if len(v) > 1 else 1.0
     error = math.sqrt(float((weights ** 2 * own).sum()) * spread + float(weights @ shared @ weights) * value ** 2)
-    return Activity(source, value, error, limit, limit_rate, [(lines[i], float(values[i]), float(errors[i])) for i in good])
+    return Activity(source, value, error, limit, limit_rate, [(lines[i], float(values[i]), float(errors[i])) for i in good],
+                    float(lost[good].max()))
 
 
 def time_to_detect(target, measured, seconds):

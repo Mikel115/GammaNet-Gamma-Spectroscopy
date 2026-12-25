@@ -130,7 +130,7 @@ class CompositionPage(QWidget):
         self.residuals.setFixedHeight(132)
         left_layout.addWidget(self.plot, stretch=1)
         left_layout.addWidget(self.residuals)
-        legend = self.texts.label(QLabel(), "Dots: measured. Black line: sum of the parts.")
+        legend = self.texts.label(QLabel(), "Dots: measured spectrum. Black line: sum of the components.")
         legend.setObjectName("dim")
         left_layout.addWidget(legend)
 
@@ -140,12 +140,12 @@ class CompositionPage(QWidget):
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(10)
-        panel = self.texts.label(QLabel(), "Where the counts come from")
+        panel = self.texts.label(QLabel(), "Contribution of each component")
         panel.setObjectName("panelTitle")
         right_layout.addWidget(panel)
         self.bar = ShareBar()
         right_layout.addWidget(self.bar)
-        headers = ("Part", "Share", "cps")
+        headers = ("Component", "Fraction", "cps")
         self.table = QTableWidget(0, len(headers))
         self.table.setObjectName("regionsTable")
         self.table.setHorizontalHeaderLabels(headers)
@@ -170,14 +170,14 @@ class CompositionPage(QWidget):
         self.table.itemSelectionChanged.connect(self._update_buttons)
         right_layout.addWidget(self.table, stretch=1)
         buttons = QHBoxLayout()
-        self.btn_add = self.texts.label(QPushButton(), "Add source")
+        self.btn_add = self.texts.label(QPushButton(), "Add radionuclide")
         self.btn_add.setObjectName("btnPrimary")
         self.menu = QMenu(self.btn_add)
         self.menu.aboutToShow.connect(self._fill_menu)
         self.btn_add.setMenu(self.menu)
         self.btn_remove = self.texts.label(QPushButton(), "Remove")
         self.btn_remove.clicked.connect(self.remove_selected)
-        self.btn_auto = self.texts.label(QPushButton(), "Those of the result")
+        self.btn_auto = self.texts.label(QPushButton(), "Identified ones")
         self.texts.bind(self.btn_auto.setToolTip, "Only the sources that the neural network has identified")
         self.btn_auto.clicked.connect(self.use_result)
         for btn in (self.btn_add, self.btn_remove, self.btn_auto):
@@ -189,8 +189,8 @@ class CompositionPage(QWidget):
         numbers.setVerticalSpacing(0)
         self.values = {}
         for i, (key, name, tip) in enumerate((
-            ("explained", "Explained", "Counts that these parts give at the right energy."),
-            ("resolution", "Resolution at 662 keV", "Of your detector, according to the whole spectrum."),
+            ("explained", "Counts explained", "Fraction of the counts that the model reproduces at their energy."),
+            ("resolution", "Resolution at 662 keV (FWHM)", "Fitted to the whole spectrum."),
         )):
             name_lbl = self.texts.label(QLabel(), name)
             name_lbl.setObjectName("dim")
@@ -205,7 +205,7 @@ class CompositionPage(QWidget):
         self.lbl_left = QLabel()
         self.lbl_left.setWordWrap(True)
         right_layout.addWidget(self.lbl_left)
-        note = self.texts.label(QLabel(), "The shares are of the counts, from 45 keV up. They are not activities.")
+        note = self.texts.label(QLabel(), "Fractions of the counts above 45 keV. They are not activities.")
         note.setObjectName("dim")
         note.setWordWrap(True)
         right_layout.addWidget(note)
@@ -261,16 +261,16 @@ class CompositionPage(QWidget):
             if s is None:
                 title, text = tr("No spectrum yet"), tr("Connect the Radiacode over USB, open a saved spectrum or start a simulation.")
             elif s.background is None:
-                title, text = tr("Your background is missing"), tr(
-                    "To know what the sample adds, measure your background or load it from a file, in Gamma spectrum.")
+                title, text = tr("Background not available"), tr(
+                    "To know what the sample adds, measure your background or load it from a file, in Analysis.")
             else:
                 title, text = tr("Not enough counts yet"), tr("The composition appears when there are some more.")
             self.lbl_empty_title.setText(title)
             self.lbl_empty.setText(text)
             return
         state = "high" if c.explained >= GOOD else "medium" if c.explained >= FAIR else "low"
-        self.lbl_fit.setText({"high": tr("They explain the spectrum"), "medium": tr("They almost explain the spectrum"),
-                              "low": tr("Something is missing")}[state])
+        self.lbl_fit.setText({"high": tr("Acceptable fit"), "medium": tr("Minor residuals"),
+                              "low": tr("Significant residuals")}[state])
         if self.lbl_fit.property("state") != state:
             self.lbl_fit.setProperty("state", state)
             self.lbl_fit.style().unpolish(self.lbl_fit)
@@ -283,10 +283,10 @@ class CompositionPage(QWidget):
         if left:
             places = ", ".join(tr("{energy} keV ({percent}%)", energy=number(energy), percent=number(100 * counts / c.total, 1))
                                for energy, counts in left)
-            self.lbl_left.setText(tr("There are counts left over near {places}. There may be another source, or the sample "
-                                     "is not like the simulated ones.", places=places))
+            self.lbl_left.setText(tr("Excess over the model near {places}: there may be another radionuclide, or a matrix or shield "
+                                     "unlike the simulated ones.", places=places))
         else:
-            self.lbl_left.setText(tr("No peak is left without explanation."))
+            self.lbl_left.setText(tr("No significant residuals."))
 
     def _draw_plot(self):
         c = self.result
@@ -327,7 +327,7 @@ class CompositionPage(QWidget):
             self.table.insertRow(row)
             pixmap = QPixmap(12, 12)
             pixmap.fill(QColor(self._color(part.label)))
-            name = QTableWidgetItem(QIcon(pixmap), label_name(part.label) if part.label else tr("Your background"))
+            name = QTableWidgetItem(QIcon(pixmap), label_name(part.label) if part.label else tr("Background"))
             name.setData(Qt.ItemDataRole.UserRole, part.label)
             name.setToolTip(name.text())
             if part.counts > LIMIT_SIGMA * part.error or not part.label:
@@ -382,9 +382,9 @@ class CompositionPage(QWidget):
         c, seconds = self.result, self.sample.live_time_s
         with open(path, "w", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)
-            writer.writerow(["Part", "Counts", "Counts error", "Share (%)", "Cps", "Detected"])
+            writer.writerow(["Component", "Counts", "Counts error", "Share (%)", "Cps", "Detected"])
             for part in c.parts + [c.background]:
-                writer.writerow([label_name(part.label) if part.label else tr("Your background"), f"{part.counts:.1f}", f"{part.error:.1f}",
+                writer.writerow([label_name(part.label) if part.label else tr("Background"), f"{part.counts:.1f}", f"{part.error:.1f}",
                                  f"{100 * part.counts / c.total:.2f}", f"{part.counts / seconds:.4f}" if seconds else "",
                                  "yes" if part.detected else "no"])
 

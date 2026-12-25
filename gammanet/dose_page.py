@@ -72,8 +72,8 @@ class DosePage(QWidget):
             item.setZValue(5)
         self.texts.bind(lambda text: self.plot.setLabel("left", text, color=C_TEXT_DIM), "Dose rate (µSv/h)")
         left.addWidget(self.plot, stretch=1)
-        left.addWidget(self._title("What each material takes off"))
-        self.table = make_table((("Material", 0), ("Takes off half", 130), ("Leaves a tenth", 130), ("For the target", 130), ("Weight of a wall", 150)), self.texts)
+        left.addWidget(self._title("Attenuation by material"))
+        self.table = make_table((("Material", 0), ("Half-value layer", 130), ("Tenth-value layer", 130), ("For the target", 130), ("Areal density", 150)), self.texts)
         self.table.setFixedHeight(345)
         self.table.itemSelectionChanged.connect(self._on_row)
         left.addWidget(self.table)
@@ -106,11 +106,11 @@ class DosePage(QWidget):
             form.addWidget(self.texts.label(QLabel(), name), row, 0)
             (form.addLayout if isinstance(field, QHBoxLayout) else form.addWidget)(field, row, 1)
         side.addLayout(form)
-        self.btn_measured = self.texts.label(QPushButton(), "Use the activity of the spectrum")
+        self.btn_measured = self.texts.label(QPushButton(), "Use the measured activity")
         self.btn_measured.clicked.connect(self._use_measured)
         side.addWidget(self.btn_measured)
         side.addSpacing(6)
-        side.addWidget(self._title("Dose rate"))
+        side.addWidget(self._title("Ambient dose equivalent rate, H*(10)"))
         self.lbl_rate = QLabel(objectName="regionsTitle")
         side.addWidget(self.lbl_rate)
         self.lbl_thick = self.texts.label(QLabel(wordWrap=True), "The shield does not fit: it is thicker than the distance.")
@@ -119,8 +119,8 @@ class DosePage(QWidget):
         facts, self.values = QGridLayout(), {}
         facts.setColumnStretch(1, 1)
         facts.setVerticalSpacing(7)
-        for row, (key, name) in enumerate((("without", "Without the shield"), ("through", "Gets through"),
-                                           ("natural", "Compared with the natural one"), ("limit", "Time to get 1 mSv"))):
+        for row, (key, name) in enumerate((("without", "Unshielded"), ("through", "Transmission"),
+                                           ("natural", "Relative to the natural background"), ("limit", "Time to reach 1 mSv"))):
             label = self.texts.label(QLabel(), name)
             label.setObjectName("dim")
             self.values[key] = QLabel()
@@ -223,7 +223,7 @@ class DosePage(QWidget):
         apart = abs(target - BACKGROUND) > 1e-9
         for line, label, value, text, shown in (
                 (self.target_line, self.lbl_target, target, tr("Target"), True),
-                (self.natural_line, self.lbl_natural, BACKGROUND, tr("Usual natural one"), apart)):
+                (self.natural_line, self.lbl_natural, BACKGROUND, tr("Typical natural background"), apart)):
             y = math.log10(value)
             shown = shown and low - margin < y < high + margin
             line.setVisible(shown)

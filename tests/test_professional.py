@@ -140,7 +140,7 @@ class Pages(RegionsCase):
         self.assertIs(self.window.pages.currentWidget(), page)
         page.search.setText("609")
         self.assertEqual(page.isotope, "Bi-214")
-        self.assertIn("lines that should be seen", page.lbl_state.text())
+        self.assertIn("detectable lines", page.lbl_state.text())
         self.assertIn("19.9 min", page.lbl_facts.text())
         page.search.setText("tl-208")          # also in the first row
         self.assertEqual(page.isotope, "Tl-208")
@@ -170,9 +170,9 @@ class Pages(RegionsCase):
         page.table.selectRow(0)
         with mock.patch("gammanet.quality_page.QMessageBox.question", return_value=C.app.QMessageBox.StandardButton.Yes):
             page.btn_remove.click()
-        self.assertIn("like the previous ones", page.lbl_state.text())
+        self.assertIn("In control", page.lbl_state.text())
         self.window._on_setting_changed("language", "es")
-        self.assertIn("como las anteriores", page.lbl_state.text())
+        self.assertIn("Bajo control", page.lbl_state.text())
         for text in ("", '{"checks": [3, {"serial": "x"}]}'):
             with open(os.path.join(self.folder, "quality.json"), "w", encoding="utf-8") as f:
                 f.write(text)
@@ -210,7 +210,7 @@ class Pages(RegionsCase):
         page.table.selectAll()
         page.btn_sum.click()
         self.assertEqual(self.window.last_duration_s, 6000.0)
-        self.assertIs(self.window.pages.currentWidget(), self.window.main_page)
+        self.assertIs(self.window.pages.currentWidget(), self.window.summary_page)
         page.table.selectRow(0)
         page.btn_remove.click()
         self.assertEqual((len(page.results), page.table.rowCount()), (1, 1))

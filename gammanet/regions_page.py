@@ -135,7 +135,7 @@ class RegionsPage(QWidget):
         details_layout.setRowMinimumHeight(0, 30)
         self.values = {}
         for i, (key, name, tip) in enumerate((
-            ("center", "Center", "Energy of the top of the peak, with the calibration in use."),
+            ("center", "Centroid", "Energy of the centroid of the photopeak, with the calibration in use."),
             ("fwhm", "Width (FWHM)", "Width of the peak at half its height."),
             ("resolution", "Resolution", "Width divided by the energy. The smaller, the better the detector separates peaks."),
             ("area", "Net area", "Counts of the peak above the continuum, which is the dashed line."),
@@ -163,13 +163,13 @@ class RegionsPage(QWidget):
         title = self.texts.label(QLabel(), "Peaks of the regions")
         title.setObjectName("panelTitle")
         table_layout.addWidget(title)
-        headers = ("", "Line", "Center (keV)", "FWHM", "Net area", "cps")
+        headers = ("", "Line", "Centroid (keV)", "FWHM", "Net area", "cps")
         self.table = QTableWidget(0, len(headers))
         self.table.setObjectName("regionsTable")
         self.table.setHorizontalHeaderLabels(headers)
         head = self.table.horizontalHeader()
         head.setHighlightSections(False)
-        for col, (text, width) in enumerate(zip(headers, (34, 0, 88, 60, 108, 66))):
+        for col, (text, width) in enumerate(zip(headers, (34, 0, 112, 60, 108, 66))):
             item = self.table.horizontalHeaderItem(col)
             if text:
                 self.texts.bind(item.setText, text)
@@ -197,7 +197,7 @@ class RegionsPage(QWidget):
         self.btn_add.clicked.connect(lambda: self._set_adding(not self.adding))
         self.btn_remove = self.texts.label(QPushButton(), "Remove")
         self.btn_remove.clicked.connect(self.remove_current)
-        self.btn_find = self.texts.label(QPushButton(), "Find automatically")
+        self.btn_find = self.texts.label(QPushButton(), "Automatic peak search")
         self.texts.bind(self.btn_find.setToolTip, "One region for each detected peak, instead of yours")
         self.btn_find.clicked.connect(self.find_automatically)
         for btn in (self.btn_add, self.btn_remove, self.btn_find):
@@ -373,7 +373,7 @@ class RegionsPage(QWidget):
             fit = self.fits[i]
             peak = fit.peaks[j] if j is not None else None
         n = str(self.current + 1)
-        self.lbl_fit.setText(tr("Fit of peak {n}", n=n) if self.rows else tr("Fit of the peak"))
+        self.lbl_fit.setText(tr("Fit of photopeak {n}", n=n) if self.rows else tr("Photopeak fit"))
         nothing = np.zeros(0)
         if fit is None or fit.net is None:
             self.points.setData([], [])

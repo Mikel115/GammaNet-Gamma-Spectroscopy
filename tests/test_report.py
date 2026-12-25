@@ -70,17 +70,17 @@ class ReportTest(RegionsCase):
             self.window.btn_regions.click()
             self.window.activity_page.spin_mass.setValue(100.0)
             texts = self.save()
-            for text in ("Activity", "Composition", "Lines of the isotopes of the result", "Ra-226 series", "Your background", "Pb-214", "Seen"):
+            for text in ("Activity", "Composition", "Gamma lines of the identified radionuclides", "Ra-226 series", "Background", "Pb-214", "Detected"):
                 self.assertIn(text, texts)
             self.assertTrue(any("kBq" in t for t in texts))   # per kg
             texts = self.save(analysis=False)
-            for text in ("Activity", "Composition", "Lines of the isotopes of the result"):
+            for text in ("Activity", "Composition", "Gamma lines of the identified radionuclides"):
                 self.assertNotIn(text, texts)
         self.window._show_spectrum(file_spectrum({"Serie Ra-226": 3000}, background=False))
         texts = self.save()   # without background there is neither activity nor composition
         self.assertNotIn("Composition", texts)
         self.assertNotIn("Activity", texts)
-        self.assertIn("Lines of the isotopes of the result", texts)
+        self.assertIn("Gamma lines of the identified radionuclides", texts)
 
     def test_long_notes_take_more_pages(self):
         self.start()

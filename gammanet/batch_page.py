@@ -52,7 +52,7 @@ class BatchPage(QWidget):
         header.addWidget(self.lbl_progress)
         header.addStretch()
         layout.addLayout(header)
-        self.table = make_table((("Spectrum", 160), ("Measured", 146), ("Time", 66), ("Cps", 70), ("Over background", 112), ("Result", 0),
+        self.table = make_table((("Spectrum", 160), ("Measured", 146), ("Time", 66), ("Cps", 70), ("Over background", 124), ("Result", 0),
                                  ("Activity", 190), ("Peaks (keV)", 0)), self.texts)
         self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.table.setSelectionMode(self.table.SelectionMode.ExtendedSelection)
@@ -126,7 +126,7 @@ class BatchPage(QWidget):
     # --- Table ---
     def _show(self):
         self.stack.setCurrentIndex(1 if self.results or self._queue or self.problems else 0)
-        self.empty.show_text(tr("Many spectra at once"), tr(
+        self.empty.show_text(tr("Batch analysis of spectra"), tr(
             "Choose several files, or a folder, and GammaNet identifies the sources of each one, with its peaks and its activity, in a single table."))
         if self._queue:
             text = tr("Analysing {n} of {total}…", n=self._total - len(self._queue) + 1, total=self._total)
