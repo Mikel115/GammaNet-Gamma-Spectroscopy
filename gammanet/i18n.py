@@ -34,10 +34,11 @@ def label_name(label: str) -> str:
 
 
 class Texts:
-    """Fixed texts of a window, so they can be set again when the language changes."""
+    """Fixed texts and colours of a window, so they can be set again when the language or the theme changes."""
 
     def __init__(self):
         self._bound = []
+        self._painted = []
 
     def bind(self, setter, text: str):
         """Call `setter` with the translated text, now and on every refresh."""
@@ -49,7 +50,14 @@ class Texts:
         self.bind(widget.setText, text)
         return widget
 
+    def paint(self, function):
+        """Call `function`, which sets the colours of something, now and on every refresh."""
+        self._painted.append(function)
+        function()
+
     def refresh(self):
+        for function in self._painted:
+            function()
         for setter, text in self._bound:
             setter(tr(text))
 
@@ -562,6 +570,7 @@ ES = {
     "Composition": "Composición",
     "Counts per keV": "Cuentas por keV",
     "Dots: measured spectrum. Black line: sum of the components.": "Puntos: espectro medido. Línea negra: suma de los componentes.",
+    "Dots: measured spectrum. White line: sum of the components.": "Puntos: espectro medido. Línea blanca: suma de los componentes.",
     "Contribution of each component": "Contribución de cada componente",
     "Component": "Componente",
     "Add radionuclide": "Añadir radionucleido",
@@ -831,6 +840,8 @@ ES = {
     "This page dates thorium from Th-228 / Ra-228 and estimates the enrichment of uranium without radium from U-235 / U-238.": "Esta página data el torio con la relación Th-228 / Ra-228 y estima el enriquecimiento del uranio sin radio con U-235 / U-238.",
     "The ratio is calculated when there are more counts above the background.": "La relación se calcula cuando hay más cuentas por encima del fondo.",
     "Corrected for true coincidence summing: up to {percent}%.": "Con corrección por suma en coincidencia: hasta el {percent}%.",
+    "Switch to dark mode": "Cambiar al modo oscuro",
+    "Switch to light mode": "Cambiar al modo claro",
     "PDF report…": "Informe PDF…",
     "PDF report": "Informe PDF",
     "There is no spectrum for the report.": "No hay ningún espectro para el informe.",

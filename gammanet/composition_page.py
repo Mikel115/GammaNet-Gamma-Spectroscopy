@@ -16,9 +16,9 @@ from gammanet.composition import Shapes
 from gammanet.i18n import Texts, label_name, number, tr
 from gammanet.paths import SHAPES_PATH
 from gammanet.plots import faded, graph_plot, residual_plot
-from gammanet.theme import C_ACCENT, C_BACKGROUND, C_RAISED, C_TEXT, C_TEXT_DIM
+from gammanet import theme
 
-COLORS = ("#d4541a", "#2f6fb0", "#7a3e9d", "#a87900", "#b8336a", "#4b7f1f")   # of the sources, in the order they are added
+MAX_SOURCES = len(theme.C_SOURCES)     # each one has its colour
 LIMIT_SIGMA = 1.645   # below this many times its error, only the most that there can be is shown
 LIVE_S = 2.0          # at least, between two fits of a measurement
 GOOD, FAIR = 0.97, 0.93   # explained counts
@@ -57,7 +57,7 @@ class ShareBar(QWidget):
 
     def paintEvent(self, _):
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor(C_RAISED))
+        painter.fillRect(self.rect(), QColor(theme.C_RAISED))
         total = max(1.0, sum(share for _, share in self.shares))
         x = 0.0
         for color, share in self.shares:
@@ -110,27 +110,31 @@ class CompositionPage(QWidget):
         header.addStretch()
         header.addWidget(self.chk_log)
         left_layout.addLayout(header)
-        self.plot = graph_plot()
+        self.plot = graph_plot(self.texts)
         self.plot.hideButtons()
         self.plot.getAxis("bottom").setStyle(showValues=False)
         self.plot.setLimits(xMin=0, xMax=3000, minXRange=50)
-        self.bg_curve = self.plot.plot(pen=pg.mkPen(C_BACKGROUND, width=1.2), brush=pg.mkBrush(faded(C_BACKGROUND, 60)))
-        self.model_curve = self.plot.plot(pen=pg.mkPen(C_TEXT, width=1.6))
-        self.points = pg.ScatterPlotItem(size=5, pen=None, brush=pg.mkBrush(C_ACCENT))
+        self.bg_curve = self.plot.plot()
+        self.model_curve = self.plot.plot()
+        self.points = pg.ScatterPlotItem(size=5, pen=None)
         self.model_curve.setZValue(3)
         self.points.setZValue(4)
         self.plot.addItem(self.points)
-        self.residuals = residual_plot(self.plot)
+        self.residuals = residual_plot(self.plot, self.texts)
         self.residuals.setMouseEnabled(x=False, y=False)
-        self.residual_points = pg.ScatterPlotItem(size=5, pen=None, brush=pg.mkBrush(C_ACCENT))
+        self.residual_points = pg.ScatterPlotItem(size=5, pen=None)
         self.residuals.addItem(self.residual_points)
-        self.texts.bind(lambda text: self.plot.setLabel("left", text, color=C_TEXT_DIM), "Counts per keV")
-        self.texts.bind(lambda text: self.residuals.setLabel("left", text, color=C_TEXT_DIM), "Residuals (σ)")
-        self.texts.bind(lambda text: self.residuals.setLabel("bottom", text, color=C_TEXT_DIM), "Energy (keV)")
+        self.texts.paint(self._paint)
+        self.texts.bind(lambda text: self.plot.setLabel("left", text, color=theme.C_TEXT_DIM), "Counts per keV")
+        self.texts.bind(lambda text: self.residuals.setLabel("left", text, color=theme.C_TEXT_DIM), "Residuals (σ)")
+        self.texts.bind(lambda text: self.residuals.setLabel("bottom", text, color=theme.C_TEXT_DIM), "Energy (keV)")
         self.residuals.setFixedHeight(132)
         left_layout.addWidget(self.plot, stretch=1)
         left_layout.addWidget(self.residuals)
-        legend = self.texts.label(QLabel(), "Dots: measured spectrum. Black line: sum of the components.")
+        legend = QLabel()
+        self.texts.paint(lambda: legend.setText(
+            tr("Dots: measured spectrum. White line: sum of the components.") if theme.is_dark
+            else tr("Dots: measured spectrum. Black line: sum of the components.")))
         legend.setObjectName("dim")
         left_layout.addWidget(legend)
 
@@ -224,6 +228,13 @@ class CompositionPage(QWidget):
         layout.addWidget(self.stack)
         self._draw()
 
+    def _paint(self):
+        self.bg_curve.setPen(pg.mkPen(theme.C_BACKGROUND, width=1.2))
+        self.bg_curve.setBrush(pg.mkBrush(faded(theme.C_BACKGROUND, 60)))
+        self.model_curve.setPen(pg.mkPen(theme.C_TEXT, width=1.6))
+        for points in (self.points, self.residual_points):
+            points.setBrush(pg.mkBrush(theme.C_ACCENT))
+
     # --- Data ---
     def show_sample(self, sample):
         """New data of the same spectrum or another one. None leaves the page empty."""
@@ -252,7 +263,7 @@ class CompositionPage(QWidget):
         self._draw()
 
     def _color(self, label):
-        return COLORS[self.labels.index(label) % len(COLORS)] if label else C_BACKGROUND
+        return theme.C_SOURCES[self.labels.index(label) % MAX_SOURCES] if label else theme.C_BACKGROUND
 
     def _draw(self):
         c, s = self.result, self.sample
@@ -355,7 +366,7 @@ class CompositionPage(QWidget):
     def _update_buttons(self):
         self.btn_remove.setEnabled(bool(self._selected()))
         self.btn_auto.setEnabled(not self.automatic)
-        self.btn_add.setEnabled(len(self.labels) < len(COLORS))
+        self.btn_add.setEnabled(len(self.labels) < MAX_SOURCES)
 
     def _fill_menu(self):
         self.menu.clear()

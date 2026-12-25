@@ -6,14 +6,12 @@ import pyqtgraph as pg
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QLabel, QStackedWidget, QVBoxLayout, QWidget
 
-from gammanet import ratios as rat
+from gammanet import ratios as rat, theme
 from gammanet.composition import Shapes
-from gammanet.composition_page import COLORS
 from gammanet.i18n import Texts, number, tr
 from gammanet.paths import RATIOS_PATH, SHAPES_PATH
 from gammanet.plots import StackPlot, faded, graph_plot, last_kev, legend, lighter
 from gammanet.summary_page import Facts, restyle
-from gammanet.theme import C_ACCENT, C_BACKGROUND, C_TEXT_DIM
 from gammanet.widgets import EmptyPage, dim_label
 
 LIVE_S = 15.0           # between two fits of a live measurement, at least
@@ -84,20 +82,21 @@ class RatiosPage(QWidget):
         inside.addWidget(self.lbl_state)
         inside.addWidget(self.lbl_text)
         side.addWidget(self.box)
-        self.curve = graph_plot()
+        self.curve = graph_plot(self.texts)
         self.curve.hideButtons()
         self.curve.setMouseEnabled(x=False, y=False)
         self.curve.setFixedHeight(210)
         years = np.arange(0.4, CURVE_YEARS, 0.1)
-        self.band = pg.LinearRegionItem(orientation="horizontal", movable=False, brush=pg.mkBrush(faded(C_ACCENT, 45)), pen=pg.mkPen(None))
+        self.band = pg.LinearRegionItem(orientation="horizontal", movable=False, pen=pg.mkPen(None))
         self.curve.addItem(self.band)
-        self.curve.plot(years, rat.thorium_ratio(years), pen=pg.mkPen(COLORS[1], width=2))
-        self.level = pg.InfiniteLine(angle=0, pen=pg.mkPen(C_ACCENT, width=1.6))
+        self.model = self.curve.plot(years, rat.thorium_ratio(years))
+        self.level = pg.InfiniteLine(angle=0)
         self.curve.addItem(self.level)
+        self.texts.paint(self._paint)
         self.curve.setXRange(0, CURVE_YEARS, padding=0)
         self.curve.setYRange(0, 2.2, padding=0)
-        self.texts.bind(lambda text: self.curve.setLabel("bottom", text, color=C_TEXT_DIM), "Years since the purification")
-        self.texts.bind(lambda text: self.curve.setLabel("left", text, color=C_TEXT_DIM), "Th-228 / Ra-228")
+        self.texts.bind(lambda text: self.curve.setLabel("bottom", text, color=theme.C_TEXT_DIM), "Years since the purification")
+        self.texts.bind(lambda text: self.curve.setLabel("left", text, color=theme.C_TEXT_DIM), "Th-228 / Ra-228")
         side.addWidget(self.curve)
         side.addStretch()
         self.lbl_note = dim_label()
@@ -116,6 +115,11 @@ class RatiosPage(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(self.stack)
         self._draw()
+
+    def _paint(self):
+        self.band.setBrush(pg.mkBrush(faded(theme.C_ACCENT, 45)))
+        self.model.setPen(pg.mkPen(theme.C_SOURCES[1], width=2))
+        self.level.setPen(pg.mkPen(theme.C_ACCENT, width=1.6))
 
     # --- Data ---
     @property
@@ -164,7 +168,7 @@ class RatiosPage(QWidget):
         if r is None:
             self.empty.show_text(*self._what_it_needs())
             return
-        colors = [lighter(C_BACKGROUND, 0.6), lighter(C_BACKGROUND, 0.2), lighter(COLORS[0]), lighter(COLORS[1])]
+        colors = [lighter(theme.C_BACKGROUND, 0.6), lighter(theme.C_BACKGROUND, 0.2), lighter(theme.C_SOURCES[0]), lighter(theme.C_SOURCES[1])]
         names = [tr("Background"), tr("Other radionuclides"), *NAMES[r.kind]]
         parts = [part for part in zip((r.background, r.others, r.first, r.second), colors, names) if part[0].any()]
         self.graph.show_parts(r.edges, r.counts, [part[:2] for part in parts], last_kev(s.energies, s.counts), r.residuals)

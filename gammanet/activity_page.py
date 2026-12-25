@@ -12,10 +12,9 @@ from PySide6.QtWidgets import (
     QLabel, QMenu, QMessageBox, QPushButton, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from gammanet import activity as act
+from gammanet import activity as act, theme
 from gammanet.i18n import Texts, label_name, number, tr
 from gammanet.plots import faded, graph_plot
-from gammanet.theme import C_ACCENT, C_TEXT, C_TEXT_DIM
 from gammanet.widgets import EmptyPage, dim_label, make_table, set_row
 
 LIVE_S = 2.0              # at least, between two calculations of a measurement
@@ -207,20 +206,22 @@ class ActivityPage(QWidget):
         title = self.texts.label(QLabel(), "Activity")
         title.setObjectName("regionsTitle")
         left_layout.addWidget(title)
-        self.plot = graph_plot()
+        self.plot = graph_plot(self.texts)
         self.plot.hideButtons()
         self.plot.setMouseEnabled(x=False, y=False)
         self.plot.setLogMode(x=False, y=True)
         edge = pg.mkPen(None)
         self.low, self.high = self.plot.plot(pen=edge), self.plot.plot(pen=edge)
-        self.plot.addItem(pg.FillBetweenItem(self.low, self.high, brush=pg.mkBrush(faded(C_ACCENT, 38))))
-        self.curve = self.plot.plot(pen=pg.mkPen(C_ACCENT, width=2))
-        self.bars = pg.ErrorBarItem(x=np.zeros(1), y=np.zeros(1), height=np.zeros(1), beam=14, pen=pg.mkPen(C_TEXT, width=1.4))
-        self.points = pg.ScatterPlotItem(size=9, pen=None, brush=pg.mkBrush(C_TEXT))
+        self.band = pg.FillBetweenItem(self.low, self.high)
+        self.plot.addItem(self.band)
+        self.curve = self.plot.plot()
+        self.bars = pg.ErrorBarItem(x=np.zeros(1), y=np.zeros(1), height=np.zeros(1), beam=14)
+        self.points = pg.ScatterPlotItem(size=9, pen=None)
         self.plot.addItem(self.bars)
         self.plot.addItem(self.points)
-        self.texts.bind(lambda text: self.plot.setLabel("left", text, color=C_TEXT_DIM), "Efficiency (%)")
-        self.texts.bind(lambda text: self.plot.setLabel("bottom", text, color=C_TEXT_DIM), "Energy (keV)")
+        self.texts.paint(self._paint)
+        self.texts.bind(lambda text: self.plot.setLabel("left", text, color=theme.C_TEXT_DIM), "Efficiency (%)")
+        self.texts.bind(lambda text: self.plot.setLabel("bottom", text, color=theme.C_TEXT_DIM), "Energy (keV)")
         left_layout.addWidget(self.plot, stretch=1)
         left_layout.addWidget(self.texts.label(
             dim_label(), "Dots: measured with your reference sources. Line and band: efficiency at the other energies, and its error."))
@@ -317,6 +318,12 @@ class ActivityPage(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.stack)
+
+    def _paint(self):
+        self.band.setBrush(pg.mkBrush(faded(theme.C_ACCENT, 38)))
+        self.curve.setPen(pg.mkPen(theme.C_ACCENT, width=2))
+        self.bars.setOpts(pen=pg.mkPen(theme.C_TEXT, width=1.4))
+        self.points.setBrush(pg.mkBrush(theme.C_TEXT))
 
     # --- Data ---
     def _ready(self):

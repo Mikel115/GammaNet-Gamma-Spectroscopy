@@ -11,7 +11,7 @@ from gammanet.dose import BACKGROUND, LEAST, PUBLIC_LIMIT, Shields
 from gammanet.i18n import Texts, label_name, number, tr
 from gammanet.paths import SHIELDS_PATH
 from gammanet.plots import graph_plot
-from gammanet.theme import C_ACCENT, C_AXIS, C_BACKGROUND, C_PEAK, C_TEXT_DIM
+from gammanet import theme
 from gammanet.widgets import dim_label, make_table, set_row
 
 UNITS = (("Bq", 1.0), ("kBq", 1e3), ("MBq", 1e6), ("nCi", 37.0), ("µCi", 3.7e4), ("mCi", 3.7e7))
@@ -58,19 +58,20 @@ class DosePage(QWidget):
         left = QVBoxLayout()
         self.lbl_title = QLabel(objectName="regionsTitle")
         left.addWidget(self.lbl_title)
-        self.plot = graph_plot()
+        self.plot = graph_plot(self.texts)
         self.plot.hideButtons()
         self.plot.setMouseEnabled(x=False, y=False)
         self.plot.setLogMode(x=False, y=True)
-        self.curve = self.plot.plot(pen=pg.mkPen(C_ACCENT, width=2))
-        self.target_line = pg.InfiniteLine(angle=0, pen=pg.mkPen(C_PEAK, width=2, style=Qt.PenStyle.DashLine))
-        self.natural_line = pg.InfiniteLine(angle=0, pen=pg.mkPen(C_BACKGROUND, width=2, style=Qt.PenStyle.DotLine))
-        self.marker = pg.ScatterPlotItem(size=11, brush=pg.mkBrush(C_PEAK), pen=pg.mkPen("w", width=1.5))
-        self.lbl_target, self.lbl_natural = pg.TextItem(color=C_PEAK, anchor=(1, 1)), pg.TextItem(color=C_TEXT_DIM, anchor=(1, 0))
+        self.curve = self.plot.plot()
+        self.target_line = pg.InfiniteLine(angle=0)
+        self.natural_line = pg.InfiniteLine(angle=0)
+        self.marker = pg.ScatterPlotItem(size=11)
+        self.lbl_target, self.lbl_natural = pg.TextItem(anchor=(1, 1)), pg.TextItem(anchor=(1, 0))
         for item in (self.target_line, self.natural_line, self.marker, self.lbl_target, self.lbl_natural):
             self.plot.addItem(item, ignoreBounds=True)
             item.setZValue(5)
-        self.texts.bind(lambda text: self.plot.setLabel("left", text, color=C_TEXT_DIM), "Dose rate (µSv/h)")
+        self.texts.paint(self._paint)
+        self.texts.bind(lambda text: self.plot.setLabel("left", text, color=theme.C_TEXT_DIM), "Dose rate (µSv/h)")
         left.addWidget(self.plot, stretch=1)
         left.addWidget(self._title("Attenuation by material"))
         self.table = make_table((("Material", 0), ("Half-value layer", 130), ("Tenth-value layer", 130), ("For the target", 130), ("Areal density", 150)), self.texts)
@@ -114,7 +115,7 @@ class DosePage(QWidget):
         self.lbl_rate = QLabel(objectName="regionsTitle")
         side.addWidget(self.lbl_rate)
         self.lbl_thick = self.texts.label(QLabel(wordWrap=True), "The shield does not fit: it is thicker than the distance.")
-        self.lbl_thick.setStyleSheet(f"color: {C_PEAK};")
+        self.texts.paint(lambda: self.lbl_thick.setStyleSheet(f"color: {theme.C_PEAK};"))
         side.addWidget(self.lbl_thick)
         facts, self.values = QGridLayout(), {}
         facts.setColumnStretch(1, 1)
@@ -147,6 +148,15 @@ class DosePage(QWidget):
         label = self.texts.label(QLabel(), text)
         label.setObjectName("panelTitle")
         return label
+
+    def _paint(self):
+        self.curve.setPen(pg.mkPen(theme.C_ACCENT, width=2))
+        self.target_line.setPen(pg.mkPen(theme.C_PEAK, width=2, style=Qt.PenStyle.DashLine))
+        self.natural_line.setPen(pg.mkPen(theme.C_BACKGROUND, width=2, style=Qt.PenStyle.DotLine))
+        self.marker.setBrush(pg.mkBrush(theme.C_PEAK))
+        self.marker.setPen(pg.mkPen(theme.C_SURFACE, width=1.5))
+        self.lbl_target.setColor(theme.C_PEAK)
+        self.lbl_natural.setColor(theme.C_TEXT_DIM)
 
     # --- Data ---
     def show_activities(self, activities):
@@ -219,7 +229,7 @@ class DosePage(QWidget):
         margin = 0.06 * (high - low) + 0.05
         self.plot.setXRange(0, longest / unit, padding=0.01)
         self.plot.setYRange(low - margin, high + margin, padding=0)
-        self.plot.setLabel("bottom", f"{tr('Thickness')} ({name})", color=C_TEXT_DIM)
+        self.plot.setLabel("bottom", f"{tr('Thickness')} ({name})", color=theme.C_TEXT_DIM)
         apart = abs(target - BACKGROUND) > 1e-9
         for line, label, value, text, shown in (
                 (self.target_line, self.lbl_target, target, tr("Target"), True),

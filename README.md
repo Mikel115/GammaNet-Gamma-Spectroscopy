@@ -38,6 +38,7 @@ GammaNet is a desktop application that reads the gamma spectrum of a Radiacode o
 - Remembers your own background for each Radiacode and subtracts it, scaled by time. It can be measured in the app or loaded from a file.
 - Recalibrates the energy with Th-232, Ra-226, K-40, Cs-137, Co-60, Eu-152 or Na-22 sources.
 - Tells you when there is a new version and, on Windows, installs it.
+- Has a light and a dark mode.
 - Is available in English and Spanish.
 
 ## Download for Windows
@@ -95,6 +96,8 @@ python main.py
 ### Side bar
 
 The button with three lines, in the top left corner, shows and hides the side bar (also Ctrl+B). At the top are the functions of the app: [**Analysis**](#analysis), **Spectrum and acquisition** (the live spectrum, with its peaks and candidates), [**Regions**](#regions-of-interest), [**Composition**](#composition), [**Activity**](#activity), [**Nuclides**](#nuclides), [**Isotope ratios**](#isotope-ratios), [**Shielding and dose**](#shielding-and-dose), [**Batch analysis**](#batch-analysis), [**Quality control**](#quality-control), [**Time plot**](#time-plot-and-alarm) and [**Spectrogram**](#spectrogram). Below them are the options of the one in use, and at the bottom the settings and the help. The app remembers whether you left it open.
+
+The switch in the top right corner changes between the light mode, with a sun in its circle, and the dark one, with a moon. The measurement does not stop, and the app remembers the last one used. The PDF reports are always light, to be printed.
 
 ### Analysis
 
@@ -378,7 +381,7 @@ The main files in `gammanet/`:
 | `quality.py`, `quality_page.py` | Control charts of a check source, and their page |
 | `widgets.py` | Tables and empty pages that several pages share |
 | `report.py` | PDF report |
-| `theme.py` | Colours of the interface |
+| `theme.py`, `theme_switch.py` | Colours of the light and the dark mode, and the switch between them |
 | `spectra.py` | Reading and writing of spectrum files |
 | `spectrogram.py`, `spectrogram_page.py` | Spectrogram and its page |
 | `rate_page.py`, `alarm_sound.py` | Time plot and alarm |

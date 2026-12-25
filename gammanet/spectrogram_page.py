@@ -4,10 +4,9 @@ import pyqtgraph as pg
 from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget
 
+from gammanet import theme
 from gammanet.i18n import Texts, tr
-from gammanet.theme import C_ACCENT, C_AXIS, C_SURFACE, C_TEXT, C_TEXT_DIM
-
-COLORS = pg.ColorMap([0.0, 0.25, 0.55, 0.8, 1.0], [C_SURFACE, "#b5dad6", "#3f9f9e", C_ACCENT, "#04302f"])
+from gammanet.plots import faded, paint_plot
 
 
 def clock(seconds) -> str:
@@ -72,33 +71,27 @@ class SpectrogramPage(QWidget):
         self.map = pg.PlotWidget(axisItems={"left": TimeAxis("left")})
         self.map.invertY(True)
         self.image = pg.ImageItem(axisOrder="row-major")
-        self.image.setColorMap(COLORS)
         self.map.addItem(self.image)
-        brush = pg.mkBrush(20, 48, 47, 14)
-        self.region = pg.LinearRegionItem(orientation="horizontal", brush=brush, hoverBrush=brush,
-                                          pen=pg.mkPen(C_TEXT, width=1.5), hoverPen=pg.mkPen(C_ACCENT, width=3))
+        self.region = pg.LinearRegionItem(orientation="horizontal")
         self.region.setZValue(5)
         self.map.addItem(self.region, ignoreBounds=True)
         self.region.sigRegionChanged.connect(self._show_section)
 
         self.plot = pg.PlotWidget()
-        self.curve = self.plot.plot(pen=pg.mkPen(color=C_ACCENT, width=1.3), fillLevel=0, brush=pg.mkBrush(11, 110, 112, 45))
+        self.curve = self.plot.plot(fillLevel=0)
         self.plot.setXLink(self.map)
         for widget in (self.map, self.plot):
-            widget.setBackground(C_SURFACE)
             widget.setMouseEnabled(x=True, y=False)
             widget.setMenuEnabled(False)
             for name in ("bottom", "left"):
-                axis = widget.getAxis(name)
-                axis.enableAutoSIPrefix(False)
-                axis.setPen(pg.mkPen(color=C_AXIS))
-                axis.setTextPen(pg.mkPen(color=C_TEXT_DIM))
+                widget.getAxis(name).enableAutoSIPrefix(False)
             widget.getAxis("left").setWidth(64)
             widget.setLimits(xMin=0, xMax=self.MAX_KEV)
         self.plot.enableAutoRange(axis="y")
-        self.texts.bind(lambda text: self.map.setLabel("left", text, color=C_TEXT_DIM), "Time")
-        self.texts.bind(lambda text: self.plot.setLabel("left", text, color=C_TEXT_DIM), "Counts")
-        self.texts.bind(lambda text: self.plot.setLabel("bottom", text, color=C_TEXT_DIM), "Energy (keV)")
+        self.texts.paint(self._paint)
+        self.texts.bind(lambda text: self.map.setLabel("left", text, color=theme.C_TEXT_DIM), "Time")
+        self.texts.bind(lambda text: self.plot.setLabel("left", text, color=theme.C_TEXT_DIM), "Counts")
+        self.texts.bind(lambda text: self.plot.setLabel("bottom", text, color=theme.C_TEXT_DIM), "Energy (keV)")
 
         bottom = QWidget()
         bottom_layout = QVBoxLayout(bottom)
@@ -178,6 +171,19 @@ class SpectrogramPage(QWidget):
             self.curve.setData(self.calibrated(self.spectrogram)[:-4], counts[:-4])
             text += " · " + tr("{n} counts", n=f"{int(counts.sum()):,}")
         self.lbl_section.setText(text)
+
+    def _paint(self):
+        for plot in (self.map, self.plot):
+            paint_plot(plot)
+        self.image.setColorMap(pg.ColorMap([0.0, 0.25, 0.55, 0.8, 1.0], theme.C_MAP))
+        brush = pg.mkBrush(faded(theme.C_TEXT, 14))
+        self.region.setBrush(brush)
+        self.region.setHoverBrush(brush)
+        for line in self.region.lines:
+            line.setPen(pg.mkPen(theme.C_TEXT, width=1.5))
+            line.setHoverPen(pg.mkPen(theme.C_ACCENT, width=3))
+        self.curve.setPen(pg.mkPen(color=theme.C_ACCENT, width=1.3))
+        self.curve.setBrush(pg.mkBrush(faded(theme.C_ACCENT, 45)))
 
     def retranslate(self):
         self.texts.refresh()
