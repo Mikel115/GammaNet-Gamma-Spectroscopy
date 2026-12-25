@@ -51,7 +51,7 @@ def own_cases():
 
 def cases(unseen=False):
     out = [] if unseen else own_cases()
-    for c in public_spectra.UNSEEN if unseen else public_spectra.CASES:
+    for c in public_spectra.UNSEEN if unseen else public_spectra.CASES + public_spectra.SECOND:
         if os.path.exists(os.path.join(public_spectra.FOLDER, c.path)):
             out.append((c.name, public_spectra.load(c.path), c.truth, c.acceptable, public_spectra.background_of(c)))
     return out
