@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 
 from gammanet import alarm_sound
 from gammanet.i18n import Texts, tr
-from gammanet.theme import C_ACCENT, C_ALARM, C_BORDER, C_COMPARE, C_SURFACE, C_TEXT_DIM
+from gammanet.theme import C_ACCENT, C_ALARM, C_AXIS, C_COMPARE, C_SURFACE, C_TEXT_DIM
 
 
 class RateHistory:
@@ -223,7 +223,7 @@ class RatePage(QWidget):
         for name in ("bottom", "left"):
             axis = plot.getAxis(name)
             axis.enableAutoSIPrefix(False)
-            axis.setPen(pg.mkPen(color=C_BORDER))
+            axis.setPen(pg.mkPen(color=C_AXIS))
             axis.setTextPen(pg.mkPen(color=C_TEXT_DIM))
         plot.getAxis("left").setWidth(64)
         curve = plot.plot(pen=pg.mkPen(color=color, width=1.5), connect="finite")

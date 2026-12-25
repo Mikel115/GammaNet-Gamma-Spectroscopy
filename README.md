@@ -27,6 +27,7 @@ GammaNet is a desktop application that reads the gamma spectrum of a Radiacode o
 - Saves the spectrum as a Radiacode `.xml` or as CSV.
 - Gives the most likely sources according to the neural network, which distinguishes 35 classes: single isotopes, natural series (Th-232, U-238, Ra-226), purified uranium, fission or activation mixtures, positron emitters, pure beta emitters, and gamma sources that are none of the others.
 - Detects peaks and compares them with 205 gamma and X-ray lines from 53 labels (isotopes and artefacts).
+- Fits the peaks of the regions you choose, with their residuals, resolution, net area and detection limit.
 - Remembers your own background for each Radiacode and subtracts it, scaled by time. It can be measured in the app or loaded from a file.
 - Recalibrates the energy with Th-232, Ra-226, K-40, Cs-137, Co-60, Eu-152 or Na-22 sources.
 - Tells you when there is a new version and, on Windows, installs it.
@@ -86,7 +87,7 @@ python main.py
 
 ### Side bar
 
-The button with three lines, in the top left corner, shows and hides the side bar (also Ctrl+B). At the top are the functions of the app: **Gamma spectrum**, [**Time plot**](#time-plot-and-alarm) and [**Spectrogram**](#spectrogram). Below them are the options of the one in use, and at the bottom the settings and the help. The app remembers whether you left it open.
+The button with three lines, in the top left corner, shows and hides the side bar (also Ctrl+B). At the top are the functions of the app: **Gamma spectrum**, [**Regions**](#regions-of-interest), [**Time plot**](#time-plot-and-alarm) and [**Spectrogram**](#spectrogram). Below them are the options of the one in use, and at the bottom the settings and the help. The app remembers whether you left it open.
 
 ### Verdict
 
@@ -111,6 +112,19 @@ Emitters such as Sr-90/Y-90 give no useful gamma peaks, only a continuous excess
 ### Area of the peaks
 
 The table of detected peaks gives the net area of each one with its statistical error (1 sigma), as in `5,240 ± 2%`, and the plot colours the part that has been added up (it can be turned off in the settings). It is what stands above a straight line under the peak, so with peaks that overlap it is only approximate. Peaks whose area is less than 3 times its error are taken as noise: they are not shown and do not count as evidence of any isotope. The area is not an activity: that would need the efficiency of the detector.
+
+### Regions of interest
+
+![Fit of the Cs-137 peak in simulation mode, with its residuals](docs/regions.png)
+
+**Regions** fits each peak with a Gaussian over a smooth continuum, and shows the fit and how far each channel is from it (the residuals, in sigmas). At first there is one region for each detected peak; peaks that overlap share it and are fitted together. For each peak it gives the center, the width (FWHM), the resolution, the net area and the net rate, with their statistical errors, and the detection limit.
+
+- Drag the edges of the orange region to change it. Click on another one, or on its row of the table, to use it.
+- **Add region** and a click on the spectrum measure at that energy. If there is no peak, the area is measured there with the typical width and the table gives the detection limit (Currie, 95%): the smallest area that would be detected 95% of the times. It also works beside a stronger peak, for example to look for Cs-137 next to the 609 keV line of Bi-214.
+- **Find automatically** goes back to the detected peaks. If you change the regions, they stay when you open another spectrum, so you can compare the same ones.
+- **Save as .csv** keeps the table.
+
+If your background is being subtracted, it is subtracted from the areas too, with its error. χ²/ν tells how good the fit is: around 1 is good, and above 2 the peak has another shape or hides more peaks, so its errors are larger than those shown. This is usual below 100 keV and in the thorium series. The area is not an activity.
 
 ### Scheduled measurement
 
@@ -251,6 +265,8 @@ The main files in `gammanet/`:
 | `calibration.py`, `calibration_dialog.py` | Energy calibration with known sources |
 | `model/` | Trained network, and the spectrum of the simulation mode |
 | `verdict.py` | Verdict: joins the network and the peaks |
+| `regions.py`, `regions_page.py` | Fit of the peaks in the regions of interest and their page |
+| `theme.py` | Colours of the interface |
 | `spectra.py` | Reading and writing of spectrum files |
 | `spectrogram.py`, `spectrogram_page.py` | Spectrogram and its page |
 | `rate_page.py`, `alarm_sound.py` | Time plot and alarm |
