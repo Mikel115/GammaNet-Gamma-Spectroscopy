@@ -1,4 +1,5 @@
 """Files of the app. They are in the same place in the repository and inside the Windows build."""
+import json
 import os
 import sys
 
@@ -33,6 +34,14 @@ def user_data_dir() -> str:
     if getattr(sys, "frozen", False):
         return config_dir()
     return ROOT
+
+
+def write_json(path: str, data, indent=None):
+    """Write it apart and put it in place at the end: if something fails, the previous file stays as it was."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=indent)
+    os.replace(path + ".tmp", path)
 
 
 SETTINGS_PATH = os.path.join(user_data_dir(), "settings.json")

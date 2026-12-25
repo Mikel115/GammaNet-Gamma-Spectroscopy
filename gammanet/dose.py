@@ -59,14 +59,20 @@ class Shields:
             return 0.0
         if share < LEAST:
             return None
+        dose = self._dose[source] * self._through("Air", distance_cm)
+        least = share * float(dose.sum())
+
+        def more(cm):
+            return float((dose * self._through(material, cm)).sum()) > least
+
         low, high = 0.0, 0.01
-        while self.transmission(source, material, high, distance_cm) > share:
+        while more(high):
             low, high = high, 2 * high
             if high > MAX_CM:
                 return None
         for _ in range(40):
             middle = (low + high) / 2
-            if self.transmission(source, material, middle, distance_cm) > share:
+            if more(middle):
                 low = middle
             else:
                 high = middle

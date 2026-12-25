@@ -161,7 +161,8 @@ class DosePage(QWidget):
     # --- Data ---
     def show_activities(self, activities):
         """Becquerels of the sources of the spectrum on screen: {source: Bq}."""
-        if self.shields is None:
+        new = self.shields is None
+        if new:
             self.shields = Shields(SHIELDS_PATH)
             self.materials = [name for name in self.shields.materials if name != "Air"]
             for combo, names, first in ((self.cmb_source, self.shields.sources, "Cs-137"), (self.cmb_material, self.materials, "Lead")):
@@ -170,8 +171,10 @@ class DosePage(QWidget):
                     combo.addItem(label_name(name) if combo is self.cmb_source else tr(name), name)
                 combo.setCurrentIndex(names.index(first))
                 combo.blockSignals(False)
-        self.measured = {source: value for source, value in activities.items() if source in self.shields.sources and value > 0}
-        self.refresh()
+        measured = {source: value for source, value in activities.items() if source in self.shields.sources and value > 0}
+        if new or measured != self.measured:   # a live measurement calls this several times a second
+            self.measured = measured
+            self.refresh()
 
     def _use_measured(self):
         source = self.cmb_source.currentData()

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 
 from gammanet.i18n import Texts, number, tr
 from gammanet.plots import faded, graph_plot, residual_plot
-from gammanet.regions import Region, around, find_regions, fit_regions, write_csv
+from gammanet.regions import Region, around, find_regions, fit_regions, peak_energies, write_csv
 from gammanet import theme
 
 POOR_CHI2 = 2.0  # from here, the shape of the fit does not match the data
@@ -259,9 +259,10 @@ class RegionsPage(QWidget):
             return
         kept = self._current_energy()
         data = (a.energies, a.counts, a.min_snr, a.background, a.bg_scale)
+        peaks = peak_energies(*data)
         if self.automatic:
-            self.regions = find_regions(*data)
-        self.fits = fit_regions(self.regions, *data)
+            self.regions = find_regions(*data, peaks=peaks)
+        self.fits = fit_regions(self.regions, *data, peaks=peaks)
         self.rows = [(i, j) for i, fit in enumerate(self.fits) for j in (range(len(fit.peaks)) or [None])]
         if kept is not None:
             self._select_near(kept)

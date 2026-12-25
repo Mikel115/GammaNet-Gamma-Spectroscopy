@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from gammanet.activity import CURVE_KEV, Geometry, fit_line
 from gammanet.background import fwhm_kev
 from gammanet.isotopes import ISOTOPE_LIBRARY
-from gammanet.regions import find_regions
+from gammanet.regions import find_regions, peak_energies
 
 MINUTE, HOUR, DAY, YEAR = 60.0, 3600.0, 86400.0, 365.2422 * 86400.0
 NATURAL, FISSION, ACTIVATION, MEDICAL, INDUSTRIAL, ARTEFACT = "natural", "fission", "activation", "medical", "industrial", "artefact"
@@ -112,9 +112,10 @@ def evidence(isotope, serial, energies, counts, background=None, bg_scale=1.0) -
         return []
     efficiency, _ = Geometry("", serial).efficiency([energy for energy, _ in lines])
     data, found = (energies, counts, 3.5, background, bg_scale), []
-    detected = find_regions(*data)
+    peaks = peak_energies(*data)
+    detected = find_regions(*data, peaks=peaks)
     for (energy, intensity), eff in zip(lines, efficiency):
-        fit = fit_line(energy, detected, [energy], *data)
+        fit = fit_line(energy, detected, [energy], *data, peaks=peaks)
         if fit:
             peak, chi2 = fit
             found.append((energy, intensity, peak, peak.area_error * max(1.0, math.sqrt(chi2)), intensity * float(eff)))

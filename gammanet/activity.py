@@ -17,7 +17,8 @@ from dataclasses import asdict, dataclass, field, replace
 import numpy as np
 
 from gammanet.background import config_dir, fwhm_kev
-from gammanet.regions import Region, around, find_regions, fit_regions
+from gammanet.paths import write_json
+from gammanet.regions import Region, around, find_regions, fit_regions, peak_energies
 
 # Geant4 (training/physics.npz): photons that leave all their energy in the crystal, for the same flux, in cm2
 CURVE_KEV = (40, 50, 60, 70, 80, 100, 122, 150, 186, 239, 295, 352, 450, 511, 609, 662, 800, 911, 1120, 1332, 1461, 1765, 2200, 2614, 2800)
@@ -187,17 +188,18 @@ class Activity:
         return all(abs(a - self.value) < 3.0 * math.hypot(e, 2 * line.error * a) for line, a, e in self.lines)
 
 
-def fit_line(energy, detected, near, *data):
+def fit_line(energy, detected, near, *data, peaks=None):
     """
     (peak, chi2) of the fit at `energy`, together with the peaks that overlap with it; None if there is no fit there.
-    `detected`: what find_regions(*data) gives. `near`: other energies where there has to be a peak.
+    `detected`: what find_regions(*data) gives. `near`: other energies where there has to be a peak. `peaks`:
+    what peak_energies(*data) gives.
     """
     region = around(energy)
     for other in detected:   # peaks that overlap have to be fitted together
         if other.low < region.high and region.low < other.high:
             region.low, region.high = min(region.low, other.low), max(region.high, other.high)
     region = Region(region.low, min(region.high, float(data[0][-1])), energy)
-    fit, = fit_regions([region], *data, known=[e for e in near if region.low < e < region.high])
+    fit, = fit_regions([region], *data, known=[e for e in near if region.low < e < region.high], peaks=peaks)
     peak = min(fit.peaks, key=lambda p: abs(p.center - energy), default=None)
     return (peak, fit.chi2) if peak and abs(peak.center - energy) < 0.6 * fwhm_kev(energy) else None
 
@@ -205,11 +207,12 @@ def fit_line(energy, detected, near, *data):
 def measure(source, lines, energies, counts, seconds, background=None, bg_scale=1.0) -> list[Line]:
     """Fit the peaks at `lines`, some of those of `source`. `background` is already multiplied by `bg_scale`."""
     data = (energies, counts, 3.5, background, bg_scale)
-    detected, out = find_regions(*data), []
+    peaks = peak_energies(*data)
+    detected, out = find_regions(*data, peaks=peaks), []
     every = SOURCES[source].lines + SOURCES[source].others
     for energy, intensity, error in lines:
         # With its neighbours of the same source, if they are not much weaker
-        fit = fit_line(energy, detected, [e for e, share, *_ in every if e != energy and share > 0.3 * intensity], *data)
+        fit = fit_line(energy, detected, [e for e, share, *_ in every if e != energy and share > 0.3 * intensity], *data, peaks=peaks)
         if fit:
             peak, chi2 = fit
             out.append(Line(energy, intensity, error, peak.area / seconds, peak.area_error / seconds * max(1.0, math.sqrt(chi2)),
@@ -335,7 +338,4 @@ def load_geometries() -> list[Geometry]:
 
 
 def save_geometries(geometries):
-    os.makedirs(config_dir(), exist_ok=True)
-    with open(_path() + ".tmp", "w", encoding="utf-8") as f:
-        json.dump({"version": FORMAT_VERSION, "geometries": [asdict(g) for g in geometries]}, f, indent=1)
-    os.replace(_path() + ".tmp", _path())
+    write_json(_path(), {"version": FORMAT_VERSION, "geometries": [asdict(g) for g in geometries]}, indent=1)
