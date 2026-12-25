@@ -115,6 +115,8 @@ The table of detected peaks gives the net area of each one with its statistical 
 
 ### Regions of interest
 
+![Fit of the Cs-137 peak in simulation mode, with its residuals](docs/regions.png)
+
 **Regions** fits each peak with a Gaussian over a smooth continuum, and shows the fit and how far each channel is from it (the residuals, in sigmas). At first there is one region for each detected peak; peaks that overlap share it and are fitted together. For each peak it gives the center, the width (FWHM), the resolution, the net area and the net rate, with their statistical errors, and the detection limit.
 
 - Drag the edges of the orange region to change it. Click on another one, or on its row of the table, to use it.

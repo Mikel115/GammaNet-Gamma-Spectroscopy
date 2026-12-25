@@ -1,4 +1,5 @@
 """Regions of interest: the spectrum with its regions, the fit of the one in use, and the table with all the peaks."""
+import math
 from dataclasses import dataclass
 from typing import Callable
 
@@ -38,6 +39,16 @@ def _color(name, alpha):
     color = QColor(name)
     color.setAlpha(alpha)
     return color
+
+
+class CountsAxis(pg.AxisItem):
+    """On a logarithmic scale, only 1, 2 and 5 of each decade have a number, or only 1 if there are many decades."""
+
+    def logTickStrings(self, values, scale, spacing):
+        low, high = self.range
+        shown = ("1", "2", "5") if high - low < 2.5 else ("1",)
+        counts = [10 ** value for value in values]
+        return [number(c, max(0, -math.floor(math.log10(c) + 1e-6))) if f"{c:.0e}"[0] in shown else "" for c in counts]
 
 
 class RegionsPage(QWidget):
@@ -120,7 +131,8 @@ class RegionsPage(QWidget):
         line = pg.mkPen(C_PEAK, width=2.2)
         self.continuum_curve = pg.PlotDataItem(pen=pg.mkPen(C_TEXT_DIM, width=1.2, style=Qt.PenStyle.DashLine))
         self.model_curve = pg.PlotDataItem(pen=line)
-        self.fit_plot.addItem(pg.FillBetweenItem(self.model_curve, self.continuum_curve, pg.mkBrush(_color(C_PEAK, 40))))
+        self.fill = pg.FillBetweenItem(self.model_curve, self.continuum_curve, pg.mkBrush(_color(C_PEAK, 40)))
+        self.fit_plot.addItem(self.fill)
         self.error_bars = pg.ErrorBarItem(x=np.zeros(1), y=np.zeros(1), height=np.zeros(1), pen=pg.mkPen(C_ACCENT, width=1))
         self.points = pg.ScatterPlotItem(size=5, pen=None, brush=pg.mkBrush(C_ACCENT))
         for item in (self.continuum_curve, self.model_curve, self.error_bars, self.points):
@@ -240,7 +252,7 @@ class RegionsPage(QWidget):
 
     @staticmethod
     def _plot():
-        plot = pg.PlotWidget()
+        plot = pg.PlotWidget(axisItems={"left": CountsAxis("left")})
         plot.setBackground(C_SURFACE)
         plot.setMouseEnabled(x=True, y=False)
         plot.setMenuEnabled(False)
@@ -421,6 +433,7 @@ class RegionsPage(QWidget):
             self.model_curve.setData(fit.energies, fit.model)
             self.continuum_curve.setData(fit.energies, fit.continuum)
             self.residual_points.setData(fit.energies, np.clip(fit.residuals, -3.9, 3.9))
+        self.fill.setVisible(peak is not None)  # without data it keeps the last shape
         self._show_values(fit, peak)
 
     def _show_values(self, fit, peak):
