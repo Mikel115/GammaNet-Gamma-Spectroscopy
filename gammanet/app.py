@@ -673,7 +673,7 @@ DEFAULT_SETTINGS = {
     "language": "en",
     "interval_ms": 200,
     "rate_unit": "cpm",
-    "confirm_reset": False,
+    "confirm_clear": True,
     "show_peak_labels": True,
     "show_ref_lines": True,
     "show_peak_areas": True,
@@ -789,7 +789,7 @@ class SettingsPage(QWidget):
             ("Count rate", "Unit of the rate in the side panel.",
              self._combo("rate_unit", (("Per minute (CPM)", "cpm"), ("Per second (CPS)", "cps")))),
             ("Confirm before clearing", "Clearing also erases the spectrum accumulated in the Radiacode.",
-             self._check("confirm_reset")),
+             self._check("confirm_clear")),
         ))
         self._add_section(layout, "Plot", (
             ("Peak labels", "Isotope name and energy above each peak.",
@@ -2046,10 +2046,11 @@ class GammaSpecApp(QMainWindow):
         self._set_status("● Stopped")
 
     def reset_spectrum(self):
-        if self.settings["confirm_reset"]:
+        if self.settings["confirm_clear"]:
             answer = QMessageBox.question(
                 self, tr("Clear"),
                 tr("Erase the spectrum? The one accumulated in the Radiacode is erased too."),
+                defaultButton=QMessageBox.StandardButton.No,
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return
