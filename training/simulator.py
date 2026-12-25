@@ -37,7 +37,7 @@ KNOWN_PEAKS = (59.5, 121.8, 238.6, 351.9, 583.2, 609.3, 661.7, 911.2, 1120.3, 11
 # ------------------------------------------------------------------
 # Classes: the network has one output for each
 # ------------------------------------------------------------------
-# Names in Spanish because gamma_labels.json stores them; the app translates them (see i18n.py).
+# Names in Spanish because that is how the network stores them; the app translates them (see gammanet/i18n.py).
 TH232, RA226, U238, PURIFIED = "Serie Th-232", "Serie Ra-226", "Serie U-238", "Uranio purificado (sin Ra)"
 FRESH, OLD, ACTIVATION = "Fallout (Fisión reciente)", "Fallout (Fisión persistente)", "Activación / Material fisible"
 POSITRON, BETA, UNKNOWN = "Emisor de positrones (F-18)", "Emisor beta puro (Sr-90)", "Emisor gamma desconocido"
