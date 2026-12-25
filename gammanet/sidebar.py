@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QFrame, QPushButton, QStyle, QVBoxLayout, QWidget
 ICONS = {
     "menu": '<path d="M4 6h16M4 12h16M4 18h16"/>',
     "spectrum": '<path d="M4 4v16h16"/><path d="M7 16.5c2.5 0 2.5-9.5 4.5-9.5s2 9.5 4 9.5c1.5 0 1.5-4 2.5-4s1 4 2 4"/>',
+    "regions": '<path d="M4 4v16h16"/><path d="M8 4v12M17 4v12" stroke-dasharray="2 2.4"/><path d="M9 16c2 0 2-8 3.5-8s1.5 8 3.5 8"/>',
     "rate": '<path d="M4 4v16h16"/><path d="M7 14l3-4 3 3 3-6 3 3"/>',
     "spectrogram": '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 9.3h16M4 14.6h16M9 4v16M15 4v16"/>',
     "timer": '<path d="M7 3.5h10M7 20.5h10M8 3.5v3.5l4 5 4-5v-3.5M8 20.5v-3.5l4-5 4 5v3.5"/>',
@@ -34,10 +35,14 @@ ICONS = {
 ICON_GAP = 6  # extra space between the icon and the text of a button, which Qt has no setting for
 
 
-def line_icon(name: str, color: str, off_color: str, dpr: float = 1.0, size: int = 18, gap: int = 0) -> QIcon:
-    """Icon of ICONS in `color`, or in `off_color` when its button is disabled, with `gap` empty pixels on its right."""
+def line_icon(name: str, color: str, off_color: str, dpr: float = 1.0, size: int = 18, gap: int = 0,
+              on_color: str = "") -> QIcon:
+    """Icon of ICONS in `color`, or in `off_color` when its button is disabled, with `gap` empty pixels on its
+    right. In `on_color`, if given, while its button is checked."""
     icon = QIcon()
-    for mode, stroke in ((QIcon.Mode.Normal, color), (QIcon.Mode.Disabled, off_color)):
+    on, off = QIcon.State.On, QIcon.State.Off
+    for mode, state, stroke in ((QIcon.Mode.Normal, off, color), (QIcon.Mode.Disabled, off, off_color),
+                                (QIcon.Mode.Normal, on, on_color or color)):
         svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{stroke}" '
                f'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{ICONS[name]}</svg>')
         px = round(size * dpr)
@@ -47,7 +52,7 @@ def line_icon(name: str, color: str, off_color: str, dpr: float = 1.0, size: int
         QSvgRenderer(QByteArray(svg.encode())).render(painter, QRectF(0, 0, px, px))
         painter.end()
         pixmap.setDevicePixelRatio(dpr)
-        icon.addPixmap(pixmap, mode)
+        icon.addPixmap(pixmap, mode, state)
     return icon
 
 
@@ -64,7 +69,7 @@ class Sidebar(QWidget):
         super().__init__()
         self.is_open = True
         self.panel = QFrame(self)
-        self.panel.setObjectName("card")
+        self.panel.setObjectName("sidebar")
         self._layout = QVBoxLayout(self.panel)
         self._layout.setContentsMargins(8, 8, 8, 8)
         self._layout.setSpacing(2)

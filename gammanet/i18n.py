@@ -22,6 +22,12 @@ def tr(text: str, **values) -> str:
     return text.format(**values) if values else text
 
 
+def number(value: float, decimals: int = 0) -> str:
+    """With the separators of the current language."""
+    text = f"{value:,.{decimals}f}"
+    return text.translate(str.maketrans(",.", ".,")) if _language == "es" else text
+
+
 def label_name(label: str) -> str:
     """Name to show for a class or isotope. Internally they keep the Spanish names of the training."""
     return label if _language == "es" else LABELS_EN.get(label, label)
@@ -508,4 +514,49 @@ ES = {
         "El archivo lleva el espectro, la calibración, el tiempo de medida, el modelo del detector y tu fondo si lo tienes. "
         "No lleva el número de serie ni la fecha.",
     "Save and open the form": "Guardar y abrir el formulario",
+    "Regions": "Regiones",
+    "Residuals (σ)": "Residuos (σ)",
+    "Center": "Centro",
+    "Center (keV)": "Centro (keV)",
+    "FWHM": "FWHM",
+    "cps": "cps",
+    "Line": "Línea",
+    "Width (FWHM)": "Anchura (FWHM)",
+    "Resolution": "Resolución",
+    "Net rate": "Tasa neta",
+    "Detection limit": "Límite de detección",
+    "Quality of the fit (χ²/ν)": "Calidad del ajuste (χ²/ν)",
+    "Energy of the top of the peak, with the calibration in use.":
+        "Energía del máximo del pico, con la calibración en uso.",
+    "Width of the peak at half its height.": "Anchura del pico a la mitad de su altura.",
+    "Width divided by the energy. The smaller, the better the detector separates peaks.":
+        "Anchura dividida entre la energía. Cuanto menor, mejor separa los picos el detector.",
+    "Counts of the peak above the continuum, which is the dashed line.":
+        "Cuentas del pico por encima del continuo, que es la línea discontinua.",
+    "Net area divided by the measurement time.": "Área neta dividida entre el tiempo de medida.",
+    "Smallest area that would be detected here 95% of the times (Currie).":
+        "Área más pequeña que se detectaría aquí el 95 % de las veces (Currie).",
+    "Around 1 in a good fit. Well above, the peak has another shape or there are more peaks, and the errors are larger than those shown.":
+        "Alrededor de 1 en un buen ajuste. Muy por encima, el pico tiene otra forma o hay más picos, y los errores son mayores que los que se muestran.",
+    "Peaks of the regions": "Picos de las regiones",
+    "Find automatically": "Buscar solas",
+    "One region for each detected peak, instead of yours":
+        "Una región por cada pico detectado, en lugar de las tuyas",
+    "It cannot be fitted": "No se puede ajustar",
+    "Not detected": "No detectado",
+    "Background not subtracted": "Fondo sin restar",
+    "Background subtracted in the areas": "Fondo restado en las áreas",
+    "Fit of peak {n}": "Ajuste del pico {n}",
+    "Fit of the peak": "Ajuste del pico",
+    "Unknown line": "Línea desconocida",
+    "(set)": "(fijado)",
+    "poor": "malo",
+    "Add region": "Añadir región",
+    "Click on the spectrum, at the energy that you want to measure.":
+        "Pulsa en el espectro, en la energía que quieras medir.",
+    "Drag the edges of the orange region to change it.":
+        "Arrastra los bordes de la región naranja para cambiarla.",
+    "Measuring the background": "Midiendo el fondo",
+    "Save the regions": "Guardar las regiones",
+    "There are no fitted peaks to save.": "No hay picos ajustados que guardar.",
 }
