@@ -13,6 +13,9 @@ GammaNet is a desktop application that reads the gamma spectrum of a Radiacode o
 
 *Screenshot of the simulation mode: not a real measurement.*
 
+> [!NOTE]
+> GammaNet is a **complement to the official Radiacode apps, not a replacement for them**. Keep using the official ones for the everyday use of your Radiacode, its settings and its firmware. GammaNet is for afterwards: a deeper analysis of the spectra, which can also be the files that you save with the official apps.
+
 > [!WARNING]
 > This is an experimental project. Do not use it for radiation safety, medical or legal decisions: it can give false positives and miss isotopes that are present.
 
@@ -370,4 +373,4 @@ For any other use, ask for permission through the [feedback form](https://tally.
 
 The third-party libraries used by the application (including PySide6, pyqtgraph, NumPy, SciPy and radiacode) are not covered by this license and keep their own.
 
-Unofficial project, not affiliated with or endorsed by Radiacode. "Radiacode" is a trademark of its respective owner.
+Unofficial project, not affiliated with or endorsed by Radiacode. It complements the official Radiacode apps and does not intend to replace them. "Radiacode" is a trademark of its respective owner.
