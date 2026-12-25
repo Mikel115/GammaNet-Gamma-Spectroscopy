@@ -9,7 +9,7 @@ import pyqtgraph as pg
 from PySide6.QtCore import QDate, Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDateEdit, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QHBoxLayout,
-    QLabel, QMenu, QMessageBox, QPushButton, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QLabel, QMenu, QMessageBox, QPushButton, QStackedWidget, QTableWidget, QVBoxLayout, QWidget,
 )
 
 from gammanet import activity as act, theme

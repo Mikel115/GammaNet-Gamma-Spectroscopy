@@ -728,7 +728,6 @@ ES = {
         "El error es una desviación típica. Es una estimación, no el resultado de un laboratorio acreditado.",
     "The model explains {percent}% of the counts.": "El modelo explica el {percent} % de las cuentas.",
     "Excess over the model near {places}.": "Exceso sobre el modelo cerca de {places}.",
-    "Fractions of the counts above 45 keV. They are not activities.": "Fracciones de las cuentas por encima de 45 keV. No son actividades.",
     "Gamma lines of the identified radionuclides": "Líneas gamma de los radionucleidos identificados",
     "Expected counts: from the simulated efficiency of the unshielded detector, normalised to the main line of each radionuclide.": "Cuentas esperadas: con la eficiencia simulada del detector sin blindaje, normalizadas a la línea principal de cada radionucleido.",
     "Shielding and dose": "Blindajes y dosis",

@@ -129,10 +129,14 @@ class _Drawing:
                 if box.height() <= room:
                     break
                 words = line.split(" ")
-                fits = 0
-                while fits < len(words) and self.p.fontMetrics().boundingRect(
-                        QRectF(x, 0, width, 1e6).toRect(), flags, " ".join(words[:fits + 1])).height() <= room:
-                    fits += 1
+                fits, too_many = 0, len(words) + 1   # words that fit in this page
+                while too_many - fits > 1:
+                    middle = (fits + too_many) // 2
+                    if self.p.fontMetrics().boundingRect(
+                            QRectF(x, 0, width, 1e6).toRect(), flags, " ".join(words[:middle])).height() <= room:
+                        fits = middle
+                    else:
+                        too_many = middle
                 if fits:
                     self.p.setPen(QColor(color))
                     self.p.drawText(QRectF(x, self.y, width, room), flags, " ".join(words[:fits]))

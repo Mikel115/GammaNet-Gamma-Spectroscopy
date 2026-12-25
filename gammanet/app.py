@@ -3110,13 +3110,7 @@ class GammaSpecApp(QMainWindow):
         if self.composition_page.result is None:
             QMessageBox.information(self, title, tr("There is no composition to save."))
             return
-        path, _ = QFileDialog.getSaveFileName(
-            self, title, f"GammaNet_{datetime.now():%Y-%m-%d_%H-%M-%S}_composition.csv", tr("Table") + " (*.csv)")
-        if path:
-            try:
-                self.composition_page.save_csv(path)
-            except OSError as e:
-                QMessageBox.critical(self, title, str(e))
+        self._save_table(self.composition_page, title, "composition")
 
     def _update_regions(self):
         if self.last_counts is None or self.last_energies is None or len(self.last_counts) <= 10:
