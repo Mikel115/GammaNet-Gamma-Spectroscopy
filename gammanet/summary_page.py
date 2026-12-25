@@ -20,7 +20,7 @@ from gammanet.spectrogram_page import clock
 from gammanet.verdict import Verdict
 from gammanet.widgets import EmptyPage, dim_label, make_table, set_row
 
-LIVE_S = 5.0            # between two analyses of a live measurement, at least
+LIVE_S = 1.0            # between two analyses of a live measurement, at least. The spectrum and its time follow every reading
 LABELS = 7              # peaks with a name in the plot
 APART = 0.12            # between two names, of the width of the plot
 DOSE_CM = 10.0
@@ -230,6 +230,9 @@ class SummaryPage(QWidget):
         if sample is not None and sample.live and same and wait > 0:
             if not self._timer.isActive():
                 self._timer.start(int(1000 * wait))
+            if self.conclusion is not None:
+                self._draw_values()
+                self._draw_plot()
             return
         self.refresh()
 
@@ -275,15 +278,19 @@ class SummaryPage(QWidget):
         self.lbl_level.setVisible(bool(r.level))
         restyle(self.lbl_level, r.state)
         self.lbl_facts.setText(self._data_of_the_isotope() or r.reasons)
-        total, seconds = float(s.counts.sum()), s.live_time_s
-        self.values["time"].setText(clock(seconds) if seconds else "–")
-        self.values["rate"].setText(f"{number(total / seconds * 60)} cpm" if seconds else "–")
-        self.values["ratio"].setText(number(total / s.background.sum(), 2) if s.background is not None and s.background.sum() > 0 else "–")
         self.values["chi2"].setText(number(self.composition.chi2, 2) if self.composition else "–")
+        self._draw_values()
         self._draw_plot()
         self._fill_table()
         self._draw_conclusion()
         self._draw_facts()
+
+    def _draw_values(self):
+        s = self.sample
+        total, seconds = float(s.counts.sum()), s.live_time_s
+        self.values["time"].setText(clock(seconds) if seconds else "–")
+        self.values["rate"].setText(f"{number(total / seconds * 60)} cpm" if seconds else "–")
+        self.values["ratio"].setText(number(total / s.background.sum(), 2) if s.background is not None and s.background.sum() > 0 else "–")
 
     def _data_of_the_isotope(self):
         """Origin, half-life and main line, if the result is a single isotope."""
@@ -301,9 +308,11 @@ class SummaryPage(QWidget):
     def _draw_plot(self):
         s, c = self.sample, self.composition
         if c is not None:
-            edges, measured, names = c.edges, c.counts, [tr("Background")] + [label_name(part.label) for part in c.parts]
-            parts = [(c.background.curve, lighter(theme.C_BACKGROUND, 0.6))]
-            parts += [(part.curve, lighter(theme.C_SOURCES[self._order(part.label)])) for part in c.parts]
+            edges, names = c.edges, [tr("Background")] + [label_name(part.label) for part in c.parts]
+            measured = rebin(s.energies, s.counts, edges)
+            grown = measured.sum() / c.counts.sum()      # since the last fit, in a live measurement
+            parts = [(grown * c.background.curve, lighter(theme.C_BACKGROUND, 0.6))]
+            parts += [(grown * part.curve, lighter(theme.C_SOURCES[self._order(part.label)])) for part in c.parts]
         else:   # without a background, just the spectrum
             edges = bin_edges(min(LAST_KEV, float(s.energies[-1])))
             measured, names = rebin(s.energies, s.counts, edges), []

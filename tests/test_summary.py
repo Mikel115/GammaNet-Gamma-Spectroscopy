@@ -102,8 +102,12 @@ class Page(RegionsCase):
         self.window._show_spectrum(file_spectrum({"Cs-137": 5.0}))
         sample, result, before = self.page.sample, self.page.result, self.page._last
         sample.live = True
+        drawn, time = self.page.graph.heights.max(), self.page.values["time"].text()
+        sample.counts, sample.live_time_s = 10 * sample.counts, 10 * sample.live_time_s
         self.page.show_result(sample, result)
         self.assertEqual(self.page._last, before)
+        self.assertAlmostEqual(self.page.graph.heights.max(), drawn + 1.0)     # but the spectrum is the last one
+        self.assertNotEqual(self.page.values["time"].text(), time)
         self.assertTrue(self.page._timer.isActive())
         sample.labels = ["Co-60"]          # another source is shown at once
         self.page.show_result(sample, result)
