@@ -38,13 +38,20 @@ from gammanet.background import (
     rebin, save_background, significant_peaks,
 )
 from gammanet.calibration_dialog import CalibrationDialog
-from gammanet.i18n import LANGUAGES, Texts, label_name, set_language, tr
+from gammanet.activity_page import ActivityPage
+from gammanet.batch_page import BatchPage
+from gammanet.nuclides_page import NuclidesPage
+from gammanet.quality_page import QualityPage
+from gammanet.composition_page import CompositionPage, Sample
+from gammanet.i18n import LANGUAGES, Texts, label_name, number, set_language, tr
 from gammanet.isotopes import identify_peak, score_isotopes
 from gammanet.network import Network
 from gammanet.open_dialog import OpenSpectrumDialog, dropped_file
-from gammanet.paths import LOGO_PATH, NETWORK_PATH, ROOT, SIMULATION_PATH
+from gammanet.paths import ICON_LOGO_PATH, LOGO_PATH, NETWORK_PATH, ROOT, SIMULATION_PATH
 from gammanet.rate_page import Alarm, RatePage
-from gammanet.share import save_shared_spectrum, shared_spectrum
+from gammanet.regions_page import Analysis, RegionsPage
+from gammanet.report import Report, ReportDialog, write_report
+from gammanet.share import detector_model, save_shared_spectrum, shared_spectrum
 from gammanet.sidebar import ICON_GAP, Sidebar, line_icon
 from gammanet.spectra import EXTENSIONS, Spectrum, read_spectra, write_rcspg, write_xml
 from gammanet.spectrogram import Recorder
@@ -52,8 +59,9 @@ from gammanet.spectrogram_page import SpectrogramPage, clock
 from gammanet.verdict import MIN_COUNTS, RADIUM, SEEN_PCT, judge, shown_candidates, supported_isotopes
 from gammanet.welcome import WelcomeDialog
 from gammanet.theme import (
-    C_BG, C_SURFACE, C_RAISED, C_BORDER, C_TEXT, C_TEXT_DIM, C_TEXT_OFF, C_ACCENT,
-    C_PEAK, C_BACKGROUND, C_COMPARE,
+    C_BG, C_SIDEBAR, C_SURFACE, C_RAISED, C_HOVER, C_BORDER, C_STRIPE, C_SELECTED, C_TEXT, C_TEXT_DIM, C_TEXT_OFF, C_AXIS,
+    C_ACCENT, C_ACCENT_HOVER, C_ON_ACCENT, C_PEAK, C_BACKGROUND, C_COMPARE, C_ALARM, C_ICON_BG,
+    S_OK, S_WARN, S_BUSY, S_ALARM, S_BETA,
 )
 
 # Values of Background.source. They are stored in the user's files: do not translate or change them
@@ -123,7 +131,7 @@ def usb_error_text(e):
                   "app) and press \"Connect USB\" again.\n\nDetails: {e}", e=e)
     return tr("USB connection error: {e}", e=e)
 
-DARK_STYLE = f"""
+APP_STYLE = f"""
 QWidget {{
     color: {C_TEXT};
     font-family: "Segoe UI", sans-serif;
@@ -140,13 +148,17 @@ QToolTip {{
 QFrame#card {{
     background-color: {C_SURFACE};
     border: 1px solid {C_BORDER};
-    border-radius: 8px;
+    border-radius: 4px;
 }}
+QFrame#sidebar {{ background-color: {C_SIDEBAR}; border-radius: 4px; }}
+QScrollArea#sideScroll, QWidget#sideContent {{ background-color: {C_SIDEBAR}; }}
 QScrollArea#card, QWidget#sidePanel {{ background-color: {C_SURFACE}; }}
 QFrame#separator {{ background-color: {C_BORDER}; }}
 QLabel#appTitle {{ font-size: 17px; font-weight: 600; }}
 QLabel#panelTitle {{ font-size: 13px; font-weight: 600; padding-top: 4px; }}
 QLabel#dim {{ color: {C_TEXT_DIM}; font-size: 12px; }}
+QLabel#regionsTitle {{ font-size: 20px; font-weight: 700; }}
+QLabel#regionValue {{ font-size: 15px; font-weight: 600; padding-bottom: 5px; border-bottom: 1px solid {C_BORDER}; }}
 QLabel#emptyTitle {{ font-size: 18px; font-weight: 600; }}
 QLabel#welcomeTitle {{ font-size: 24px; font-weight: 600; }}
 QLabel#metricTitle {{ color: {C_TEXT_DIM}; font-size: 12px; }}
@@ -160,46 +172,46 @@ QLabel#statusBadge {{
     font-size: 12px;
 }}
 QLabel#statusBadge[state="ok"] {{
-    background-color: #14301f;
-    color: #5fd38a;
-    border-color: #246b40;
+    background-color: {S_OK[0]};
+    color: {S_OK[2]};
+    border-color: {S_OK[1]};
 }}
 QLabel#statusBadge[state="busy"] {{
-    background-color: #33270d;
-    color: #efbe55;
-    border-color: #6f5518;
+    background-color: {S_WARN[0]};
+    color: {S_WARN[2]};
+    border-color: {S_WARN[1]};
 }}
 QFrame#bgStrip {{
     background-color: {C_SURFACE};
     border: 1px solid {C_BORDER};
-    border-radius: 8px;
+    border-radius: 4px;
 }}
-QFrame#bgStrip[state="warn"] {{ background-color: #2a2110; border-color: #6f5518; }}
-QFrame#bgStrip[state="alarm"] {{ background-color: #3d1614; border-color: #b3342e; }}
-QFrame#bgStrip[state="ok"] {{ background-color: #14301f; border-color: #246b40; }}
-QFrame#dropZone {{ background-color: {C_SURFACE}; border: 2px dashed #46515f; border-radius: 10px; }}
-QFrame#dropZone[state="over"] {{ background-color: #12263d; border-color: {C_ACCENT}; }}
-QFrame#dropZone[state="bad"] {{ background-color: #2a2110; border-color: #6f5518; }}
+QFrame#bgStrip[state="warn"] {{ background-color: {S_WARN[0]}; border-color: {S_WARN[1]}; }}
+QFrame#bgStrip[state="alarm"] {{ background-color: {S_ALARM[0]}; border-color: {S_ALARM[1]}; }}
+QFrame#bgStrip[state="ok"] {{ background-color: {S_OK[0]}; border-color: {S_OK[1]}; }}
+QFrame#dropZone {{ background-color: {C_SURFACE}; border: 2px dashed {C_AXIS}; border-radius: 10px; }}
+QFrame#dropZone[state="over"] {{ background-color: {S_BUSY[0]}; border-color: {C_ACCENT}; }}
+QFrame#dropZone[state="bad"] {{ background-color: {S_WARN[0]}; border-color: {S_WARN[1]}; }}
 QLabel#verdictTitle {{ font-size: 15px; font-weight: 600; }}
 QLabel#verdict {{ font-size: 16px; font-weight: 500; }}
-QLabel#verdict[state="found"] {{ font-size: 22px; font-weight: 700; color: #a9d0fa; }}
-QFrame#card[state="beta"] {{ background-color: #1a1826; border-color: #4f4378; }}
-QLabel#verdictTitle[state="beta"] {{ color: #b5a6dc; }}
+QLabel#verdict[state="found"] {{ font-size: 22px; font-weight: 700; color: {C_TEXT}; }}
+QFrame#card[state="beta"] {{ background-color: {S_BETA[0]}; border-color: {S_BETA[1]}; }}
+QLabel#verdictTitle[state="beta"] {{ color: {S_BETA[2]}; }}
 QLabel#verdict[state="beta"] {{ font-size: 20px; font-weight: 600; }}
 QLabel#level {{ border-radius: 10px; padding: 2px 10px; font-size: 12px; font-weight: 600;
     background-color: {C_RAISED}; color: {C_TEXT_DIM}; }}
-QLabel#level[state="high"] {{ background-color: #14301f; color: #5fd38a; }}
-QLabel#level[state="medium"] {{ background-color: #3a260c; color: #f5a03c; }}
-QLabel#level[state="low"] {{ background-color: #3d1a1a; color: #ff7b72; }}
-QLabel#level[state="beta"] {{ background-color: #2b2540; color: #b5a6dc; }}
-QFrame#bgStrip[state="busy"] {{ background-color: #12263d; border-color: #24558a; }}
+QLabel#level[state="high"] {{ background-color: {S_OK[0]}; color: {S_OK[2]}; }}
+QLabel#level[state="medium"] {{ background-color: {S_WARN[0]}; color: {S_WARN[2]}; }}
+QLabel#level[state="low"] {{ background-color: {S_ALARM[0]}; color: {S_ALARM[2]}; }}
+QLabel#level[state="beta"] {{ background-color: {S_BETA[0]}; color: {S_BETA[2]}; }}
+QFrame#bgStrip[state="busy"] {{ background-color: {S_BUSY[0]}; border-color: {S_BUSY[1]}; }}
 QPushButton {{
     background-color: {C_RAISED};
     border: 1px solid {C_BORDER};
-    border-radius: 6px;
+    border-radius: 4px;
     padding: 6px 12px;
 }}
-QPushButton:hover {{ background-color: #2a323d; border-color: #46515f; }}
+QPushButton:hover {{ background-color: {C_HOVER}; border-color: {C_AXIS}; }}
 QPushButton:pressed {{ background-color: {C_BORDER}; }}
 QPushButton:focus {{ border-color: {C_ACCENT}; }}
 QPushButton:disabled {{
@@ -208,22 +220,22 @@ QPushButton:disabled {{
     border-color: {C_BORDER};
 }}
 QPushButton#btnPrimary:enabled {{
-    background-color: #1f6fc9;
-    border-color: #1f6fc9;
-    color: #ffffff;
+    background-color: {C_ACCENT};
+    border-color: {C_ACCENT};
+    color: {C_ON_ACCENT};
     font-weight: 600;
 }}
-QPushButton#btnPrimary:enabled:hover {{ background-color: #2a7cd8; }}
-QPushButton#btnDanger:enabled {{ color: #ff8a80; }}
+QPushButton#btnPrimary:enabled:hover {{ background-color: {C_ACCENT_HOVER}; }}
+QPushButton#btnDanger:enabled {{ color: {C_ALARM}; }}
 QPushButton#btnDanger:enabled:hover {{
-    background-color: #b3342e;
-    border-color: #b3342e;
-    color: #ffffff;
+    background-color: {C_ALARM};
+    border-color: {C_ALARM};
+    color: {C_ON_ACCENT};
 }}
 QPushButton#btnLog:checked {{
-    background-color: #17365a;
+    background-color: {C_SELECTED};
     border-color: {C_ACCENT};
-    color: #a9d0fa;
+    color: {C_TEXT};
 }}
 QPushButton#btnSidebar {{ padding: 0; background-color: transparent; border-color: transparent; }}
 QPushButton#btnSidebar:hover {{ background-color: {C_RAISED}; }}
@@ -235,14 +247,14 @@ QPushButton#sideButton {{
     padding: 6px 8px;
     text-align: left;
 }}
-QPushButton#sideButton:hover:enabled {{ background-color: #2a323d; }}
+QPushButton#sideButton:hover:enabled {{ background-color: {C_HOVER}; }}
 QPushButton#sideButton:focus {{ border-color: {C_ACCENT}; }}
-QPushButton#sideButton:checked {{ background-color: #17365a; color: #a9d0fa; }}
+QPushButton#sideButton:checked {{ background-color: {C_ACCENT}; color: {C_ON_ACCENT}; font-weight: 600; }}
 QRadioButton {{ spacing: 8px; }}
 QRadioButton::indicator {{
     width: 12px;
     height: 12px;
-    border: 2px solid #6b7684;
+    border: 2px solid {C_AXIS};
     border-radius: 8px;
 }}
 QRadioButton::indicator:hover, QRadioButton::indicator:focus {{ border-color: {C_ACCENT}; }}
@@ -250,7 +262,7 @@ QRadioButton::indicator:checked {{
     width: 6px;
     height: 6px;
     border: 5px solid {C_ACCENT};
-    background-color: #ffffff;
+    background-color: {C_ON_ACCENT};
 }}
 QMenu {{
     background-color: {C_RAISED};
@@ -258,14 +270,14 @@ QMenu {{
     padding: 4px;
 }}
 QMenu::item {{ padding: 6px 20px; border-radius: 4px; }}
-QMenu::item:selected {{ background-color: #1f6fc9; color: #ffffff; }}
+QMenu::item:selected {{ background-color: {C_ACCENT}; color: {C_ON_ACCENT}; }}
 QMenu::item:disabled {{ color: {C_TEXT_OFF}; background-color: transparent; }}
 QTableWidget {{
     background-color: transparent;
-    alternate-background-color: #1a1f27;
+    alternate-background-color: {C_STRIPE};
     border: none;
-    selection-background-color: #1d3d63;
-    selection-color: #ffffff;
+    selection-background-color: {C_SELECTED};
+    selection-color: {C_TEXT};
 }}
 QTableWidget::item {{ padding: 0 6px; }}
 QHeaderView {{ background-color: transparent; }}
@@ -279,11 +291,11 @@ QHeaderView::section {{
 }}
 QScrollBar:vertical {{ background: transparent; width: 8px; margin: 0; }}
 QScrollBar::handle:vertical {{
-    background: #3a4350;
+    background: {C_BORDER};
     border-radius: 4px;
     min-height: 24px;
 }}
-QScrollBar::handle:vertical:hover {{ background: #566070; }}
+QScrollBar::handle:vertical:hover {{ background: {C_AXIS}; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
 QSplitter::handle {{ background: transparent; }}
@@ -307,7 +319,7 @@ QSlider#smoothSlider::handle:horizontal:disabled {{ background: {C_TEXT_OFF}; }}
 
 
 def apply_theme(app):
-    """Dark theme: Fusion + palette (for native controls) + style sheet."""
+    """Light theme: Fusion + palette (for native controls) + style sheet."""
     app.setStyle("Fusion")
     pal = QPalette()
     role = QPalette.ColorRole
@@ -315,13 +327,13 @@ def apply_theme(app):
         (role.Window, C_BG), (role.Base, C_BG), (role.AlternateBase, C_SURFACE),
         (role.Button, C_RAISED), (role.WindowText, C_TEXT), (role.Text, C_TEXT),
         (role.ButtonText, C_TEXT), (role.Highlight, C_ACCENT),
-        (role.HighlightedText, "#ffffff"), (role.PlaceholderText, C_TEXT_DIM),
+        (role.HighlightedText, C_ON_ACCENT), (role.PlaceholderText, C_TEXT_DIM),
     ):
         pal.setColor(r, QColor(color))
     for r in (role.WindowText, role.Text, role.ButtonText):
         pal.setColor(QPalette.ColorGroup.Disabled, r, QColor(C_TEXT_OFF))
     app.setPalette(pal)
-    app.setStyleSheet(DARK_STYLE)
+    app.setStyleSheet(APP_STYLE)
 
 
 def _format_duration(seconds) -> str:
@@ -343,7 +355,7 @@ class PercentBarDelegate(QStyledItemDelegate):
         painter.save()
         painter.setRenderHint(painter.RenderHint.Antialiasing)
         if option.state & QStyle.StateFlag.State_Selected:
-            painter.fillRect(option.rect, QColor("#1d3d63"))
+            painter.fillRect(option.rect, QColor(C_SELECTED))
         r = QRectF(option.rect).adjusted(6, 0, -6, 0)
         text_w = 48.0
         track = QRectF(r.left(), r.center().y() - 3, r.width() - text_w, 6)
@@ -612,9 +624,9 @@ def logo_pixmap(height: int, dpr: float = 1.0) -> QPixmap:
 
 
 def logo_icon() -> QIcon:
-    """Square icon: the logo on a dark background, so it is also visible in light themes."""
+    """Square icon: the logo on a dark background, so it is visible in light and dark task bars."""
     icon = QIcon()
-    renderer = QSvgRenderer(LOGO_PATH)
+    renderer = QSvgRenderer(ICON_LOGO_PATH)
     if not renderer.isValid():
         return icon
     box = renderer.viewBoxF()
@@ -624,7 +636,7 @@ def logo_icon() -> QIcon:
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(C_BG))
+        painter.setBrush(QColor(C_ICON_BG))
         painter.drawRoundedRect(QRectF(0, 0, size, size), size * 0.18, size * 0.18)
         w = size * 0.92
         h = w * box.height() / box.width()
@@ -817,10 +829,6 @@ class SettingsPage(QWidget):
     def _check(self, key):
         box = QCheckBox()
         box.setCursor(Qt.CursorShape.PointingHandCursor)
-        # On the card, an empty checkbox would not stand out with the theme's base colour
-        pal = box.palette()
-        pal.setColor(QPalette.ColorRole.Base, QColor("#3a4350"))
-        box.setPalette(pal)
         box.toggled.connect(lambda value: self.changed.emit(key, value))
         self._setters[key] = box.setChecked
         return box
@@ -909,6 +917,7 @@ class GammaSpecApp(QMainWindow):
         self._label_font = QFont("Segoe UI", 9)
         self.network = self._load_network()
         self._identified = []          # classes of the last verdict
+        self._peak_context = ({}, None)  # (confidence of each isotope, isotopes of the result): they name the peaks
         self.custom_cal_coeffs = None  # (a0, a1, a2) if there is a custom calibration
         self._load_custom_calibration()
 
@@ -939,6 +948,12 @@ class GammaSpecApp(QMainWindow):
             app.installTranslator(self._qt_translator)
         self.texts.refresh()
         self.settings_page.texts.refresh()
+        self.regions_page.retranslate()
+        self.composition_page.retranslate()
+        self.activity_page.retranslate()
+        self.nuclides_page.retranslate()
+        self.quality_page.retranslate()
+        self.batch_page.retranslate()
         self.rate_page.retranslate()
         self.spectrogram_page.retranslate()
         self._update_alarm_strip()
@@ -991,6 +1006,7 @@ class GammaSpecApp(QMainWindow):
         self.current_function = page
         self.btn_settings.setChecked(False)
         self._update_page()
+        self._update_analysis_page()
 
     def _update_page(self):
         in_settings = self.btn_settings.isChecked()
@@ -1402,6 +1418,14 @@ class GammaSpecApp(QMainWindow):
             (self.texts.label(QLabel(), "Background"), (self.btn_side_measure_bg, self.btn_set_bg, self.btn_load_bg)),
             (self.texts.label(QLabel(), "Calibration"), (self.btn_calibrate, self.btn_reset_cal)),
         ))
+        pg.setConfigOptions(antialias=True)
+        self._build_regions_page()
+        self._build_composition_page()
+        self._build_activity_page()
+        self._build_nuclides_page()
+        self._build_batch_page()
+        self._build_quality_page()
+        self.spectrum_pages = (self.regions_page, self.composition_page, self.activity_page, self.nuclides_page, self.quality_page)
         self._build_rate_page()
         self._build_spectrogram_page()
         self._show_function(self.main_page)
@@ -1447,7 +1471,6 @@ class GammaSpecApp(QMainWindow):
         splitter.setHandleWidth(12)
         splitter.setChildrenCollapsible(False)
 
-        pg.setConfigOptions(antialias=True)
         self.plot_widget = pg.PlotWidget()
         self.plot_widget.setBackground(C_SURFACE)
         self.plot_widget.setAcceptDrops(False)  # the window takes the files dropped on it
@@ -1457,7 +1480,7 @@ class GammaSpecApp(QMainWindow):
         self.texts.bind(lambda text: self.plot_widget.setLabel("left", text, color=C_TEXT_DIM), "Counts")
         for axis_name in ("bottom", "left"):
             axis = self.plot_widget.getAxis(axis_name)
-            axis.setPen(pg.mkPen(color=C_BORDER))
+            axis.setPen(pg.mkPen(color=C_AXIS))
             axis.setTextPen(pg.mkPen(color=C_TEXT_DIM))
         self.plot_widget.getAxis("left").setWidth(64)
 
@@ -1659,6 +1682,79 @@ class GammaSpecApp(QMainWindow):
         splitter.setSizes([980, 400])
         main_layout.addWidget(splitter, stretch=1)
 
+    def _build_regions_page(self):
+        self.regions_page = RegionsPage()
+        self.btn_regions = self.texts.label(self._side_button("regions", leaves_settings=False), "Regions")
+        self.btn_regions_open = self.texts.label(self._side_button("open"), "Open spectrum…")
+        self.btn_regions_open.clicked.connect(self.btn_open.click)
+        self.btn_regions_csv = self.texts.label(self._side_button("save"), "Save as .csv…")
+        self.btn_regions_csv.clicked.connect(self.save_regions)
+        self.btn_report = self.texts.label(self._side_button("file"), "PDF report…")
+        self.btn_report.clicked.connect(self.save_report)
+        self._add_function(self.btn_regions, self.regions_page, (
+            (self.texts.label(QLabel(), "Regions"), (self.btn_regions_open, self.btn_regions_csv, self.btn_report)),
+        ))
+
+    def _build_composition_page(self):
+        self.composition_page = CompositionPage()
+        self.btn_composition = self.texts.label(self._side_button("composition", leaves_settings=False), "Composition")
+        self.btn_composition_open = self.texts.label(self._side_button("open"), "Open spectrum…")
+        self.btn_composition_open.clicked.connect(self.btn_open.click)
+        self.btn_composition_csv = self.texts.label(self._side_button("save"), "Save as .csv…")
+        self.btn_composition_csv.clicked.connect(self.save_composition)
+        self._add_function(self.btn_composition, self.composition_page, (
+            (self.texts.label(QLabel(), "Composition"), (self.btn_composition_open, self.btn_composition_csv)),
+        ))
+
+    def _build_activity_page(self):
+        self.activity_page = ActivityPage()
+        self.btn_activity = self.texts.label(self._side_button("activity", leaves_settings=False), "Activity")
+        self.btn_activity_open = self.texts.label(self._side_button("open"), "Open spectrum…")
+        self.btn_activity_open.clicked.connect(self.btn_open.click)
+        self.btn_activity_csv = self.texts.label(self._side_button("save"), "Save as .csv…")
+        self.btn_activity_csv.clicked.connect(self.save_activity)
+        self._add_function(self.btn_activity, self.activity_page, (
+            (self.texts.label(QLabel(), "Activity"), (self.btn_activity_open, self.btn_activity_csv)),
+        ))
+
+    def _build_nuclides_page(self):
+        self.nuclides_page = NuclidesPage()
+        self.btn_nuclides = self.texts.label(self._side_button("nuclides", leaves_settings=False), "Nuclides")
+        self.btn_nuclides_open = self.texts.label(self._side_button("open"), "Open spectrum…")
+        self.btn_nuclides_open.clicked.connect(self.btn_open.click)
+        self._add_function(self.btn_nuclides, self.nuclides_page, (
+            (self.texts.label(QLabel(), "Nuclides"), (self.btn_nuclides_open,)),
+        ))
+
+    def _build_batch_page(self):
+        self.batch_page = BatchPage(lambda: (self.network, self.settings["min_snr"], self.activity_page.geometry))
+        self.batch_page.open_requested.connect(self._open_from_batch)
+        self.btn_batch = self.texts.label(self._side_button("batch", leaves_settings=False), "Batch analysis")
+        self.btn_batch_files = self.texts.label(self._side_button("file"), "Choose files…")
+        self.btn_batch_folder = self.texts.label(self._side_button("open"), "Choose a folder…")
+        self.btn_batch_csv = self.texts.label(self._side_button("save"), "Save as .csv…")
+        self.btn_batch_clear = self.texts.label(self._side_button("clear"), "Empty the table")
+        for btn in (self.btn_batch_files, self.batch_page.btn_first):
+            btn.clicked.connect(self.choose_batch_files)
+        self.btn_batch_folder.clicked.connect(self.choose_batch_folder)
+        self.btn_batch_csv.clicked.connect(self.save_batch)
+        self.btn_batch_clear.clicked.connect(self.batch_page.clear)
+        self._add_function(self.btn_batch, self.batch_page, (
+            (self.texts.label(QLabel(), "Batch analysis"),
+             (self.btn_batch_files, self.btn_batch_folder, self.btn_batch_csv, self.btn_batch_clear)),
+        ))
+
+    def _build_quality_page(self):
+        self.quality_page = QualityPage()
+        self.btn_quality = self.texts.label(self._side_button("quality", leaves_settings=False), "Quality control")
+        self.btn_quality_open = self.texts.label(self._side_button("open"), "Open spectrum…")
+        self.btn_quality_open.clicked.connect(self.btn_open.click)
+        self.btn_quality_csv = self.texts.label(self._side_button("save"), "Save as .csv…")
+        self.btn_quality_csv.clicked.connect(self.save_quality)
+        self._add_function(self.btn_quality, self.quality_page, (
+            (self.texts.label(QLabel(), "Quality control"), (self.btn_quality_open, self.btn_quality_csv)),
+        ))
+
     def _build_rate_page(self):
         self.rate_page = RatePage(self.settings)
         self.rate_page.changed.connect(self._on_page_setting)
@@ -1717,7 +1813,7 @@ class GammaSpecApp(QMainWindow):
     def _side_button(self, icon, leaves_settings=True):
         """Button of the side bar. What most of them do is seen in the main view, so they leave the settings page."""
         btn = QPushButton()
-        btn.setIcon(line_icon(icon, C_TEXT_DIM, C_TEXT_OFF, self.devicePixelRatioF(), gap=ICON_GAP))
+        btn.setIcon(line_icon(icon, C_TEXT_DIM, C_TEXT_OFF, self.devicePixelRatioF(), gap=ICON_GAP, on_color=C_ON_ACCENT))
         btn.setIconSize(QSize(18 + ICON_GAP, 18))
         if leaves_settings:
             btn.clicked.connect(lambda: self.btn_settings.setChecked(False))
@@ -1931,7 +2027,9 @@ class GammaSpecApp(QMainWindow):
             # The last readings may still be queued: they must not arrive after the file and replace it
             QCoreApplication.sendPostedEvents(None, QEvent.Type.MetaCall.value)
         self._set_status("● Saved spectrum", "ok")
-        self._show_function(self.main_page)
+        if self.current_function not in self.spectrum_pages:  # they also show the spectrum
+            self._show_function(self.main_page)
+        self.btn_settings.setChecked(False)
 
         self.opened_file, self.measured_at = spectrum.name, spectrum.measured_at
         self.lbl_file.setText(spectrum.name if spectrum.measured_at is None else
@@ -2743,6 +2841,8 @@ class GammaSpecApp(QMainWindow):
             self.cand_table.setRowCount(0)
             self.ai_table.setRowCount(0)
             self._show_verdict(judge([], [], total_counts))
+            self._peak_context = ({}, None)
+            self._update_analysis_page()
             return
 
         bg_scale = float(self.spin_bg_scale.value())
@@ -2779,6 +2879,7 @@ class GammaSpecApp(QMainWindow):
         verdict = judge(predictions, candidates, total_counts, excess, beta)
         self._show_verdict(verdict, excess)
         supported = supported_isotopes(verdict)
+        self._peak_context = (candidate_scores, supported)
 
         matches = [identify_peak(e, candidate_scores=candidate_scores, supported=supported) for e in raw_peak_e]
         top_candidates = shown_candidates(candidates, matches, supported)[:5]
@@ -2849,6 +2950,172 @@ class GammaSpecApp(QMainWindow):
         new_labels.sort(key=lambda item: item[:2], reverse=True)
         self.peak_labels = [item[2] for item in new_labels]
         self._declutter_labels()
+        self._update_analysis_page()
+
+    # --- Regions of interest, composition and activity ---
+    def _update_analysis_page(self):
+        """Give the spectrum on screen to the page of analysis that is in use, if there is one."""
+        if self.current_function is self.regions_page:
+            self._update_regions()
+        elif self.current_function in self.spectrum_pages:
+            self.current_function.show_sample(self._sample())
+
+    def _sample(self):
+        """The spectrum on screen, or None if there is none."""
+        if self.last_counts is None or self.last_energies is None or len(self.last_counts) <= 10:
+            return None
+        background = self._get_scaled_background()
+        return Sample(
+            self.last_energies[:-4], self.last_counts[:-4], None if background is None else background[:-4],
+            float(self.spin_bg_scale.value()), self.last_duration_s, self.spectrum_origin[0], list(self._identified),
+            self.worker is not None, self.measured_at,
+        )
+
+    def _save_table(self, page, title, name):
+        """Ask where, and write the .csv of a page."""
+        path, _ = QFileDialog.getSaveFileName(
+            self, title, f"GammaNet_{datetime.now():%Y-%m-%d_%H-%M-%S}_{name}.csv", tr("Table") + " (*.csv)")
+        if path:
+            try:
+                page.save_csv(path)
+            except OSError as e:
+                QMessageBox.critical(self, title, str(e))
+
+    def save_activity(self):
+        title = tr("Save the activities")
+        if self.activity_page.can_save():
+            self._save_table(self.activity_page, title, "activity")
+        else:
+            QMessageBox.information(self, title, tr("There are no activities to save."))
+
+    def save_quality(self):
+        title = tr("Save the quality control")
+        if self.quality_page.can_save():
+            self._save_table(self.quality_page, title, "quality")
+        else:
+            QMessageBox.information(self, title, tr("There are no measurements to save."))
+
+    # --- Batch analysis ---
+    def choose_batch_files(self):
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, tr("Choose files…"), "",
+            tr("Radiacode spectra ({types})", types=" ".join(f"*{ext}" for ext in EXTENSIONS)))
+        if paths:
+            self.batch_page.add_files(paths)
+
+    def choose_batch_folder(self):
+        folder = QFileDialog.getExistingDirectory(self, tr("Choose a folder…"))
+        if folder:
+            self.batch_page.add_files([folder])
+            if not self.batch_page.results and not self.batch_page._queue:
+                QMessageBox.information(self, tr("Batch analysis"), tr("There are no spectra in that folder."))
+
+    def save_batch(self):
+        title = tr("Save the table")
+        if self.batch_page.results:
+            self._save_table(self.batch_page, title, "batch")
+        else:
+            QMessageBox.information(self, title, tr("There are no spectra to save."))
+
+    def _open_from_batch(self, spectrum):
+        if self.bg_run is None:
+            self._show_spectrum(spectrum)
+            self.spectrogram_page.show_spectrogram(spectrum.spectrogram)
+
+    def save_composition(self):
+        title = tr("Save the composition")
+        if self.composition_page.result is None:
+            QMessageBox.information(self, title, tr("There is no composition to save."))
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, title, f"GammaNet_{datetime.now():%Y-%m-%d_%H-%M-%S}_composition.csv", tr("Table") + " (*.csv)")
+        if path:
+            try:
+                self.composition_page.save_csv(path)
+            except OSError as e:
+                QMessageBox.critical(self, title, str(e))
+
+    def _update_regions(self):
+        if self.last_counts is None or self.last_energies is None or len(self.last_counts) <= 10:
+            self.regions_page.show_analysis(None)
+            return
+        background = self._get_scaled_background() if self.chk_sub_bg.isChecked() else None
+        scores, supported = self._peak_context
+
+        def line(energy):
+            match = identify_peak(energy, candidate_scores=scores, supported=supported)
+            return f"{label_name(match[0])} ({match[1]:.0f})" if match else ""
+
+        level = self.lbl_level.isVisibleTo(self.verdict_card)
+        self.regions_page.show_analysis(Analysis(
+            self.last_energies[:-4], self.last_counts[:-4], None if background is None else background[:-4],
+            float(self.spin_bg_scale.value()), self.last_duration_s, self.settings["min_snr"], line,
+            tr("Measuring the background") if self.bg_run is not None else self.lbl_verdict.text(),
+            self.lbl_level.text() if level else "", self.lbl_level.property("state") or "" if level else "",
+        ))
+
+    def save_regions(self):
+        title = tr("Save the regions")
+        if not any(fit.peaks for fit in self.regions_page.fits):
+            QMessageBox.information(self, title, tr("There are no fitted peaks to save."))
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, title, f"GammaNet_{datetime.now():%Y-%m-%d_%H-%M-%S}_regions.csv", tr("Table") + " (*.csv)")
+        if path:
+            try:
+                self.regions_page.save_csv(path)
+            except OSError as e:
+                QMessageBox.critical(self, title, str(e))
+
+    def save_report(self):
+        """PDF with what is on the page of the regions."""
+        title = tr("PDF report")
+        if self.regions_page.analysis is None or self.bg_run is not None:
+            QMessageBox.information(self, title, tr("There is no spectrum for the report.") if self.bg_run is None else
+                                    tr("Wait until the background has been measured."))
+            return
+        report = self._report()  # the measurement goes on while the dialogs are open
+        dialog = ReportDialog(report.title, report.serial, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        report.title = dialog.title.text().strip() or report.title
+        report.notes = dialog.notes.toPlainText().strip()
+        report.include_fits = dialog.chk_fits.isChecked()
+        if not dialog.chk_serial.isChecked():
+            report.serial = ""
+        path, _ = QFileDialog.getSaveFileName(
+            self, title, re.sub(r'[\\/:*?"<>|]', "_", report.title) + ".pdf", "PDF (*.pdf)")
+        if not path:
+            return
+        try:
+            write_report(path, report)
+        except OSError as e:
+            QMessageBox.critical(self, title, str(e))
+            return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    def _report(self):
+        serial, simulated = self.spectrum_origin
+        date = lambda when: f"{datetime.fromtimestamp(when):%Y-%m-%d %H:%M}" if when else "–"
+        a, total, seconds = self.regions_page.analysis, float(np.sum(self.last_counts)), self.last_duration_s
+        background = tr("Not subtracted")
+        if a.background is not None:
+            measured = " · ".join(text for text in (
+                date(self.background.measured_at) if self.background.measured_at else "",
+                clock(self.background.live_time_s) if self.background.live_time_s else "") if text)
+            background = tr("Subtracted") + (f" ({measured})" if measured else "")
+        facts = [
+            (tr("Measured"), date(self.measured_at)),
+            (tr("Detector"), tr("Simulation") if simulated else detector_model(serial) or "–"),
+            (tr("Measurement time"), clock(seconds) if seconds else "–"),
+            (tr("Total counts"), number(total)),
+            (tr("Mean count rate"), f"{number(total / seconds * 60)} cpm" if seconds else "–"),
+            (tr("Background"), background),
+            (tr("Calibration"), tr("Of the file") if self.opened_file else
+             tr("Of the Radiacode") if self.custom_cal_coeffs is None else tr("With a source, in GammaNet")),
+        ]
+        name = self.opened_file or (a.title if self._identified else tr("Gamma spectrum"))
+        return Report(a, list(self.regions_page.fits), self.lbl_reasons.text(), facts, serial or "", name)
 
     # --- Verdict ---
     def _show_verdict(self, verdict, excess=None):

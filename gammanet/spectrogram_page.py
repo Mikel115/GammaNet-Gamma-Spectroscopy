@@ -5,9 +5,9 @@ from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget
 
 from gammanet.i18n import Texts, tr
-from gammanet.theme import C_ACCENT, C_BORDER, C_SURFACE, C_TEXT, C_TEXT_DIM
+from gammanet.theme import C_ACCENT, C_AXIS, C_SURFACE, C_TEXT, C_TEXT_DIM
 
-COLORS = pg.ColorMap([0.0, 0.25, 0.55, 0.8, 1.0], [C_SURFACE, "#17406e", C_ACCENT, "#a9d0fa", "#ffffff"])
+COLORS = pg.ColorMap([0.0, 0.25, 0.55, 0.8, 1.0], [C_SURFACE, "#b5dad6", "#3f9f9e", C_ACCENT, "#04302f"])
 
 
 def clock(seconds) -> str:
@@ -74,7 +74,7 @@ class SpectrogramPage(QWidget):
         self.image = pg.ImageItem(axisOrder="row-major")
         self.image.setColorMap(COLORS)
         self.map.addItem(self.image)
-        brush = pg.mkBrush(255, 255, 255, 18)
+        brush = pg.mkBrush(20, 48, 47, 14)
         self.region = pg.LinearRegionItem(orientation="horizontal", brush=brush, hoverBrush=brush,
                                           pen=pg.mkPen(C_TEXT, width=1.5), hoverPen=pg.mkPen(C_ACCENT, width=3))
         self.region.setZValue(5)
@@ -82,7 +82,7 @@ class SpectrogramPage(QWidget):
         self.region.sigRegionChanged.connect(self._show_section)
 
         self.plot = pg.PlotWidget()
-        self.curve = self.plot.plot(pen=pg.mkPen(color=C_ACCENT, width=1.3), fillLevel=0, brush=pg.mkBrush(51, 140, 237, 45))
+        self.curve = self.plot.plot(pen=pg.mkPen(color=C_ACCENT, width=1.3), fillLevel=0, brush=pg.mkBrush(11, 110, 112, 45))
         self.plot.setXLink(self.map)
         for widget in (self.map, self.plot):
             widget.setBackground(C_SURFACE)
@@ -91,7 +91,7 @@ class SpectrogramPage(QWidget):
             for name in ("bottom", "left"):
                 axis = widget.getAxis(name)
                 axis.enableAutoSIPrefix(False)
-                axis.setPen(pg.mkPen(color=C_BORDER))
+                axis.setPen(pg.mkPen(color=C_AXIS))
                 axis.setTextPen(pg.mkPen(color=C_TEXT_DIM))
             widget.getAxis("left").setWidth(64)
             widget.setLimits(xMin=0, xMax=self.MAX_KEV)

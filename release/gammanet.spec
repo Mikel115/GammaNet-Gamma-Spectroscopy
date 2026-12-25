@@ -34,9 +34,11 @@ a = Analysis(
     pathex=[REPO],
     binaries=[(WDI_SIMPLE, ".")],
     datas=[
+        (os.path.join(REPO, "docs", "logo-light.svg"), "docs"),
         (os.path.join(REPO, "docs", "logo-dark.svg"), "docs"),
         (os.path.join(REPO, "gammanet", "model", "network.npz"), "gammanet/model"),
         (os.path.join(REPO, "gammanet", "model", "simulation.npz"), "gammanet/model"),
+        (os.path.join(REPO, "gammanet", "model", "shapes.npz"), "gammanet/model"),
     ],
     excludes=["torch", "tkinter", "matplotlib", "PyQt5", "PyQt6", "IPython", "pytest"],
 )

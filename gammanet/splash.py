@@ -8,6 +8,8 @@ from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QWidget
 
+from gammanet.theme import C_ACCENT, C_BG, C_BORDER, C_TEXT
+
 # (module, share of the progress bar), in the order in which the app uses them
 SLOW_MODULES = (("numpy", 15), ("scipy.ndimage", 15), ("scipy.signal", 25), ("pyqtgraph", 25))
 
@@ -37,22 +39,22 @@ class Splash(QWidget):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QColor("#2b323d"))
-        painter.setBrush(QColor("#0e1116"))
+        painter.setPen(QColor(C_BORDER))
+        painter.setBrush(QColor(C_BG))
         painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 12, 12)
         if self._logo.isValid():
             box = self._logo.viewBoxF()
             width = 86 * box.width() / box.height()
             self._logo.render(painter, QRectF((self.width() - width) / 2, 34, width, 86))
-        painter.setPen(QColor("#e8ebef"))
+        painter.setPen(QColor(C_TEXT))
         font = QFont("Segoe UI", 15)
         font.setWeight(QFont.Weight.DemiBold)
         painter.setFont(font)
         painter.drawText(QRectF(0, 134, self.width(), 32), int(Qt.AlignmentFlag.AlignCenter), "GammaNet")
         painter.setPen(Qt.PenStyle.NoPen)
         track = QRectF(50, 190, self.width() - 100, 4)
-        painter.setBrush(QColor("#2b323d"))
+        painter.setBrush(QColor(C_BORDER))
         painter.drawRoundedRect(track, 2, 2)
         track.setWidth(track.width() * self._percent / 100)
-        painter.setBrush(QColor("#338ced"))
+        painter.setBrush(QColor(C_ACCENT))
         painter.drawRoundedRect(track, 2, 2)
