@@ -34,7 +34,8 @@ def main():
     background = seen(parts.sum(1))
     out = {"energies": ((energies[0, 1:] + energies[0, :-1]) / 2).numpy(), "background": BACKGROUND * background / background.sum()}
     for name, rate in SOURCES.items():
-        shape = seen(simulator._compose(torch.zeros(64, dtype=torch.long), torch.full((64,), simulator.index[name])))
+        labels = torch.full((64,), simulator.index[name])
+        shape = seen(simulator._compose(torch.zeros(64, dtype=torch.long), labels, simulator._kinds(labels)))
         out[name] = rate * shape / shape.sum()
     np.savez_compressed(SIMULATION_PATH, **{k: v.astype(np.float32) for k, v in out.items()})
     print(SIMULATION_PATH, os.path.getsize(SIMULATION_PATH), "bytes")

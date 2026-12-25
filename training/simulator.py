@@ -99,9 +99,11 @@ CLASS_KINDS = {
     TH232: {"w": 3, "glass": 2, "rock": 3, "soil": 1, "point": 3, "ore": 0.7, "fe": 0.3}, RA226: {"point": 5, "glass": 2, "rock": 3, "soil": 1, "water": 0.7, "fe": 0.5},
     U238: {"ore": 4, "rock": 4, "uo2": 1, "soil": 0.7, "glass": 1}, PURIFIED: {"glass": 6, "point": 3, "glaze": 4, "uo2": 3, "ore": 1, "rock": 1},
     "U-235": {"uo2": 4, "ore": 1, "glass": 1, "point": 1}, "Co-60": {"point": 5, "fe": 3, "water": 0.5, "soil": 0.5},
+    "Cs-137": {"point": 6, "glass": 1, "rock": 0.5, "soil": 2.5, "water": 3, "fe": 1},   # also in soil, mushrooms and other food
     FRESH: {"point": 3, "soil": 2, "water": 2}, OLD: {"point": 2, "soil": 4, "water": 2}, BETA: {"point": 4, "glass": 1, "water": 1, "fe": 1},
     **{k: MEDICAL for k in ("Tc-99m", "Tl-201", "Sm-153", "I-123", "Ga-67", "In-111", "Lu-177", "I-131", POSITRON)},
 }
+LARGE = ("rock", "soil", "water", "salt")   # samples of several centimetres, which change the background that reaches the detector
 DENSITY = {"glass": 2.5, "rock": 2.6, "soil": 1.6, "water": 1.0, "salt": 1.2, "fe": 7.9, "w": 19.3, "ore": 4.0, "uo2": 8.0, "lyso": 7.1, "glaze": 4.0}   # g/cm3
 ELECTRON_KEV = 30.0       # width of the bins of the electrons
 
@@ -567,13 +569,16 @@ class Simulator:
     # ------------------------------------------------------------------
     # Spectra
     # ------------------------------------------------------------------
-    def _compose(self, detector, labels):
-        """Shape of one source for each row: `labels` [m] and `detector` [m] -> [m, bin], normalised to 1."""
+    def _kinds(self, labels):
+        """A kind of sample for each class of `labels`, of any shape."""
+        return torch.multinomial(self.kind_weights[labels.ravel()], 1, generator=self.gen).view(labels.shape)
+
+    def _compose(self, detector, labels, kinds):
+        """Shape of one source for each row: `labels`, `kinds` and `detector` [m] -> [m, bin], normalised to 1."""
         m = len(labels)
-        kinds = torch.multinomial(self.kind_weights[labels], 1, generator=self.gen)
         scene, recipe = (torch.randint(size, (m,), generator=self.gen, device=self.device) for size in (self.scenes_per_kind, self.RECIPES))
         ids, w = self.recipe_ids[labels, recipe], self.recipe_weights[labels, recipe]
-        spectra = self.pool[detector[:, None], kinds, scene[:, None], ids]   # [m, WIDTH, bin]
+        spectra = self.pool[detector[:, None], kinds[:, None], scene[:, None], ids]   # [m, WIDTH, bin]
         w = torch.where(self.by_counts[labels, None], w / spectra.sum(2).clamp(min=1e-12), w)
         out = torch.bmm(w[:, None], spectra)[:, 0]
         return out / out.sum(1, keepdim=True).clamp(min=1e-20)
@@ -647,20 +652,19 @@ class Simulator:
         scale = scale / (parts.sum(2) * scale).sum(1, keepdim=True)
         parts, with_sample = parts * scale[..., None], with_sample * scale[..., None]
         # The same background when the user measured it: another day on the same table, elsewhere in the house, or in another one
-        where = self._choice(n, [0.5, 0.3, 0.2])
+        where = self._choice(n, [0.55, 0.3, 0.15])
         place = torch.tensor([[0.03, 0.025], [0.07, 0.08], [0.25, 0.25]], device=dev)[where]
         change = torch.exp(place[:, :1] * randn(n, 5))
         change[:, 3] = change[:, 3] * torch.exp(0.5 * randn(n))
         # What surrounds the detector is not the same either, which changes above all the small energies
         there = self.bg_pool[det, elsewhere, 0]
         there = there / there.sum(2, keepdim=True).clamp(min=1e-20) * parts.sum(2, keepdim=True)
-        surroundings = torch.tensor([0.0, 0.4, 1.0], device=dev)[where] * rand(n) ** 0.5 * ~(shielded | self.bg_shielded[det, elsewhere])
+        surroundings = torch.tensor([0.0, 0.25, 1.0], device=dev)[where] * rand(n) ** 0.5 * ~(shielded | self.bg_shielded[det, elsewhere])
         before = torch.lerp(parts, there, surroundings[:, None, None])
         before = (before * change[..., None]).sum(1) * torch.exp(place[:, 1] * randn(n))[:, None]
-        # The sample hides a little of it, and a large one also scatters it
+        # The sample also hides a little of it
         hidden = u(n, 0.0, 0.15) * (rand(n) < 0.5)
         now = parts.sum(1) * torch.exp(-hidden[:, None] * (300.0 / self.centres[None]).clamp(max=6.0) ** 0.5)
-        now = torch.lerp(now, with_sample.sum(1), (rand(n) * (rand(n) < 0.4))[:, None])
 
         rate = specs[:, 2] * torch.exp(0.5 * randn(n)) * torch.where(shielded, u(n, 0.05, 0.4), 1.0)
         day, weeks = 86400.0, 1.5e6
@@ -682,6 +686,8 @@ class Simulator:
         rock = natural & (rand(n) < 0.4)   # and in many rocks and ceramics, with potassium
         order[:, self.index["K-40"]] += first * rock
         n_sources = torch.where(natural, torch.where(rock, 3, n_sources.clamp(min=2)), n_sources)
+        # Beside another source, a beta emitter only adds a continuum that could be anything else
+        order[:, self.index[BETA]] -= math.log(6.0) * (n_sources > 1)
         chosen = []
         for _ in range(slots):
             chosen.append(order.argmax(1))
@@ -691,6 +697,10 @@ class Simulator:
             n_sources = torch.full_like(n_sources, 1 if label else 0)
             chosen[:, 0] = self.index[label] if label else 0
         present = torch.arange(slots, device=dev)[None] < n_sources[:, None]
+        kinds = self._kinds(chosen)
+        large = torch.isin(kinds, torch.tensor([KINDS.index(k) for k in LARGE], device=dev)) & present
+        likely = torch.where(large.any(1), 0.7, torch.where(n_sources > 0, 0.1, 0.25))   # without a source, something that is not active
+        now = torch.lerp(now, with_sample.sum(1), (rand(n) * (rand(n) < likely))[:, None])
         # How much each source adds to the background: from what can hardly be seen to a thousand times more
         faintest = 1.5 / torch.sqrt(own)
         strength = faintest * torch.exp(rand(n) * (math.log(300.0) - torch.log(faintest)))
@@ -712,7 +722,7 @@ class Simulator:
         share = torch.zeros(n, len(LABELS), device=dev)
         if len(row):
             classes = chosen[row, slot]
-            shapes = self._compose(det[row], classes) * self._distortion(len(row), 0.10, 0.035) * device[row]
+            shapes = self._compose(det[row], classes, kinds[row, slot]) * self._distortion(len(row), 0.10, 0.035) * device[row]
             shapes = shapes / shapes.sum(1, keepdim=True).clamp(min=1e-20)
             clean = clean.index_add(0, row, shapes * source_counts[row, slot][:, None])
             labels[row, classes] = 1.0
