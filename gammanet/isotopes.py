@@ -81,6 +81,10 @@ ISOTOPE_LIBRARY = [
     ("U-235", 205.3, 0.088, "Uranio-235"),
     ("U-235", 92.1, 0.14, "Uranio-235 (rayos X Kα)"),
     ("Be-7", 477.6, 1.00, "Berilio-7 (cosmogénico)"),
+    ("Lu-176", 88.3, 0.15, "Lutecio-176 (natural, en el lutecio)"),
+    ("Lu-176", 201.8, 0.83, "Lutecio-176 (natural, en el lutecio)"),
+    ("Lu-176", 306.8, 1.00, "Lutecio-176 (natural, en el lutecio)"),
+    ("Lu-176", 55.5, 0.28, "Lutecio-176 (rayos X Kα)"),
 
     # ------------------------------------------------------------------
     # 2. CALIBRATION, INDUSTRIAL AND COMMON SOURCES
@@ -149,6 +153,11 @@ ISOTOPE_LIBRARY = [
     ("Ir-192", 468.1, 0.58, "Iridio-192 (gammagrafía industrial)"),
     ("Ir-192", 65.0, 0.13, "Iridio-192 (rayos X Kα)"),
     ("Ir-192", 604.4, 0.099, "Iridio-192"),
+    ("Se-75", 121.1, 0.29, "Selenio-75 (gammagrafía industrial)"),
+    ("Se-75", 136.0, 0.99, "Selenio-75 (gammagrafía industrial)"),
+    ("Se-75", 264.7, 1.00, "Selenio-75 (gammagrafía industrial)"),
+    ("Se-75", 279.5, 0.42, "Selenio-75 (gammagrafía industrial)"),
+    ("Se-75", 400.7, 0.19, "Selenio-75 (gammagrafía industrial)"),
 
     # ------------------------------------------------------------------
     # 3. NUCLEAR ACCIDENT / FALLOUT (fission and fissile material)

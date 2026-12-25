@@ -35,22 +35,21 @@ from gammanet import alarm_sound, updater
 from gammanet.about import APP_VERSION, DONATE_URL, FEEDBACK_URL, SPECTRUM_URL, AboutDialog, open_page
 from gammanet.background import (
     MAX_AGE_DAYS, MIN_BACKGROUND_S, Background, beta_excess, config_dir, delete_background, load_background,
-    may_be_background, rebin, save_background, significant_peaks,
+    rebin, save_background, significant_peaks,
 )
 from gammanet.calibration_dialog import CalibrationDialog
-from gammanet.cnn import GammaCNN
 from gammanet.i18n import LANGUAGES, Texts, label_name, set_language, tr
 from gammanet.isotopes import identify_peak, score_isotopes
+from gammanet.network import Network
 from gammanet.open_dialog import OpenSpectrumDialog, dropped_file
-from gammanet.paths import LABELS_PATH, LOGO_PATH, MODEL_PATH, ROOT, TEMPLATES_PATH
+from gammanet.paths import LOGO_PATH, NETWORK_PATH, ROOT, SIMULATION_PATH
 from gammanet.rate_page import Alarm, RatePage
 from gammanet.share import save_shared_spectrum, shared_spectrum
 from gammanet.sidebar import ICON_GAP, Sidebar, line_icon
 from gammanet.spectra import EXTENSIONS, Spectrum, read_spectra, write_rcspg, write_xml
 from gammanet.spectrogram import Recorder
 from gammanet.spectrogram_page import SpectrogramPage, clock
-from gammanet.spectrum_fit import SpectrumFit
-from gammanet.verdict import MIN_COUNTS, SEEN_PCT, judge, shown_candidates, supported_isotopes
+from gammanet.verdict import MIN_COUNTS, RADIUM, SEEN_PCT, judge, shown_candidates, supported_isotopes
 from gammanet.welcome import WelcomeDialog
 from gammanet.theme import (
     C_BG, C_SURFACE, C_RAISED, C_BORDER, C_TEXT, C_TEXT_DIM, C_TEXT_OFF, C_ACCENT,
@@ -63,7 +62,7 @@ SOURCE_CURRENT = "Medida actual"
 SOURCE_SIMULATION = "Simulación"
 
 # Hierarchical grouping of decay chains (parent isotope -> daughters).
-# The names are those of gamma_labels.json; label_name() gives the one to show
+# The names are those of the neural network; label_name() gives the one to show
 DECAY_CHAIN_MAP = {
     "Serie Th-232": ["Ac-228", "Pb-212", "Bi-212", "Tl-208"],
     "Serie U-238": ["Th-234", "U-235", "Ra-226", "Pb-214", "Bi-214", "Pb-210"],
@@ -553,7 +552,9 @@ class RadiaCodeWorker(QThread):
                 self.rate_read.emit(now - age, float(r.count_rate) * 60.0, float(r.dose_rate) * 10000.0)
 
     def _run_simulation(self):
-        energies = np.linspace(0, 3000, 1024)
+        with np.load(SIMULATION_PATH) as data:  # see training/simulation_mode.py
+            energies = data["energies"].astype(float)
+            rate = sum(data[k].astype(float) for k in data.files if k != "energies")  # counts per second
         counts = np.zeros_like(energies)
         last_metrics_time = 0.0
         sim_start = time.monotonic()
@@ -566,12 +567,8 @@ class RadiaCodeWorker(QThread):
                 sim_start = time.monotonic()
                 self.reset_done.emit()
 
-            bg = 1.0 * np.exp(-energies / 400.0)
-            cs137 = 5.0 * np.exp(-0.5 * ((energies - 661.7) / 18.0) ** 2)
-            k40 = 1.6 * np.exp(-0.5 * ((energies - 1460.8) / 28.0) ** 2)
-            # Intensities are defined for 200 ms, so the rate does not depend on the interval
             interval_ms = self.interval_ms
-            sample = np.random.poisson((bg + cs137 + k40) * interval_ms / 200.0)
+            sample = np.random.poisson(rate * interval_ms / 1000.0)
             counts += sample
             elapsed = max(0.0, time.monotonic() - sim_start)
             self.spectrum_updated.emit(energies, counts.copy(), elapsed)
@@ -910,12 +907,9 @@ class GammaSpecApp(QMainWindow):
         self._frame_count = 0
         self._base_status = "● Disconnected"  # in English; translated when shown
         self._label_font = QFont("Segoe UI", 9)
-        self.cnn_model = None
-        self.spectrum_fit = None  # loaded the first time it is used
-        self.cnn_labels = []
+        self.network = self._load_network()
         self._identified = []          # classes of the last verdict
         self.custom_cal_coeffs = None  # (a0, a1, a2) if there is a custom calibration
-        self._load_cnn_model()
         self._load_custom_calibration()
 
         self._build_ui()
@@ -1098,84 +1092,21 @@ class GammaSpecApp(QMainWindow):
             tr("calibration.json has been deleted. The next reading will use the original calibration of the device.")
         )
 
-    def _load_cnn_model(self):
-        if not (os.path.exists(MODEL_PATH) and os.path.exists(LABELS_PATH)):
-            return
+    @staticmethod
+    def _load_network():
         try:
-            with open(LABELS_PATH, "r", encoding="utf-8") as f:
-                self.cnn_labels = json.load(f)
-            self.cnn_model = GammaCNN(MODEL_PATH)
-        except Exception:
-            self.cnn_model = None
-            self.cnn_labels = []
+            return Network(NETWORK_PATH)
+        except (OSError, KeyError, ValueError):
+            return None   # the peaks still work
 
-    def _fit_with_background(self, energies, counts, scaled_bg):
-        """Fit of the raw spectrum, or None if there is no background or its factor was not computed from the times."""
-        if scaled_bg is None or not self.chk_auto_scale.isChecked() or self._compute_auto_bg_scale() is None:
-            return None
-        if self.spectrum_fit is None:
-            try:
-                self.spectrum_fit = SpectrumFit(TEMPLATES_PATH)
-            except (OSError, KeyError, ValueError):
-                return None
-        return self.spectrum_fit(energies, counts, scaled_bg, float(self.spin_bg_scale.value()))
-
-    def _predict_cnn(self, energies, counts):
-        if self.cnn_model is None or not self.cnn_labels:
+    def _predict(self, energies, counts, scaled_bg):
+        """(class, probability in %, share of the counts) of each class of the network, the most likely first."""
+        if self.network is None or np.sum(counts) <= 0:
             return []
-        try:
-            clean_counts = counts.copy()
-            if len(clean_counts) > 6:
-                clean_counts[-4:] = 0.0
-            grid_e = np.linspace(0.0, 3000.0, 1024, dtype=np.float32)
-            interp_c = np.interp(grid_e, energies, clean_counts, left=0.0, right=0.0).astype(np.float32)
-            x0 = np.log1p(np.clip(interp_c, 0.0, None)).astype(np.float32)
-            max0 = float(np.max(x0))
-            if max0 <= 0.0:
-                return []
-            x0 /= max0
-            kernel_size = 41
-            kernel = np.ones(kernel_size, dtype=np.float32) / float(kernel_size)
-            baseline = np.convolve(np.pad(x0, kernel_size // 2, mode="edge"), kernel, mode="valid")
-            x1 = x0 - baseline
-            max1 = float(np.max(np.abs(x1)))
-            if max1 > 1e-6:
-                x1 /= max1
-            probs = self.cnn_model(np.stack([x0, x1]))
-
-            has_chain_labels = any(lbl in DECAY_CHAIN_MAP for lbl in self.cnn_labels)
-            if has_chain_labels:
-                ranked = sorted(
-                    zip(self.cnn_labels, probs.tolist()),
-                    key=lambda item: item[1],
-                    reverse=True,
-                )
-                return [(iso, p * 100.0, "") for iso, p in ranked[:5]]
-
-            grouped = {}
-            daughters_found = {}
-            for lbl, p in zip(self.cnn_labels, probs.tolist()):
-                parent = DAUGHTER_TO_CHAIN.get(lbl, lbl)
-                if parent not in grouped:
-                    grouped[parent] = []
-                    daughters_found[parent] = []
-                grouped[parent].append(p)
-                if parent != lbl and p >= 0.25:
-                    daughters_found[parent].append(lbl)
-
-            combined = []
-            for parent, ps in grouped.items():
-                p_comb = 1.0
-                for p in ps:
-                    p_comb *= (1.0 - p)
-                p_comb = 1.0 - p_comb
-                ev = ", ".join(daughters_found[parent])
-                combined.append((parent, p_comb * 100.0, ev))
-
-            combined.sort(key=lambda item: item[1], reverse=True)
-            return combined[:5]
-        except Exception:
-            return []
+        # The network takes the ratio of the times as exact, and a factor set by hand is not
+        factor = self._compute_auto_bg_scale() if scaled_bg is not None and self.chk_auto_scale.isChecked() else None
+        probabilities, shares = self.network(energies, counts, *((scaled_bg / factor, factor) if factor else ()))
+        return sorted(zip(self.network.labels, (100.0 * probabilities).tolist(), shares.tolist()), key=lambda item: -item[1])
 
     def _build_ui(self):
         central = QWidget()
@@ -1697,7 +1628,7 @@ class GammaSpecApp(QMainWindow):
         self.lbl_ai_title = self.texts.label(
             QLabel(),
             "Source or chain (neural network)"
-            if self.cnn_model is not None
+            if self.network is not None
             else "Source or chain (neural network not loaded)"
         )
         self.ai_table = self._make_table(["Source", "Probability", "Evidence"], {1: 120, 2: 110}, bar_col=1, rows=5)
@@ -2805,12 +2736,13 @@ class GammaSpecApp(QMainWindow):
 
         self._clear_peak_labels()
 
-        if np.max(raw_counts) < 10:
+        total_counts = float(np.sum(raw_counts))
+        if total_counts < MIN_COUNTS:  # until then, everything would be mostly noise
             self.peak_scatter.setData([], [])
             self.table.setRowCount(0)
             self.cand_table.setRowCount(0)
             self.ai_table.setRowCount(0)
-            self._show_verdict(judge([], [], float(np.sum(raw_counts))))
+            self._show_verdict(judge([], [], total_counts))
             return
 
         bg_scale = float(self.spin_bg_scale.value())
@@ -2834,38 +2766,22 @@ class GammaSpecApp(QMainWindow):
             if hits:
                 chain_evidence[chain_name] = ", ".join(hits)
 
-        # The network was trained with background included: it always gets the raw spectrum
-        # and it is not asked until there are enough counts, because before that its answer is mostly noise
-        total_counts = float(np.sum(raw_counts))
-        enough = total_counts >= MIN_COUNTS
-        ai_preds = self._predict_cnn(energies, raw_counts) if enough else []
-        self.ai_table.setRowCount(len(ai_preds))
-        in_background = []
-        for r, (label, prob_pct, ev_fallback) in enumerate(ai_preds):
-            ev_text = chain_evidence.get(label, ev_fallback) or (tr("peak") if label in matched_iso_names else "-")
+        predictions = self._predict(energies, raw_counts, scaled_bg)  # it receives the raw spectrum, and the background apart
+        self.ai_table.setRowCount(len(predictions[:5]))
+        for r, (label, pct, _) in enumerate(predictions[:5]):
+            evidence = chain_evidence.get(label) or (tr("peak") if label in matched_iso_names else "-")
             self._set_cell(self.ai_table, r, 0, label_name(label))
-            self._set_cell(self.ai_table, r, 1, f"{prob_pct:.1f}%", percent=prob_pct)
-            if (
-                scaled_bg is not None and prob_pct >= 50.0
-                and may_be_background(label, energies, raw_counts, scaled_bg, bg_scale)
-            ):
-                in_background.append(label)
-                self._set_cell(self.ai_table, r, 2, tr("background?"))
-                self.ai_table.item(r, 2).setToolTip(
-                    tr("Possibly natural background: its peaks do not clearly exceed those of your background.")
-                )
-            else:
-                self._set_cell(self.ai_table, r, 2, ev_text)
+            self._set_cell(self.ai_table, r, 1, f"{pct:.1f}%", percent=pct)
+            self._set_cell(self.ai_table, r, 2, evidence)
 
-        beta = beta_excess(energies, raw_counts, scaled_bg, bg_scale) if scaled_bg is not None else None
-        verdict = judge([(label, pct) for label, pct, _ in ai_preds], candidates, total_counts,
-                        in_background, has_background=scaled_bg is not None, beta=beta is not None,
-                        fit=self._fit_with_background(energies, raw_counts, scaled_bg) if enough else None)
-        self._show_verdict(verdict, beta)
+        excess = total_counts / max(float(np.sum(scaled_bg)), 1.0) - 1.0 if scaled_bg is not None else None
+        beta = scaled_bg is not None and beta_excess(energies, raw_counts, scaled_bg, bg_scale) is not None
+        verdict = judge(predictions, candidates, total_counts, excess, beta)
+        self._show_verdict(verdict, excess)
         supported = supported_isotopes(verdict)
 
         matches = [identify_peak(e, candidate_scores=candidate_scores, supported=supported) for e in raw_peak_e]
-        top_candidates = shown_candidates(candidates, matches, supported)[:5] if enough else []
+        top_candidates = shown_candidates(candidates, matches, supported)[:5]
         self.cand_table.setRowCount(len(top_candidates))
         for r, cand in enumerate(top_candidates):
             iso_name = cand["isotope"]
@@ -2935,60 +2851,62 @@ class GammaSpecApp(QMainWindow):
         self._declutter_labels()
 
     # --- Verdict ---
-    def _show_verdict(self, verdict, beta=None):
-        """The answer in words: what there is, how sure it is and why. `beta`: the result of beta_excess."""
-        self._identified = [f.label for f in verdict.findings if not f.background]
+    def _show_verdict(self, verdict, excess=None):
+        """The answer in words: what there is, how sure it is and why. `excess`: see judge."""
+        self._identified = [f.label for f in verdict.findings]
         self.verdict_card.setVisible(self.bg_run is None)  # while the background is measured there is no sample
         names = lambda findings: ", ".join(label_name(f.label) for f in findings)
         level, reasons = "", []
+        radon = tr("{names}: slightly above your background. It may be just a change in the radon of the air.", names=label_name(RADIUM))
         if verdict.state == "few":
             title = tr("Not enough counts yet")
         elif verdict.state == "nothing":
             title = tr("Nothing identified yet") if verdict.missing_counts else tr("No source identified")
-            reasons.append(tr("No isotope is clearly recognised in what the sample adds to your background.")
-                           if verdict.compared else
-                           tr("The neural network does not recognise anything with a probability of 50% or more."))
+            reasons.append(radon if verdict.radon else
+                           tr("The neural network does not recognise anything with a probability of {percent}% or more.",
+                              percent=f"{SEEN_PCT:.0f}"))
+        elif verdict.state == "unknown":
+            title = tr("Unknown gamma source")
+            reasons.append(tr("The neural network sees a source that is none of those it knows ({percent}%). The energies "
+                              "of its peaks can tell you which one it is.", percent=f"{verdict.unknown:.0f}"))
         elif verdict.state == "beta":
             title = tr("Possible pure β emitter")
-            reasons.append(tr("{percent}% more counts than your background, without peaks that explain them. Typical of beta "
-                              "emitters such as Sr-90, but it can also be a shielded gamma source.", percent=f"{100 * beta:.0f}"))
+            if excess is not None:
+                reasons.append(tr("{percent}% more counts than your background, without peaks that explain them. Typical of beta "
+                                  "emitters such as Sr-90, but it can also be a shielded gamma source.", percent=f"{100 * excess:.0f}"))
+            else:
+                reasons.append(tr("The neural network recognises the spectrum without peaks of the beta emitters, such as Sr-90 "
+                                  "({percent}%), but it can also be a shielded gamma source.", percent=f"{verdict.beta:.0f}"))
         elif verdict.state == "background":
             title = tr("Only natural background")
-            shared = [f for f in verdict.findings if not f.radon]
-            if shared:
-                reasons.append(tr("{names}: does not clearly exceed your background.", names=names(shared)))
-            radon = [f for f in verdict.findings if f.radon]
-            if radon:
-                reasons.append(tr("{names}: slightly above your background. It may be just a change in the radon of the air.",
-                                  names=names(radon)))
+            reasons.append(radon if verdict.radon else
+                           tr("The sample adds nothing to your background that the neural network recognises."))
         else:
             level = verdict.findings[0].level
-            own = [f for f in verdict.findings if not f.background]
-            main = [f for f in own if f.level == level]
+            main = [f for f in verdict.findings if f.level == level]
             title = " + ".join(label_name(f.label) for f in main)
-            fitted = [f for f in main if f.fitted]
-            if fitted:
-                reasons.append(tr("Stands out from your background: {names}.", names=names(fitted)))
-            by_network = [f for f in main if f.probability >= SEEN_PCT]
-            if by_network:
-                reasons.append(tr("Neural network: {names}.", names=", ".join(
-                    f"{label_name(f.label)} {f.probability:.0f}%" for f in by_network)))
+            reasons.append(tr("Neural network: {names}.", names=", ".join(
+                f"{label_name(f.label)} {f.probability:.0f}%" for f in main)))
             confirmed = [f for f in main if f.peaks]
             if confirmed:
                 reasons.append(tr("Peaks that support it: {names}.", names=", ".join(
                     dict.fromkeys(label_name(p) for f in confirmed for p in f.peaks))))
             if len(confirmed) < len(main):
                 reasons.append(tr("No peak supports {names}.", names=names([f for f in main if not f.peaks])))
-            rest = [f for f in own if f not in main]
+            rest = [f for f in verdict.findings if f not in main]
             if rest:
                 reasons.append(tr("Less sure: {names}.", names=names(rest)))
-            shared = [f for f in verdict.findings if f.background]
-            if shared:
-                reasons.append(tr("{names}: does not clearly exceed your background.", names=names(shared)))
-            unchecked = [f for f in own if f.unchecked]
+            if verdict.unknown:
+                reasons.append(tr("There may also be a source that GammaNet does not know."))
+            if verdict.radon:
+                reasons.append(radon)
+            unchecked = [f for f in verdict.findings if f.unchecked]
             if unchecked:
                 reasons.append(tr("{names} may come from the natural background: measure yours to find out.",
                                   names=names(unchecked)))
+        if verdict.possible:
+            reasons.append(tr("Perhaps, but not sure: {names}.", names=", ".join(
+                f"{label_name(label)} ({pct:.0f}%)" for label, pct in verdict.possible)))
         if verdict.missing_counts:
             wait = ""
             if self.worker is not None and self._last_cpm:
@@ -2997,15 +2915,15 @@ class GammaSpecApp(QMainWindow):
             reasons.append(tr("{n} more counts are needed for a first result{wait}.", n=n, wait=wait)
                            if verdict.state == "few" else
                            tr("{n} more counts are needed for a reliable result{wait}.", n=n, wait=wait))
-        beta_seen = verdict.state == "beta"  # nothing is identified: it must not look like an isotope
-        self.lbl_verdict_title.setText(tr("Excess without gamma peaks") if beta_seen
-                                       else tr("Identified isotope(s)"))
+        unnamed = verdict.state in ("beta", "unknown")  # nothing is identified: it must not look like an isotope
+        self.lbl_verdict_title.setText(tr("Excess without gamma peaks") if verdict.state == "beta" else
+                                       tr("Unidentified source") if unnamed else tr("Identified isotope(s)"))
         for widget in (self.verdict_card, self.lbl_verdict_title, self.lbl_verdict):
-            self._set_state(widget, verdict.state if verdict.state in ("beta", "found") else "")
+            self._set_state(widget, "beta" if unnamed else "found" if verdict.state == "found" else "")
         self.lbl_verdict.setText(title)
         self.lbl_reasons.setText(" ".join(reasons))
-        self.lbl_level.setVisible(bool(level) or beta_seen)
-        if beta_seen:
+        self.lbl_level.setVisible(bool(level) or unnamed)
+        if unnamed:
             self.lbl_level.setText(tr("Isotope not identified"))
             self._set_state(self.lbl_level, "beta")
         if level:

@@ -12,8 +12,11 @@ The network only learns from simulated spectra. Real ones are used to test it, n
 
 ```powershell
 pip install torch
-python training/train.py --name medium --hours 3
+python training/train.py --name large --size large --hours 8 --batch 640 --lr 7e-4
+python training/train.py --name medium --hours 6 --batch 768 --lr 9e-4 --teacher training/runs/large/network.npz
 ```
+
+This is how the network of the app was made, in 14 hours with an RTX 3080. The first one, with 17.9 million parameters, learned from 79 million spectra. The second one, with 7.6 million, learned from 70 million more, with their labels and the answers of the first one: it is as good, and takes less than half the space and the time. While the large one was learning, the simulator was corrected twice, so a new training will not give exactly the same network.
 
 It needs a [PyTorch build with CUDA](https://pytorch.org/get-started/locally/). The result is `training/runs/<name>/network.npz`; copy it to `gammanet/model/` to use it in the app. If the training stops, the same command goes on from the last checkpoint.
 

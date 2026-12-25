@@ -10,6 +10,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [REPO, os.path.join(REPO, "training")]
 
 from gammanet.network import BINS, CHANNELS, SCALARS, Network, edges_of, network_input, rebin  # noqa: E402
+from gammanet.paths import NETWORK_PATH, SIMULATION_PATH  # noqa: E402
 
 try:
     import torch
@@ -61,6 +62,26 @@ class NetworkInput(unittest.TestCase):
         for background in (None, np.zeros(1024)):
             channels, scalars = network_input(ENERGIES, np.zeros(1024), background, 1.0)
             self.assertTrue(np.isfinite(channels).all() and np.isfinite(scalars).all())
+
+
+class Trained(unittest.TestCase):
+    """The network of the app, with the parts of the spectrum of the simulation mode."""
+
+    def names(self, *sources, seconds=60.0, background_seconds=0.0):
+        network, rng = Network(NETWORK_PATH), np.random.default_rng(0)
+        with np.load(SIMULATION_PATH) as data:
+            rate = {k: data[k].astype(float) for k in data.files}
+        counts = rng.poisson(seconds * sum(rate[k] for k in ("background", *sources)))
+        known = (rng.poisson(rate["background"] * background_seconds), seconds / background_seconds) if background_seconds else ()
+        probabilities, shares = network(rate["energies"], counts, *known)
+        self.assertEqual((probabilities.shape, shares.shape), ((len(network.labels),),) * 2)
+        self.assertTrue(np.all((probabilities >= 0) & (probabilities <= 1)))
+        return {label for label, p in zip(network.labels, probabilities) if p >= 0.5}
+
+    def test_names(self):
+        for sources in ((), ("Cs-137",), ("K-40",), ("Cs-137", "K-40")):
+            for background_seconds in (0.0, 3600.0):
+                self.assertEqual(self.names(*sources, background_seconds=background_seconds), set(sources))
 
 
 @unittest.skipIf(torch is None, "PyTorch is only needed to train")

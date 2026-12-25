@@ -246,53 +246,6 @@ def _group_areas(net, noise, peaks, first, last):
 
 
 # ------------------------------------------------------------------
-# Natural series and K-40: are they more than the background?
-# ------------------------------------------------------------------
-_RADIUM_LINES = (295.2, 351.9, 609.3, 1764.5)
-NATURAL_LINES = {
-    "K-40": (1460.8,),
-    "Serie Th-232": (238.6, 583.2, 911.2, 2614.5),
-    "Serie Ra-226": _RADIUM_LINES,
-    "Serie U-238": _RADIUM_LINES,
-}
-MIN_EXCESS_SIGMA = 3.0
-# The background itself changes between measurements, radon above all: part of it counts as uncertainty
-BG_VARIATION = {"K-40": 0.10, "Serie Th-232": 0.15, "Serie Ra-226": 0.30, "Serie U-238": 0.30}
-
-
-def _peak_area(energies, counts, line):
-    """(area above the continuum, variance) in a window around `line`; continuum from both sides."""
-    fwhm = fwhm_kev(line)
-    d = np.abs(energies - line)
-    window, sides = d <= 0.6 * fwhm, (d > 0.9 * fwhm) & (d <= 1.5 * fwhm)
-    if window.sum() < 3 or sides.sum() < 3:
-        return 0.0, 0.0
-    k = window.sum() / sides.sum()
-    return float(counts[window].sum() - k * counts[sides].sum()), float(counts[window].sum() + k * k * counts[sides].sum())
-
-
-def excess_sigma(label, energies, counts, scaled_bg, bg_scale):
-    """
-    Significance of the excess of a natural class over the background, adding its main lines.
-    `counts` is the raw spectrum and `scaled_bg` the background already multiplied by `bg_scale`.
-    """
-    area = variance = bg_area = 0.0
-    for line in NATURAL_LINES[label]:
-        a, v = _peak_area(energies, counts, line)
-        b, bv = _peak_area(energies, scaled_bg, line)
-        area += a - b
-        variance += v + bv * bg_scale
-        bg_area += max(b, 0.0)
-    variance += (BG_VARIATION[label] * bg_area) ** 2
-    return area / np.sqrt(max(variance, 1.0))
-
-
-def may_be_background(label, energies, counts, scaled_bg, bg_scale) -> bool:
-    """Whether a natural class could be just the background (no significant excess over it)."""
-    return label in NATURAL_LINES and excess_sigma(label, energies, counts, scaled_bg, bg_scale) < MIN_EXCESS_SIGMA
-
-
-# ------------------------------------------------------------------
 # Pure beta emitters: an excess without peaks
 # ------------------------------------------------------------------
 # Set with real spectra of radium, thorium and uranium diluted in a background: above both limits, their peaks

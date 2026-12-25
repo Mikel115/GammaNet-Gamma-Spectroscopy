@@ -14,8 +14,8 @@ from PyInstaller.utils.win32.versioninfo import (
 numbers = tuple(int(n) for n in re.match(r"(\d+)\.(\d+)\.(\d+)", VERSION).groups()) + (0,)
 strings = [
     ("ProductName", "GammaNet"), ("FileDescription", "GammaNet"), ("ProductVersion", VERSION),
-    ("FileVersion", VERSION), ("CompanyName", "Miguel García Sanz"),
-    ("LegalCopyright", "© 2026 Miguel García Sanz"), ("OriginalFilename", "GammaNet.exe"),
+    ("FileVersion", VERSION), ("CompanyName", "GammaNet"),
+    ("LegalCopyright", "© 2026 GammaNet"), ("OriginalFilename", "GammaNet.exe"),
 ]
 # The details of the file are in English and in Spanish
 version = VSVersionInfo(
@@ -35,9 +35,8 @@ a = Analysis(
     binaries=[(WDI_SIMPLE, ".")],
     datas=[
         (os.path.join(REPO, "docs", "logo-dark.svg"), "docs"),
-        (os.path.join(REPO, "gammanet", "model", "gamma_cnn.npz"), "gammanet/model"),
-        (os.path.join(REPO, "gammanet", "model", "gamma_labels.json"), "gammanet/model"),
-        (os.path.join(REPO, "gammanet", "model", "templates.npz"), "gammanet/model"),
+        (os.path.join(REPO, "gammanet", "model", "network.npz"), "gammanet/model"),
+        (os.path.join(REPO, "gammanet", "model", "simulation.npz"), "gammanet/model"),
     ],
     excludes=["torch", "tkinter", "matplotlib", "PyQt5", "PyQt6", "IPython", "pytest"],
 )

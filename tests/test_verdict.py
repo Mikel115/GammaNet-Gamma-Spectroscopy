@@ -6,8 +6,9 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from gammanet.isotopes import identify_peak, score_isotopes  # noqa: E402
-from gammanet.spectrum_fit import Fit  # noqa: E402
-from gammanet.verdict import judge, shown_candidates, supported_isotopes  # noqa: E402
+from gammanet.verdict import (  # noqa: E402
+    BETA, MIN_COUNTS, UNKNOWN, judge, shown_candidates, supported_isotopes,
+)
 
 
 def peaks(**confidences):
@@ -19,16 +20,16 @@ class VerdictTest(unittest.TestCase):
         return [(f.label, f.level) for f in verdict.findings]
 
     def test_nothing_is_said_with_few_counts(self):
-        verdict = judge([("Cs-137", 99.0)], peaks(Cs_137=90), 4999)
+        verdict = judge([("Cs-137", 99.0)], peaks(Cs_137=90), MIN_COUNTS - 1)
         self.assertEqual((verdict.state, verdict.findings, verdict.missing_counts), ("few", [], 1))
 
     def test_the_peaks_raise_the_confidence(self):
         self.assertEqual(self.levels(judge([("Cs-137", 99.0)], peaks(Cs_137=90), 20000)), [("Cs-137", "high")])
         self.assertEqual(self.levels(judge([("Cs-137", 99.0)], [], 20000)), [("Cs-137", "medium")])
-        self.assertEqual(self.levels(judge([("Cs-137", 60.0)], [], 20000)), [("Cs-137", "low")])
+        self.assertEqual(self.levels(judge([("Cs-137", 85.0)], [], 20000)), [("Cs-137", "low")])
 
     def test_the_counts_limit_it(self):
-        for counts, level in ((5000, "medium"), (19999, "medium"), (20000, "high")):
+        for counts, level in ((MIN_COUNTS, "medium"), (19999, "medium"), (20000, "high")):
             self.assertEqual(self.levels(judge([("Cs-137", 99.0)], peaks(Cs_137=90), counts)), [("Cs-137", level)])
 
     def test_the_peaks_alone_do_not_name_a_source(self):
@@ -39,50 +40,61 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(judge(network, peaks(Pb_212=70), 20000).findings[0].level, "medium")
         self.assertEqual(judge(network, peaks(Pb_212=70, Tl_208=70), 20000).findings[0].level, "high")
 
-    def test_background(self):
-        network = [("K-40", 99.0), ("Cs-137", 90.0)]
-        found = peaks(K_40=70, Cs_137=90)
-        both = judge(network, found, 20000, in_background=["K-40"], has_background=True)
-        self.assertEqual((both.state, self.levels(both)), ("found", [("Cs-137", "high"), ("K-40", "low")]))
-        self.assertEqual(judge(network[:1], found, 20000, ["K-40"], True).state, "background")
-        self.assertTrue(judge(network[:1], found, 20000).findings[0].unchecked)
-        self.assertFalse(judge(network[:1], found, 20000, has_background=True).findings[0].unchecked)
+    def test_natural_sources_have_to_be_compared_with_a_background(self):
+        network = [("Serie Th-232", 99.0), ("Cs-137", 90.0)]
+        self.assertEqual([f.label for f in judge(network, [], 20000).findings if f.unchecked], ["Serie Th-232"])
+        self.assertEqual([f.label for f in judge(network, [], 20000, 0.5).findings if f.unchecked], [])
 
-    def test_beta_goes_before_the_network(self):
-        self.assertEqual(judge([("Cs-137", 3.0)], [], 20000, has_background=True, beta=True).state, "beta")
-        self.assertEqual(judge([("K-40", 99.0)], [], 20000, ["K-40"], True, beta=True).state, "beta")
-        self.assertEqual(judge([("Cs-137", 99.0)], [], 20000, has_background=True, beta=True).state, "beta")
-        self.assertEqual(judge([], [], 4999, has_background=True, beta=True).state, "few")
+    def test_nothing_over_the_background(self):
+        self.assertEqual(judge([("K-40", 20.0)], [], 20000, 0.01).state, "background")
+        self.assertEqual(judge([("K-40", 20.0)], [], 20000, 0.40).state, "nothing")
+        self.assertEqual(judge([("K-40", 20.0)], [], 20000).state, "nothing")
 
-    @staticmethod
-    def fitted(network, excess, sure=(), possible=(), in_background=()):
-        return judge(network, [], 20000, in_background, True, fit=Fit(excess, list(sure), list(possible)))
-
-    def test_the_fit_finds_what_the_network_does_not_see(self):
-        verdict = self.fitted([("Cs-137", 5.0)], 0.2, ["Cs-137"])
-        self.assertEqual((verdict.state, self.levels(verdict)), ("found", [("Cs-137", "medium")]))
-        self.assertTrue(verdict.findings[0].fitted)
-
-    def test_the_network_needs_the_fit_in_weak_samples(self):
-        network = [("Sm-153", 90.0), ("Serie Th-232", 90.0)]
-        self.assertEqual(self.fitted(network, 0.1).state, "nothing")
-        self.assertEqual(self.levels(self.fitted(network, 0.1, ["Cs-137"])), [("Cs-137", "medium")])
-        self.assertEqual(len(self.fitted(network, 0.1, ["Cs-137"], ["Sm-153"]).findings), 2)
-        self.assertEqual(self.fitted(network[1:], 0.1, in_background=["Serie Th-232"]).state, "background")
-
-    def test_the_network_decides_in_strong_samples(self):
-        self.assertEqual(self.levels(self.fitted([("Cs-137", 99.0)], 1.5, ["Sm-153"])), [("Cs-137", "medium")])
-        self.assertEqual(self.fitted([("Cs-137", 99.0)], 0.5).state, "found")
+    def test_the_series_of_uranium_contains_that_of_radium(self):
+        network = [("Serie Ra-226", 99.0), ("Serie U-238", 90.0)]
+        self.assertEqual([f.label for f in judge(network, [], 20000).findings], ["Serie U-238"])
+        self.assertEqual([f.label for f in judge(network[:1], [], 20000).findings], ["Serie Ra-226"])
 
     def test_a_little_radium_can_be_radon(self):
-        weak = self.fitted([], 0.08, ["Serie Ra-226"])
-        self.assertEqual((weak.state, weak.findings[0].radon), ("background", True))
-        self.assertEqual(self.fitted([], 0.12, ["Serie Ra-226"]).state, "found")
-        self.assertEqual(self.fitted([], 0.08, ["Cs-137"]).state, "found")
+        network = [("Serie Ra-226", 99.0)]
+        weak = judge(network, [], 20000, 0.08)
+        self.assertEqual((weak.state, weak.findings, weak.radon), ("background", [], True))
+        self.assertEqual(judge(network, [], 20000, 0.12).state, "found")
+        self.assertEqual(judge(network + [("Cs-137", 90.0)], [], 20000, 0.08).state, "found")
+        # Also next to something else: what counts is how much the radium adds
+        for share, labels in ((0.02, ["Serie Th-232"]), (0.2, ["Serie Th-232", "Serie Ra-226"])):
+            both = judge([("Serie Th-232", 99.0, 0.3), ("Serie Ra-226", 95.0, share)], [], 20000, 0.5)
+            self.assertEqual((both.state, [f.label for f in both.findings], both.radon), ("found", labels, share < 0.1))
+        self.assertEqual(judge([("Serie Ra-226", 95.0, 0.02)], [], 20000, 0.5).state, "nothing")
 
-    def test_both_names_of_the_radium_series_are_the_same(self):
-        verdict = self.fitted([("Serie U-238", 90.0)], 0.5, ["Serie Ra-226"])
-        self.assertEqual([(f.label, f.fitted) for f in verdict.findings], [("Serie U-238", True)])
+    def test_beta_emitters(self):
+        self.assertEqual(judge([(BETA, 90.0)], [], 20000).state, "beta")
+        self.assertEqual(judge([("Cs-137", 3.0)], [], 20000, 0.8, beta=True).state, "beta")
+        self.assertEqual(judge([], [], MIN_COUNTS - 1, 0.8, beta=True).state, "few")
+        rock = judge([("K-40", 60.0)], [], 9000, 0.8, beta=True)   # its peaks are still too small to be seen
+        self.assertEqual((rock.state, rock.possible), ("nothing", [("K-40", 60.0)]))
+        both = judge([(BETA, 90.0), ("Cs-137", 80.0)], [], 20000)
+        self.assertEqual((both.state, [f.label for f in both.findings], both.beta), ("found", ["Cs-137"], 0.0))
+
+    def test_something_unknown(self):
+        self.assertEqual(judge([(UNKNOWN, 90.0)], [], 20000).state, "unknown")
+        both = judge([(UNKNOWN, 90.0), ("Cs-137", 80.0)], peaks(Cs_137=90), 20000)
+        self.assertEqual((both.state, both.unknown), ("found", 90.0))
+        self.assertIsNone(supported_isotopes(both))   # its peaks can be of anything
+
+
+    def test_what_is_not_sure_is_only_possible(self):
+        verdict = judge([("Am-241", 55.0), ("Cs-137", 99.0), ("Co-60", 70.0), ("Zn-65", 40.0), (BETA, 60.0)], [], 20000)
+        self.assertEqual([f.label for f in verdict.findings], ["Cs-137"])
+        self.assertEqual(verdict.possible, [("Co-60", 70.0), ("Am-241", 55.0)])
+        alone = judge([(BETA, 60.0), (UNKNOWN, 55.0)], [], 20000)
+        self.assertEqual((alone.state, alone.possible, alone.beta, alone.unknown), ("nothing", [(BETA, 60.0), (UNKNOWN, 55.0)], 0.0, 0.0))
+        # The natural ones are in every background: they only count with one to compare
+        self.assertEqual(judge([("K-40", 60.0)], [], 20000).possible, [])
+        self.assertEqual(judge([("K-40", 60.0)], [], 20000, 0.5).possible, [("K-40", 60.0)])
+        # The series of uranium contains that of radium, but if only radium is sure, it is the one to name
+        both = judge([("Serie Ra-226", 95.0), ("Serie U-238", 60.0)], [], 20000, 0.5)
+        self.assertEqual(([f.label for f in both.findings], both.possible), (["Serie Ra-226"], [("Serie U-238", 60.0)]))
 
 
 class PeakLabels(unittest.TestCase):
