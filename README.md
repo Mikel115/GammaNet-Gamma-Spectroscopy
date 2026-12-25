@@ -91,11 +91,11 @@ python main.py
 3. Place the sample and let counts accumulate. The first result comes at 1,000 counts, and below about 20,000 it is less reliable.
 4. Read the result in [**Analysis**](#analysis): what there is, how sure it is, how much, and whether the fit can be trusted.
 
-**Clear** also erases the spectrum accumulated in the Radiacode. Save it first if you want to keep it.
+**Clear** asks first, and also erases the spectrum accumulated in the Radiacode. Save it before if you want to keep it.
 
 ### Side bar
 
-The button with three lines, in the top left corner, shows and hides the side bar (also Ctrl+B). At the top are the functions of the app: [**Analysis**](#analysis), **Spectrum and acquisition** (the live spectrum, with its peaks and candidates), [**Regions**](#regions-of-interest), [**Composition**](#composition), [**Activity**](#activity), [**Nuclides**](#nuclides), [**Isotope ratios**](#isotope-ratios), [**Shielding and dose**](#shielding-and-dose), [**Batch analysis**](#batch-analysis), [**Quality control**](#quality-control), [**Time plot**](#time-plot-and-alarm) and [**Spectrogram**](#spectrogram). Below them are the options of the one in use, and at the bottom the settings and the help. The app remembers whether you left it open.
+The button with three lines, in the top left corner, shows and hides the side bar (also Ctrl+B). At the top are the functions of the app: **Spectrum and acquisition** (the live spectrum, with its peaks and candidates), [**Analysis**](#analysis), [**Regions**](#regions-of-interest), [**Composition**](#composition), [**Activity**](#activity), [**Nuclides**](#nuclides), [**Isotope ratios**](#isotope-ratios), [**Shielding and dose**](#shielding-and-dose), [**Batch analysis**](#batch-analysis), [**Quality control**](#quality-control), [**Time plot**](#time-plot-and-alarm) and [**Spectrogram**](#spectrogram). Below them are the options of the one in use, and at the bottom the settings and the help. The app remembers whether you left it open.
 
 The switch in the top right corner changes between the light mode, with a sun in its circle, and the dark one, with a moon. The measurement does not stop, and the app remembers the last one used. The PDF reports are always light, to be printed.
 
@@ -103,7 +103,7 @@ The switch in the top right corner changes between the light mode, with a sun in
 
 ![The page Analysis with a mixture of radium and Cs-137](docs/analysis.png)
 
-The first page puts together what the others calculate for the spectrum on screen:
+This page puts together what the others calculate for the spectrum on screen:
 
 - the radionuclides identified and the [confidence](#verdict), and the data of the measurement: time, count rate, ratio to the background and χ²/ν of the decomposition;
 - the spectral decomposition: the background and each radionuclide, one on top of another, under the measured spectrum, with the normalised residuals;

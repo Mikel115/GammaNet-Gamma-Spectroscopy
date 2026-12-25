@@ -53,9 +53,9 @@ class Page(RegionsCase):
         table = self.page.table
         return [[table.item(row, col).text() for col in range(4)] for row in range(table.rowCount())]
 
-    def test_it_is_the_first_page_and_empty_without_a_spectrum(self):
-        self.window._show_function(self.window.functions[0][1])
-        self.assertIs(self.window.functions[0][1], self.page)
+    def test_it_goes_after_the_spectrum_and_is_empty_without_one(self):
+        self.assertEqual([page for _, page, _ in self.window.functions[:2]], [self.window.main_page, self.page])
+        self.assertIs(self.window.current_function, self.window.main_page)
         self.page.show_result(None, None)
         self.assertEqual(self.page.stack.currentIndex(), 0)
         self.page.show_result(None, None, measuring_background=True)

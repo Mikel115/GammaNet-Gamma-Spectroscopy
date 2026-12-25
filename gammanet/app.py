@@ -1453,7 +1453,6 @@ class GammaSpecApp(QMainWindow):
         self.pages = QStackedWidget()
         self.pages.addWidget(self.settings_page)
         self.functions = []
-        self._build_summary_page()
         self.btn_spectrum = self.texts.label(self._side_button("spectrum", leaves_settings=False), "Spectrum and acquisition")
         self._add_function(self.btn_spectrum, self.main_page, (
             (self.texts.label(QLabel(), "Spectrum"),
@@ -1462,6 +1461,7 @@ class GammaSpecApp(QMainWindow):
             (self.texts.label(QLabel(), "Calibration"), (self.btn_calibrate, self.btn_reset_cal)),
         ))
         pg.setConfigOptions(antialias=True)
+        self._build_summary_page()
         self._build_regions_page()
         self._build_composition_page()
         self._build_activity_page()
@@ -1470,10 +1470,10 @@ class GammaSpecApp(QMainWindow):
         self._build_dose_page()
         self._build_batch_page()
         self._build_quality_page()
-        self.spectrum_pages = (self.summary_page, self.main_page, self.regions_page, self.composition_page, self.activity_page, self.nuclides_page, self.ratios_page, self.quality_page)
+        self.spectrum_pages = (self.main_page, self.summary_page, self.regions_page, self.composition_page, self.activity_page, self.nuclides_page, self.ratios_page, self.quality_page)
         self._build_rate_page()
         self._build_spectrogram_page()
-        self._show_function(self.summary_page)
+        self._show_function(self.main_page)
         content_layout.addWidget(self.pages, stretch=1)
 
         # Controls: background on the left, view on the right
@@ -2111,7 +2111,7 @@ class GammaSpecApp(QMainWindow):
             QCoreApplication.sendPostedEvents(None, QEvent.Type.MetaCall.value)
         self._set_status("● Saved spectrum", "ok")
         if self.current_function not in self.spectrum_pages:  # they also show the spectrum
-            self._show_function(self.summary_page)
+            self._show_function(self.main_page)
         self.btn_settings.setChecked(False)
 
         self.opened_file, self.measured_at = spectrum.name, spectrum.measured_at

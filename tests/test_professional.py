@@ -210,7 +210,7 @@ class Pages(RegionsCase):
         page.table.selectAll()
         page.btn_sum.click()
         self.assertEqual(self.window.last_duration_s, 6000.0)
-        self.assertIs(self.window.pages.currentWidget(), self.window.summary_page)
+        self.assertIs(self.window.pages.currentWidget(), self.window.main_page)
         page.table.selectRow(0)
         page.btn_remove.click()
         self.assertEqual((len(page.results), page.table.rowCount()), (1, 1))
