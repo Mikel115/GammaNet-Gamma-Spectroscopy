@@ -8,6 +8,8 @@ The network only learns from simulated spectra. Real ones are used to test it, n
 | `physics/jobs.py`, `physics/tables.py` | Its 724 runs, and how they are joined in `physics.npz` |
 | `simulator.py` | Makes the spectra from those tables, on the GPU: samples, backgrounds, detectors and their defects |
 | `composition_shapes.py` | Shapes of each source for the composition of a spectrum, `gammanet/model/shapes.npz`. It takes seconds, on the CPU |
+| `ratio_shapes.py` | Pairs of isotopes in the same sample, `gammanet/model/ratios.npz`, for the page of isotope ratios. It takes seconds, on the CPU |
+| `physics/shield.cc`, `shield_tables.py` | Dose that gets through each material, `gammanet/model/shields.npz`, for the page of shielding and dose |
 | `network.py` | The network in PyTorch. `gammanet/network.py` is the same one in NumPy, for the app |
 | `train.py` | The training |
 

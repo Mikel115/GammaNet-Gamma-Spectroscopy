@@ -52,7 +52,7 @@ class BatchPage(QWidget):
         header.addWidget(self.lbl_progress)
         header.addStretch()
         layout.addLayout(header)
-        self.table = make_table((("Spectrum", 160), ("Measured", 146), ("Time", 66), ("Cps", 70), ("Over background", 112), ("Result", 0),
+        self.table = make_table((("Spectrum", 160), ("Measured", 146), ("Time", 66), ("Cps", 70), ("Over background", 124), ("Result", 0),
                                  ("Activity", 190), ("Peaks (keV)", 0)), self.texts)
         self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.table.setSelectionMode(self.table.SelectionMode.ExtendedSelection)
@@ -87,16 +87,22 @@ class BatchPage(QWidget):
     # --- Files ---
     def add_files(self, paths):
         """Analyse files, and the spectra inside the folders."""
-        files = []
+        files, unreadable = [], []
         for path in paths:
             if os.path.isdir(path):
-                files += [os.path.join(path, name) for name in sorted(os.listdir(path)) if os.path.splitext(name)[1].lower() in EXTENSIONS]
+                try:
+                    names = sorted(os.listdir(path))
+                except OSError as e:   # a folder without permission
+                    unreadable.append(f"{path}: {e}")
+                    continue
+                files += [os.path.join(path, name) for name in names if os.path.splitext(name)[1].lower() in EXTENSIONS]
             else:
                 files.append(path)
         have = {r.path for r in self.results} | set(self._queue)
         files = [path for path in dict.fromkeys(files) if path not in have]
         if not self._queue:
             self._total, self.problems = 0, []
+        self.problems += unreadable
         self._queue.extend(files)
         self._total += len(files)
         if self._queue:
@@ -110,7 +116,7 @@ class BatchPage(QWidget):
             for spectrum in read_spectra(path):
                 self.results.append(batch.analyse(spectrum, path, network, min_snr, geometry))
                 self._add_row(self.results[-1])
-        except (OSError, ValueError) as e:
+        except Exception as e:   # whatever it is, the rest of the files have to be analysed
             self.problems.append(f"{os.path.basename(path)}: {e}")
         if not self._queue:
             self._timer.stop()
@@ -126,7 +132,7 @@ class BatchPage(QWidget):
     # --- Table ---
     def _show(self):
         self.stack.setCurrentIndex(1 if self.results or self._queue or self.problems else 0)
-        self.empty.show_text(tr("Many spectra at once"), tr(
+        self.empty.show_text(tr("Batch analysis of spectra"), tr(
             "Choose several files, or a folder, and GammaNet identifies the sources of each one, with its peaks and its activity, in a single table."))
         if self._queue:
             text = tr("Analysing {n} of {total}…", n=self._total - len(self._queue) + 1, total=self._total)

@@ -8,32 +8,20 @@ No Qt here: the app and the benchmark share this module.
 import json
 import os
 import re
-import sys
+import shutil
 import time
 from dataclasses import asdict, dataclass
 
 import numpy as np
 from scipy.signal import find_peaks
 
+from gammanet.paths import config_dir, write_json
+
 MAX_AGE_DAYS = 30
 MIN_BACKGROUND_S = 600         # shorter backgrounds are too noisy to be saved by the assistant
 MAX_CAL_SHIFT_KEV = 5.0        # largest tolerated energy difference below 1500 keV
 FORMAT_VERSION = 1
 MIN_AREA_SIGMA = 3.0           # a peak with a smaller area, in units of its error, is taken as noise
-
-
-def config_dir() -> str:
-    """Per-user configuration folder; GAMMANET_CONFIG_DIR overrides it (used for testing)."""
-    override = os.environ.get("GAMMANET_CONFIG_DIR")
-    if override:
-        return override
-    if sys.platform == "win32":
-        base = os.environ.get("APPDATA") or os.path.expanduser("~")
-    elif sys.platform == "darwin":
-        base = os.path.expanduser("~/Library/Application Support")
-    else:
-        base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
-    return os.path.join(base, "GammaNet")
 
 
 @dataclass
@@ -70,15 +58,12 @@ def save_background(bg: Background) -> str:
     """Write the background of `bg.serial`, replacing the previous one. Returns the path."""
     if not bg.serial:
         raise ValueError("A background without a serial number cannot be stored")
-    os.makedirs(config_dir(), exist_ok=True)
     data = asdict(bg)
     data.update(version=FORMAT_VERSION, energies=np.asarray(bg.energies).tolist(), counts=np.asarray(bg.counts).tolist())
     path = _path(bg.serial)
     if os.path.exists(path):  # keep the previous one, in case this was a mistake
-        os.replace(path, path + ".bak")
-    with open(path + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(data, f)
-    os.replace(path + ".tmp", path)
+        shutil.copyfile(path, path + ".bak")
+    write_json(path, data)
     return path
 
 

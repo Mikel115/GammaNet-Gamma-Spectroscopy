@@ -56,14 +56,14 @@ class SidebarTest(unittest.TestCase):
         self.assertIs(window.pages.currentWidget(), window.settings_page)
         with mock.patch.object(C.app.QMessageBox, "information"):
             window.btn_export.click()  # there is no spectrum to save
-        self.assertIs(window.pages.currentWidget(), window.main_page)
+        self.assertIs(window.pages.currentWidget(), window.summary_page)
 
     def test_each_function_shows_its_page_and_its_options(self):
         window = self.window()
         page, button, option = C.app.QWidget(), C.app.QPushButton("Other"), C.app.QPushButton("Option")
         window._add_function(button, page, ((C.app.QLabel("Title"), (option,)),))
         window._show_function(window.main_page)
-        spectrum, other = window.functions[0][2], window.functions[-1][2]
+        spectrum, other = window.functions[1][2], window.functions[-1][2]
         self.assertEqual((spectrum.isHidden(), other.isHidden()), (False, True))
         button.click()
         self.assertIs(window.pages.currentWidget(), page)

@@ -9,9 +9,12 @@
 
 GammaNet is a desktop application that reads the gamma spectrum of a Radiacode over USB, or from a saved file, and identifies isotopes in real time. It combines a neural network, which compares the whole spectrum with your own background and learned only from physics simulations, with rules that compare the peaks against a library of gamma lines.
 
-![The application in simulation mode, with Cs-137 and K-40](docs/screenshot.png)
+![The page Analysis with a simulated spectrum of Cs-137](docs/screenshot.png)
 
-*Screenshot of the simulation mode: not a real measurement.*
+*All the screenshots show simulated spectra, not real measurements.*
+
+> [!NOTE]
+> GammaNet is a **complement to the official Radiacode apps, not a replacement for them**. Keep using the official ones for the everyday use of your Radiacode, its settings and its firmware. GammaNet is for afterwards: a deeper analysis of the spectra, which can also be the files that you save with the official apps.
 
 > [!WARNING]
 > This is an experimental project. Do not use it for radiation safety, medical or legal decisions: it can give false positives and miss isotopes that are present.
@@ -28,11 +31,14 @@ GammaNet is a desktop application that reads the gamma spectrum of a Radiacode o
 - Gives the most likely sources according to the neural network, which distinguishes 35 classes: single isotopes, natural series (Th-232, U-238, Ra-226), purified uranium, fission or activation mixtures, positron emitters, pure beta emitters, and gamma sources that are none of the others.
 - Detects peaks and compares them with 205 gamma and X-ray lines from 53 labels (isotopes and artefacts).
 - Fits the peaks of the regions you choose, with their residuals, resolution, net area and detection limit.
-- Splits the whole spectrum into your background and each source, and shows what they do not explain.
-- Makes a PDF report of the measurement, with the spectrum, the table of peaks and their fits.
+- Splits the whole spectrum into your background and each radionuclide, and shows the residuals.
+- Dates purified thorium, and estimates the U-235 abundance of uranium without radium.
+- Calculates the dose rate near a source, and how much of it each shield takes off.
+- Makes a PDF report of the measurement, with the spectrum, the activity, the composition, the lines of each isotope, the table of peaks and their fits.
 - Remembers your own background for each Radiacode and subtracts it, scaled by time. It can be measured in the app or loaded from a file.
 - Recalibrates the energy with Th-232, Ra-226, K-40, Cs-137, Co-60, Eu-152 or Na-22 sources.
 - Tells you when there is a new version and, on Windows, installs it.
+- Has a light and a dark mode.
 - Is available in English and Spanish.
 
 ## Download for Windows
@@ -83,13 +89,29 @@ python main.py
 1. Press **Connect USB**. Without a detector, open a [saved spectrum](#saved-spectra), or press **Simulation** to try the app.
 2. Measure your own background the first time (see [below](#your-own-background)). The app loads it by itself whenever you connect that Radiacode.
 3. Place the sample and let counts accumulate. The first result comes at 1,000 counts, and below about 20,000 it is less reliable.
-4. Read the verdict above the plot: what there is, how sure it is and why. The tables on the right have the details.
+4. Read the result in [**Analysis**](#analysis): what there is, how sure it is, how much, and whether the fit can be trusted.
 
 **Clear** also erases the spectrum accumulated in the Radiacode. Save it first if you want to keep it.
 
 ### Side bar
 
-The button with three lines, in the top left corner, shows and hides the side bar (also Ctrl+B). At the top are the functions of the app: **Gamma spectrum**, [**Regions**](#regions-of-interest), [**Composition**](#composition), [**Activity**](#activity), [**Nuclides**](#nuclides), [**Batch analysis**](#batch-analysis), [**Quality control**](#quality-control), [**Time plot**](#time-plot-and-alarm) and [**Spectrogram**](#spectrogram). Below them are the options of the one in use, and at the bottom the settings and the help. The app remembers whether you left it open.
+The button with three lines, in the top left corner, shows and hides the side bar (also Ctrl+B). At the top are the functions of the app: [**Analysis**](#analysis), **Spectrum and acquisition** (the live spectrum, with its peaks and candidates), [**Regions**](#regions-of-interest), [**Composition**](#composition), [**Activity**](#activity), [**Nuclides**](#nuclides), [**Isotope ratios**](#isotope-ratios), [**Shielding and dose**](#shielding-and-dose), [**Batch analysis**](#batch-analysis), [**Quality control**](#quality-control), [**Time plot**](#time-plot-and-alarm) and [**Spectrogram**](#spectrogram). Below them are the options of the one in use, and at the bottom the settings and the help. The app remembers whether you left it open.
+
+The switch in the top right corner changes between the light mode, with a sun in its circle, and the dark one, with a moon. The measurement does not stop, and the app remembers the last one used. The PDF reports are always light, to be printed.
+
+### Analysis
+
+![The page Analysis with a mixture of radium and Cs-137](docs/analysis.png)
+
+The first page puts together what the others calculate for the spectrum on screen:
+
+- the radionuclides identified and the [confidence](#verdict), and the data of the measurement: time, count rate, ratio to the background and χ²/ν of the decomposition;
+- the spectral decomposition: the background and each radionuclide, one on top of another, under the measured spectrum, with the normalised residuals;
+- the quantification: probability of the neural network, fraction of the counts and [activity](#activity), if there is a calibrated geometry;
+- the ambient dose equivalent rate H*(10) that this activity gives at 10 cm. With “>”, the activity of some radionuclide is not known;
+- the evidence and the quality of the acquisition.
+
+A box says whether the fit is acceptable. If it is not, it tells the first problem to solve, such as a missing background, too few counts or significant residuals, with a button to do it.
 
 ### Verdict
 
@@ -119,13 +141,13 @@ The table of detected peaks gives the net area of each one with its statistical 
 
 ![Fit of the Cs-137 peak in simulation mode, with its residuals](docs/regions.png)
 
-**Regions** fits each peak with a Gaussian over a smooth continuum, and shows the fit and how far each channel is from it (the residuals, in sigmas). At first there is one region for each detected peak; peaks that overlap share it and are fitted together. For each peak it gives the center, the width (FWHM), the resolution, the net area and the net rate, with their statistical errors, and the detection limit.
+**Regions** fits each peak with a Gaussian over a smooth continuum, and shows the fit and how far each channel is from it (the residuals, in sigmas). At first there is one region for each detected peak; peaks that overlap share it and are fitted together. For each peak it gives the centroid, the width (FWHM), the resolution, the net area and the net rate, with their statistical errors, and the detection limit.
 
 - Drag the edges of the orange region to change it. Click on another one, or on its row of the table, to use it.
 - **Add region** and a click on the spectrum measure at that energy. If there is no peak, the area is measured there with the typical width and the table gives the detection limit (Currie, 95%): the smallest area that would be detected 95% of the times. It also works beside a stronger peak, for example to look for Cs-137 next to the 609 keV line of Bi-214.
-- **Find automatically** goes back to the detected peaks. If you change the regions, they stay when you open another spectrum, so you can compare the same ones.
+- **Automatic peak search** goes back to the detected peaks. If you change the regions, they stay when you open another spectrum, so you can compare the same ones.
 - **Save as .csv** keeps the table.
-- **PDF report…** makes a report with the result, the data of the measurement, the spectrum, the table and the fit of each region. You can give it a title and notes. The serial number of your Radiacode is only written if you ask for it.
+- **PDF report…** makes a report with the result, the data of the measurement, the spectrum, the table and the fit of each region. It also has what the other pages say of the same spectrum, if they can say it: the [composition](#composition), the [activity](#activity) in the geometry in use, and which [lines](#nuclides) of each isotope of the result are there. You can leave parts out, and give it a title and notes. The serial number of your Radiacode is only written if you ask for it.
 
 If your background is being subtracted, it is subtracted from the areas too, with its error. χ²/ν tells how good the fit is: around 1 is good, and above 2 the peak has another shape or hides more peaks, so its errors are larger than those shown. This is usual below 100 keV and in the thorium series. The area is not an activity.
 
@@ -133,31 +155,32 @@ If your background is being subtracted, it is subtracted from the areas too, wit
 
 ![Composition of a mixture of radium and thorium](docs/composition.png)
 
-**Composition** fits the whole spectrum, from 45 keV up, as the sum of your background and of each source that the neural network has identified. It gives the share of the counts and the counts per second of each part, with their errors, and the residuals.
+**Composition** fits the whole spectrum, from 45 keV up, as the sum of your background and of each source that the neural network has identified. It gives the fraction of the counts and the counts per second of each component, with their errors, and the residuals.
 
-- **Explained** is the percentage of the counts that the parts give at the right energy. If counts are left over at some energy, the page says where: that is how a source that is missing is noticed.
-- **Add source** and **Remove** let you try other sources. If one that you add is not there, only an upper limit is shown. **Those of the result** goes back to the sources of the neural network.
+- **Counts explained** is the percentage of the counts that the model reproduces at their energy. If counts are left over at some energy, the page says where: that is how a source that is missing is noticed.
+- **Add radionuclide** and **Remove** let you try other sources. If one that you add is not there, only an upper limit is shown. **Identified ones** goes back to the sources of the neural network.
 - **Save as .csv** keeps the table.
 
-It needs your background. The shapes of the sources come from the same simulator as the training of the network, with many materials, thicknesses and shields, and the resolution and small errors of the calibration are fitted too. A sample unlike all of them leaves residuals even if no source is missing, above all if it is strong. The shares are of the counts: they are not activities.
+It needs your background. The shapes of the sources come from the same simulator as the training of the network, with many materials, thicknesses and shields, and the resolution and small errors of the calibration are fitted too. A sample unlike all of them leaves residuals even if no source is missing, above all if it is strong. The fractions are of the counts: they are not activities.
 
 ### Activity
 
 ![Activity of a sample of radium, with the efficiency calibrated with potassium chloride](docs/activity.png)
 
-**Activity** gives the becquerels of each source, with their error, and the Bq/kg if you write the weight of the sample. The efficiency of the detector depends on the distance and on the container, so each geometry has to be calibrated once with a source of known activity:
+**Activity** gives the becquerels of each source, with their error, and the Bq/kg if you write the mass of the sample. The efficiency of the detector depends on the distance and on the container, so each geometry has to be calibrated once with a reference source, of known activity:
 
 1. Load or measure your background, and keep it on.
-2. Measure the known source. Potassium chloride is enough: all of it has 16.6 Bq of K-40 per gram. Fill the container that you will use for the samples and measure for some hours: with 100 g next to the detector there are few counts.
+2. Measure the reference source. Potassium chloride is enough: all of it has 16.6 Bq of K-40 per gram. Fill the container that you will use for the samples and measure for some hours: with 100 g next to the detector there are few counts.
 3. In **Activity**, press **Calibrate**, write a name for the geometry, choose the source and how much there is: grams of potassium chloride or of potassium, or Bq, kBq, nCi or µCi with the date of the certificate.
 4. Measure the samples in the same place, in the same container and filled to the same height.
 
 How the efficiency changes with the energy comes from a simulation of the crystal of your Radiacode, so one source is enough. The farther a line is from those measured, the larger the error that is shown. Other known sources can be added to the same geometry to reduce it.
 
-- **Time to detect** says how long to measure to be able to see an activity that you write, with the same background.
-- A source that is not detected has an upper limit, with “<”. One whose lines are hidden by those of another source has no result.
+- **Time to reach a detection limit of** says how long to measure to be able to see an activity that you write, with the same background.
+- A source that is not detected has an upper limit, with “<”. One whose lines overlap with those of another source has no result: **interference**.
 - The page warns when the lines of a source do not agree with each other, or when the geometry was calibrated with another detector.
 - In a series, such as those of radium and thorium, the activity is that of the first isotope, and all the others are taken as being in equilibrium with it.
+- The activities are corrected for true coincidence summing: next to the detector, two photons of the same decay can add up and leave the peak. With whole decays simulated 5 mm from the case, it is 2-7% for Co-60, Na-22, Cs-134 and the main lines of the series, and up to 17% for Eu-152. It becomes smaller with the distance, like the efficiency.
 - Some sources of the neural network do not have a line that can be measured this way, such as Ba-133 and the pure beta emitters.
 
 The method was checked with simulated sources: calibrating with one and measuring another, the typical error was 15-20% from 350 keV up. With Am-241, at 60 keV, it can be more than 50% if the geometry has not been calibrated with a source of low energy. It is an estimate, not the result of a certified laboratory.
@@ -166,9 +189,33 @@ The method was checked with simulated sources: calibrating with one and measurin
 
 ![Lines of Bi-214 over a spectrum of radium](docs/nuclides.png)
 
-The library of the app, with about 50 isotopes and 200 lines. Search by energy or by name, or click on a peak of the spectrum to find what it can be. For the isotope chosen, the page draws its lines and says which ones are in the spectrum, how many counts were expected in each and which ones are **missing**. One line that matches is not enough: an isotope whose other lines are missing is probably not there. It also shows the half-life, where the isotope is usually found and how much is left after some time.
+The library of the app, with about 50 isotopes and 200 lines. Search by energy or by name, or click on a peak of the spectrum to find what it can be. For the isotope chosen, the page draws its lines and says which ones are in the spectrum, how many counts were expected in each and which ones are **absent**. One line that matches is not enough: an isotope whose other lines are absent is probably not there. It also shows the half-life, where the isotope is usually found and how much is left after some time.
 
 The expected counts come from the simulation of the crystal, without a shield: with one, the lines of low energy may be missing even if the isotope is there.
+
+### Isotope ratios
+
+![Time since the purification of simulated thorium, from the ratio of Th-228 to Ra-228](docs/ratios.png)
+
+What the ratio of two isotopes of the same sample says of it. The whole spectrum is fitted with simulated samples in which both isotopes go through the same material, so no calibration of the efficiency is needed, but your background is.
+
+- **Thorium**, from Th-228 / Ra-228: time since it was chemically purified, for example in a welding rod or a gas mantle. The purification takes away the Ra-228, which then grows back in some years. Two ages can give the same ratio, and then both are shown. After about 20 years there is only a lower limit.
+- **Purified uranium**, from U-235 / U-238: abundance of U-235, to tell natural uranium from depleted uranium in glass or glazes. With radium in the sample it is not valid, because its line at 186 keV overlaps the one of U-235.
+
+It was tested with 28 simulated samples that the fit had not seen: the true value was inside the range shown in the 14 of thorium and in 12 of the 14 of uranium. It has not been compared with samples of known age or enrichment. If the fit is poor, the page says so, and the real error is larger than the one shown.
+
+### Shielding and dose
+
+![Dose rate of Cs-137 behind lead, and the thickness needed with each material](docs/dose.png)
+
+Dose rate of the gamma and X-rays of a source at a distance, with a shield or without it. Choose the source, its activity, the distance, the material and the thickness; if the activity of the spectrum on screen has been measured, a button uses it. The table compares nine materials: half-value layer, tenth-value layer, thickness for the target that you write, and areal density of that wall.
+
+- The dose is the ambient dose equivalent H*(10), the quantity that dose meters show, with the coefficients of ICRP 74. The natural dose rate is not added.
+- The photons that scatter in the shield and still get out are counted, and so are the X-rays that lead and tungsten give. They come from a Geant4 simulation with the source in the middle of a ball of the material. A wide wall also sends back what scatters in the air and the floor, which is not counted.
+- Without a shield, Cs-137, Co-60, I-131 and Tc-99m agree within 4% with the published dose rate constants, and the thicknesses of lead for Cs-137 within 5% with those of the usual buildup factors. It has not been compared with a measurement.
+- Betas and neutrons are not counted. A bare beta source can give a much larger dose to the skin next to it.
+
+It is an estimate to learn and to compare, not to decide how to protect somebody.
 
 ### Batch analysis
 
@@ -323,17 +370,18 @@ The main files in `gammanet/`:
 | `isotopes.py` | Line library and identification rules |
 | `network.py` | Runs the neural network with NumPy |
 | `calibration.py`, `calibration_dialog.py` | Energy calibration with known sources |
-| `model/` | Trained network, the shapes of the sources, and the spectrum of the simulation mode |
+| `model/` | Trained network, the shapes of the sources, what gets through each shield, and the spectrum of the simulation mode |
 | `verdict.py` | Verdict: joins the network and the peaks |
 | `regions.py`, `regions_page.py` | Fit of the peaks in the regions of interest and their page |
 | `composition.py`, `composition_page.py` | Composition of the spectrum and its page |
 | `activity.py`, `activity_page.py` | Activity of the sources, calibration of the efficiency, and their page |
 | `nuclides.py`, `nuclides_page.py` | Library of isotopes, evidence of each one in the spectrum, and their page |
+| `dose.py`, `dose_page.py` | Dose rate of a source behind a shield, and its page |
 | `batch.py`, `batch_page.py` | Analysis of many files, sum of spectra, and their page |
 | `quality.py`, `quality_page.py` | Control charts of a check source, and their page |
 | `widgets.py` | Tables and empty pages that several pages share |
 | `report.py` | PDF report |
-| `theme.py` | Colours of the interface |
+| `theme.py`, `theme_switch.py` | Colours of the light and the dark mode, and the switch between them |
 | `spectra.py` | Reading and writing of spectrum files |
 | `spectrogram.py`, `spectrogram_page.py` | Spectrogram and its page |
 | `rate_page.py`, `alarm_sound.py` | Time plot and alarm |
@@ -370,4 +418,4 @@ For any other use, ask for permission through the [feedback form](https://tally.
 
 The third-party libraries used by the application (including PySide6, pyqtgraph, NumPy, SciPy and radiacode) are not covered by this license and keep their own.
 
-Unofficial project, not affiliated with or endorsed by Radiacode. "Radiacode" is a trademark of its respective owner.
+Unofficial project, not affiliated with or endorsed by Radiacode. It complements the official Radiacode apps and does not intend to replace them. "Radiacode" is a trademark of its respective owner.

@@ -16,9 +16,9 @@ from gammanet.composition import Shapes
 from gammanet.i18n import Texts, label_name, number, tr
 from gammanet.paths import SHAPES_PATH
 from gammanet.plots import faded, graph_plot, residual_plot
-from gammanet.theme import C_ACCENT, C_BACKGROUND, C_RAISED, C_TEXT, C_TEXT_DIM
+from gammanet import theme
 
-COLORS = ("#d4541a", "#2f6fb0", "#7a3e9d", "#a87900", "#b8336a", "#4b7f1f")   # of the sources, in the order they are added
+MAX_SOURCES = len(theme.C_SOURCES)     # each one has its colour
 LIMIT_SIGMA = 1.645   # below this many times its error, only the most that there can be is shown
 LIVE_S = 2.0          # at least, between two fits of a measurement
 GOOD, FAIR = 0.97, 0.93   # explained counts
@@ -37,6 +37,10 @@ class Sample:
     live: bool                       # it is still being measured
     measured_at: float | None = None
 
+    def spectrum(self):
+        """Arguments of nuclides.evidence()."""
+        return self.serial, self.energies, self.counts, self.background, self.bg_scale
+
 
 class ShareBar(QWidget):
     """One bar divided like the spectrum."""
@@ -53,7 +57,7 @@ class ShareBar(QWidget):
 
     def paintEvent(self, _):
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor(C_RAISED))
+        painter.fillRect(self.rect(), QColor(theme.C_RAISED))
         total = max(1.0, sum(share for _, share in self.shares))
         x = 0.0
         for color, share in self.shares:
@@ -106,27 +110,31 @@ class CompositionPage(QWidget):
         header.addStretch()
         header.addWidget(self.chk_log)
         left_layout.addLayout(header)
-        self.plot = graph_plot()
+        self.plot = graph_plot(self.texts)
         self.plot.hideButtons()
         self.plot.getAxis("bottom").setStyle(showValues=False)
         self.plot.setLimits(xMin=0, xMax=3000, minXRange=50)
-        self.bg_curve = self.plot.plot(pen=pg.mkPen(C_BACKGROUND, width=1.2), brush=pg.mkBrush(faded(C_BACKGROUND, 60)))
-        self.model_curve = self.plot.plot(pen=pg.mkPen(C_TEXT, width=1.6))
-        self.points = pg.ScatterPlotItem(size=5, pen=None, brush=pg.mkBrush(C_ACCENT))
+        self.bg_curve = self.plot.plot()
+        self.model_curve = self.plot.plot()
+        self.points = pg.ScatterPlotItem(size=5, pen=None)
         self.model_curve.setZValue(3)
         self.points.setZValue(4)
         self.plot.addItem(self.points)
-        self.residuals = residual_plot(self.plot)
+        self.residuals = residual_plot(self.plot, self.texts)
         self.residuals.setMouseEnabled(x=False, y=False)
-        self.residual_points = pg.ScatterPlotItem(size=5, pen=None, brush=pg.mkBrush(C_ACCENT))
+        self.residual_points = pg.ScatterPlotItem(size=5, pen=None)
         self.residuals.addItem(self.residual_points)
-        self.texts.bind(lambda text: self.plot.setLabel("left", text, color=C_TEXT_DIM), "Counts per keV")
-        self.texts.bind(lambda text: self.residuals.setLabel("left", text, color=C_TEXT_DIM), "Residuals (σ)")
-        self.texts.bind(lambda text: self.residuals.setLabel("bottom", text, color=C_TEXT_DIM), "Energy (keV)")
+        self.texts.paint(self._paint)
+        self.texts.bind(lambda text: self.plot.setLabel("left", text, color=theme.C_TEXT_DIM), "Counts per keV")
+        self.texts.bind(lambda text: self.residuals.setLabel("left", text, color=theme.C_TEXT_DIM), "Residuals (σ)")
+        self.texts.bind(lambda text: self.residuals.setLabel("bottom", text, color=theme.C_TEXT_DIM), "Energy (keV)")
         self.residuals.setFixedHeight(132)
         left_layout.addWidget(self.plot, stretch=1)
         left_layout.addWidget(self.residuals)
-        legend = self.texts.label(QLabel(), "Dots: measured. Black line: sum of the parts.")
+        legend = QLabel()
+        self.texts.paint(lambda: legend.setText(
+            tr("Dots: measured spectrum. White line: sum of the components.") if theme.is_dark
+            else tr("Dots: measured spectrum. Black line: sum of the components.")))
         legend.setObjectName("dim")
         left_layout.addWidget(legend)
 
@@ -136,12 +144,12 @@ class CompositionPage(QWidget):
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(10)
-        panel = self.texts.label(QLabel(), "Where the counts come from")
+        panel = self.texts.label(QLabel(), "Contribution of each component")
         panel.setObjectName("panelTitle")
         right_layout.addWidget(panel)
         self.bar = ShareBar()
         right_layout.addWidget(self.bar)
-        headers = ("Part", "Share", "cps")
+        headers = ("Component", "Fraction", "cps")
         self.table = QTableWidget(0, len(headers))
         self.table.setObjectName("regionsTable")
         self.table.setHorizontalHeaderLabels(headers)
@@ -166,14 +174,14 @@ class CompositionPage(QWidget):
         self.table.itemSelectionChanged.connect(self._update_buttons)
         right_layout.addWidget(self.table, stretch=1)
         buttons = QHBoxLayout()
-        self.btn_add = self.texts.label(QPushButton(), "Add source")
+        self.btn_add = self.texts.label(QPushButton(), "Add radionuclide")
         self.btn_add.setObjectName("btnPrimary")
         self.menu = QMenu(self.btn_add)
         self.menu.aboutToShow.connect(self._fill_menu)
         self.btn_add.setMenu(self.menu)
         self.btn_remove = self.texts.label(QPushButton(), "Remove")
         self.btn_remove.clicked.connect(self.remove_selected)
-        self.btn_auto = self.texts.label(QPushButton(), "Those of the result")
+        self.btn_auto = self.texts.label(QPushButton(), "Identified ones")
         self.texts.bind(self.btn_auto.setToolTip, "Only the sources that the neural network has identified")
         self.btn_auto.clicked.connect(self.use_result)
         for btn in (self.btn_add, self.btn_remove, self.btn_auto):
@@ -185,8 +193,8 @@ class CompositionPage(QWidget):
         numbers.setVerticalSpacing(0)
         self.values = {}
         for i, (key, name, tip) in enumerate((
-            ("explained", "Explained", "Counts that these parts give at the right energy."),
-            ("resolution", "Resolution at 662 keV", "Of your detector, according to the whole spectrum."),
+            ("explained", "Counts explained", "Fraction of the counts that the model reproduces at their energy."),
+            ("resolution", "Resolution at 662 keV (FWHM)", "Fitted to the whole spectrum."),
         )):
             name_lbl = self.texts.label(QLabel(), name)
             name_lbl.setObjectName("dim")
@@ -201,7 +209,7 @@ class CompositionPage(QWidget):
         self.lbl_left = QLabel()
         self.lbl_left.setWordWrap(True)
         right_layout.addWidget(self.lbl_left)
-        note = self.texts.label(QLabel(), "The shares are of the counts, from 45 keV up. They are not activities.")
+        note = self.texts.label(QLabel(), "Fractions of the counts above 45 keV. They are not activities.")
         note.setObjectName("dim")
         note.setWordWrap(True)
         right_layout.addWidget(note)
@@ -219,6 +227,13 @@ class CompositionPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.stack)
         self._draw()
+
+    def _paint(self):
+        self.bg_curve.setPen(pg.mkPen(theme.C_BACKGROUND, width=1.2))
+        self.bg_curve.setBrush(pg.mkBrush(faded(theme.C_BACKGROUND, 60)))
+        self.model_curve.setPen(pg.mkPen(theme.C_TEXT, width=1.6))
+        for points in (self.points, self.residual_points):
+            points.setBrush(pg.mkBrush(theme.C_ACCENT))
 
     # --- Data ---
     def show_sample(self, sample):
@@ -248,7 +263,7 @@ class CompositionPage(QWidget):
         self._draw()
 
     def _color(self, label):
-        return COLORS[self.labels.index(label) % len(COLORS)] if label else C_BACKGROUND
+        return theme.C_SOURCES[self.labels.index(label) % MAX_SOURCES] if label else theme.C_BACKGROUND
 
     def _draw(self):
         c, s = self.result, self.sample
@@ -257,16 +272,16 @@ class CompositionPage(QWidget):
             if s is None:
                 title, text = tr("No spectrum yet"), tr("Connect the Radiacode over USB, open a saved spectrum or start a simulation.")
             elif s.background is None:
-                title, text = tr("Your background is missing"), tr(
-                    "To know what the sample adds, measure your background or load it from a file, in Gamma spectrum.")
+                title, text = tr("Background not available"), tr(
+                    "To know what the sample adds, measure your background or load it from a file, in Analysis.")
             else:
                 title, text = tr("Not enough counts yet"), tr("The composition appears when there are some more.")
             self.lbl_empty_title.setText(title)
             self.lbl_empty.setText(text)
             return
         state = "high" if c.explained >= GOOD else "medium" if c.explained >= FAIR else "low"
-        self.lbl_fit.setText({"high": tr("They explain the spectrum"), "medium": tr("They almost explain the spectrum"),
-                              "low": tr("Something is missing")}[state])
+        self.lbl_fit.setText({"high": tr("Acceptable fit"), "medium": tr("Minor residuals"),
+                              "low": tr("Significant residuals")}[state])
         if self.lbl_fit.property("state") != state:
             self.lbl_fit.setProperty("state", state)
             self.lbl_fit.style().unpolish(self.lbl_fit)
@@ -279,10 +294,10 @@ class CompositionPage(QWidget):
         if left:
             places = ", ".join(tr("{energy} keV ({percent}%)", energy=number(energy), percent=number(100 * counts / c.total, 1))
                                for energy, counts in left)
-            self.lbl_left.setText(tr("There are counts left over near {places}. There may be another source, or the sample "
-                                     "is not like the simulated ones.", places=places))
+            self.lbl_left.setText(tr("Excess over the model near {places}: there may be another radionuclide, or a matrix or shield "
+                                     "unlike the simulated ones.", places=places))
         else:
-            self.lbl_left.setText(tr("No peak is left without explanation."))
+            self.lbl_left.setText(tr("No significant residuals."))
 
     def _draw_plot(self):
         c = self.result
@@ -323,7 +338,7 @@ class CompositionPage(QWidget):
             self.table.insertRow(row)
             pixmap = QPixmap(12, 12)
             pixmap.fill(QColor(self._color(part.label)))
-            name = QTableWidgetItem(QIcon(pixmap), label_name(part.label) if part.label else tr("Your background"))
+            name = QTableWidgetItem(QIcon(pixmap), label_name(part.label) if part.label else tr("Background"))
             name.setData(Qt.ItemDataRole.UserRole, part.label)
             name.setToolTip(name.text())
             if part.counts > LIMIT_SIGMA * part.error or not part.label:
@@ -351,7 +366,7 @@ class CompositionPage(QWidget):
     def _update_buttons(self):
         self.btn_remove.setEnabled(bool(self._selected()))
         self.btn_auto.setEnabled(not self.automatic)
-        self.btn_add.setEnabled(len(self.labels) < len(COLORS))
+        self.btn_add.setEnabled(len(self.labels) < MAX_SOURCES)
 
     def _fill_menu(self):
         self.menu.clear()
@@ -378,9 +393,9 @@ class CompositionPage(QWidget):
         c, seconds = self.result, self.sample.live_time_s
         with open(path, "w", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)
-            writer.writerow(["Part", "Counts", "Counts error", "Share (%)", "Cps", "Detected"])
+            writer.writerow(["Component", "Counts", "Counts error", "Share (%)", "Cps", "Detected"])
             for part in c.parts + [c.background]:
-                writer.writerow([label_name(part.label) if part.label else tr("Your background"), f"{part.counts:.1f}", f"{part.error:.1f}",
+                writer.writerow([label_name(part.label) if part.label else tr("Background"), f"{part.counts:.1f}", f"{part.error:.1f}",
                                  f"{100 * part.counts / c.total:.2f}", f"{part.counts / seconds:.4f}" if seconds else "",
                                  "yes" if part.detected else "no"])
 

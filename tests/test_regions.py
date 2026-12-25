@@ -77,6 +77,15 @@ class Fit(unittest.TestCase):
             self.assertAlmostEqual(peak.area, area, delta=4 * peak.area_error)
             self.assertEqual(peak.detected, there)
 
+    def test_a_wide_region_with_a_peak_far_from_the_energy_asked_for(self):
+        """The first fit is too slow here. It used to give up, and leave the strong peak out of the model."""
+        counts = np.random.default_rng(0).poisson(spectrum([(609.3, 15000), (768.0, 1500), (1120.0, 4000)]))
+        fit = fit_regions([Region(397.0, 656.0, target=463.0)], E, counts, known=[463.0])[0]
+        self.assertLess(fit.chi2, 1.5)
+        nothing, strong = fit.peaks
+        self.assertFalse(nothing.detected)
+        self.assertAlmostEqual(strong.area, 15000, delta=4 * strong.area_error)
+
     def test_regions_cannot_be_fitted(self):
         counts = np.random.default_rng(5).poisson(spectrum([]))
         for region in (Region(600.0, 606.0), Region(5000.0, 5100.0)):

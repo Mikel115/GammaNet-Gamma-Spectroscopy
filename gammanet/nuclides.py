@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from gammanet.activity import CURVE_KEV, Geometry, fit_line
 from gammanet.background import fwhm_kev
 from gammanet.isotopes import ISOTOPE_LIBRARY
-from gammanet.regions import find_regions
+from gammanet.regions import find_regions, peak_energies
 
 MINUTE, HOUR, DAY, YEAR = 60.0, 3600.0, 86400.0, 365.2422 * 86400.0
 NATURAL, FISSION, ACTIVATION, MEDICAL, INDUSTRIAL, ARTEFACT = "natural", "fission", "activation", "medical", "industrial", "artefact"
@@ -44,6 +44,10 @@ for _isotope, _energy, _intensity, _ in ISOTOPE_LIBRARY:
     LINES.setdefault(_isotope, []).append((_energy, _intensity))
 for _lines in LINES.values():
     _lines.sort(key=lambda line: (line[1] != 1.0, -line[1]))   # some X-rays are stronger than the main line
+
+# Isotopes whose lines tell the classes of the network that are a series
+OF_CLASS = {"Serie Ra-226": ("Pb-214", "Bi-214"), "Serie U-238": ("Pb-214", "Bi-214", "Pa-234m"),
+            "Serie Th-232": ("Pb-212", "Ac-228", "Tl-208"), "Uranio purificado (sin Ra)": ("U-235", "Pa-234m")}
 
 SEEN, MISSING, WEAK, SHARED, UNCLEAR = "seen", "missing", "weak", "shared", "unclear"
 
@@ -108,9 +112,10 @@ def evidence(isotope, serial, energies, counts, background=None, bg_scale=1.0) -
         return []
     efficiency, _ = Geometry("", serial).efficiency([energy for energy, _ in lines])
     data, found = (energies, counts, 3.5, background, bg_scale), []
-    detected = find_regions(*data)
+    peaks = peak_energies(*data)
+    detected = find_regions(*data, peaks=peaks)
     for (energy, intensity), eff in zip(lines, efficiency):
-        fit = fit_line(energy, detected, [energy], *data)
+        fit = fit_line(energy, detected, [energy], *data, peaks=peaks)
         if fit:
             peak, chi2 = fit
             found.append((energy, intensity, peak, peak.area_error * max(1.0, math.sqrt(chi2)), intensity * float(eff)))

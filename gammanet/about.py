@@ -42,6 +42,7 @@ class AboutDialog(QDialog):
             (tr("© 2026 {author}. Free for noncommercial use under the PolyForm Strict License 1.0.0.",
                 author=APP_AUTHOR), ""),
             (tr("Unofficial project, not affiliated with or endorsed by Radiacode. "
+                "It complements the official apps and does not replace them. "
                 "“Radiacode” is a trademark of its owner."), "dim"),
         ):
             label = QLabel(text)

@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QDialog, QDialogButtonBox, QFileDialog, QFrame, QL
 from gammanet.i18n import tr
 from gammanet.sidebar import line_icon
 from gammanet.spectra import EXTENSIONS
-from gammanet.theme import C_ACCENT, C_TEXT_OFF
+from gammanet import theme
 
 
 def dropped_file(event):
@@ -35,7 +35,7 @@ class OpenSpectrumDialog(QDialog):
         zone_layout.setSpacing(8)
         icon = QLabel()
         dpr = self.devicePixelRatioF()
-        icon.setPixmap(line_icon("save", C_ACCENT, C_TEXT_OFF, dpr, 44).pixmap(44, 44))
+        icon.setPixmap(line_icon("save", theme.C_ACCENT, theme.C_TEXT_OFF, dpr, 44).pixmap(44, 44))
         self.lbl_title = QLabel()
         self.lbl_title.setObjectName("emptyTitle")
         lbl_or = QLabel(tr("or"))

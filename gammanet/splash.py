@@ -2,16 +2,27 @@
 Loading screen. It appears as soon as Qt is ready, and the slow libraries are imported while it is on screen.
 """
 import importlib
+import json
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QWidget
 
-from gammanet.theme import C_ACCENT, C_BG, C_BORDER, C_TEXT
+from gammanet import theme
+from gammanet.paths import SETTINGS_PATH
 
 # (module, share of the progress bar), in the order in which the app uses them
 SLOW_MODULES = (("numpy", 15), ("scipy.ndimage", 15), ("scipy.signal", 25), ("pyqtgraph", 25))
+
+
+def saved_dark() -> bool:
+    """Whether the dark mode was in use, read here because gammanet.app is not loaded yet."""
+    try:
+        with open(SETTINGS_PATH, encoding="utf-8") as f:
+            return json.load(f)["dark"] is True
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 class Splash(QWidget):
@@ -39,22 +50,22 @@ class Splash(QWidget):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QColor(C_BORDER))
-        painter.setBrush(QColor(C_BG))
+        painter.setPen(QColor(theme.C_BORDER))
+        painter.setBrush(QColor(theme.C_BG))
         painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 12, 12)
         if self._logo.isValid():
             box = self._logo.viewBoxF()
             width = 86 * box.width() / box.height()
             self._logo.render(painter, QRectF((self.width() - width) / 2, 34, width, 86))
-        painter.setPen(QColor(C_TEXT))
+        painter.setPen(QColor(theme.C_TEXT))
         font = QFont("Segoe UI", 15)
         font.setWeight(QFont.Weight.DemiBold)
         painter.setFont(font)
         painter.drawText(QRectF(0, 134, self.width(), 32), int(Qt.AlignmentFlag.AlignCenter), "GammaNet")
         painter.setPen(Qt.PenStyle.NoPen)
         track = QRectF(50, 190, self.width() - 100, 4)
-        painter.setBrush(QColor(C_BORDER))
+        painter.setBrush(QColor(theme.C_BORDER))
         painter.drawRoundedRect(track, 2, 2)
         track.setWidth(track.width() * self._percent / 100)
-        painter.setBrush(QColor(C_ACCENT))
+        painter.setBrush(QColor(theme.C_ACCENT))
         painter.drawRoundedRect(track, 2, 2)

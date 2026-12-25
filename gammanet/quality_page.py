@@ -8,14 +8,16 @@ from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QMessageBox, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
-from gammanet import quality as qc
+from gammanet import quality as qc, theme
 from gammanet.activity import SOURCES
 from gammanet.i18n import Texts, label_name, number, tr
 from gammanet.plots import faded, graph_plot
-from gammanet.theme import C_ACCENT, C_ALARM, C_PEAK, C_TEXT_DIM, S_OK, S_WARN
 from gammanet.widgets import EmptyPage, dim_label, make_table, set_row
 
-COLORS = {qc.OK: C_ACCENT, qc.FEW: C_ACCENT, qc.WARN: S_WARN[2], qc.DRIFTING: S_WARN[2], qc.BAD: C_ALARM}
+
+
+def state_color(state):
+    return {qc.WARN: theme.S_WARN[2], qc.DRIFTING: theme.S_WARN[2], qc.BAD: theme.C_ALARM}.get(state, theme.C_ACCENT)
 ORDER = (qc.OK, qc.FEW, qc.WARN, qc.DRIFTING, qc.BAD)   # the worst at the end
 
 
@@ -45,24 +47,24 @@ class QualityPage(QWidget):
         charts.addWidget(title)
         self.charts = {}
         for quantity, name in zip(qc.QUANTITIES, ("Energy (keV)", "Resolution (%)", "Net cps")):
-            plot = graph_plot()
+            plot = graph_plot(self.texts)
             plot.setMouseEnabled(x=False, y=False)
             plot.hideButtons()
-            bands = [pg.LinearRegionItem(orientation="horizontal", movable=False, brush=pg.mkBrush(faded(color, alpha)), pen=pg.mkPen(None))
-                     for color, alpha in ((S_WARN[1], 55), (S_OK[1], 85))]
+            bands = [pg.LinearRegionItem(orientation="horizontal", movable=False, pen=pg.mkPen(None)) for _ in range(2)]
             for band in bands:
                 band.setZValue(-5)
                 plot.addItem(band, ignoreBounds=True)
-            mean = pg.InfiniteLine(angle=0, pen=pg.mkPen(S_OK[2], width=1.4))
-            line = plot.plot(pen=pg.mkPen(faded(C_ACCENT, 120), width=1.2))
-            bars = pg.ErrorBarItem(x=np.zeros(1), y=np.zeros(1), height=np.zeros(1), beam=0.12, pen=pg.mkPen(C_TEXT_DIM))
+            mean = pg.InfiniteLine(angle=0)
+            line = plot.plot()
+            bars = pg.ErrorBarItem(x=np.zeros(1), y=np.zeros(1), height=np.zeros(1), beam=0.12)
             points = pg.ScatterPlotItem(size=9, pen=None)
             for item in (mean, bars, points):
                 plot.addItem(item)
-            self.texts.bind(lambda text, plot=plot: plot.setLabel("left", text, color=C_TEXT_DIM), name)
+            self.texts.bind(lambda text, plot=plot: plot.setLabel("left", text, color=theme.C_TEXT_DIM), name)
             charts.addWidget(plot, stretch=1)
             self.charts[quantity] = (plot, bands, mean, line, bars, points)
-        self.texts.bind(lambda text: self.charts["rate"][0].setLabel("bottom", text, color=C_TEXT_DIM), "Measurement number")
+        self.texts.paint(self._paint)
+        self.texts.bind(lambda text: self.charts["rate"][0].setLabel("bottom", text, color=theme.C_TEXT_DIM), "Measurement number")
         charts.addWidget(self.texts.label(
             dim_label(), "Line: mean of the measurements. Green up to 2 sigmas, yellow up to 3. The counts are corrected for the decay of the source."))
 
@@ -113,6 +115,14 @@ class QualityPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.stack)
 
+    def _paint(self):
+        for _, bands, mean, line, bars, _ in self.charts.values():
+            for band, color, alpha in zip(bands, (theme.S_WARN[1], theme.S_OK[1]), (55, 85)):
+                band.setBrush(pg.mkBrush(faded(color, alpha)))
+            mean.setPen(pg.mkPen(theme.S_OK[2], width=1.4))
+            line.setPen(pg.mkPen(faded(theme.C_ACCENT, 120), width=1.2))
+            bars.setOpts(pen=pg.mkPen(theme.C_TEXT_DIM))
+
     # --- Data ---
     def show_sample(self, sample):
         """The spectrum on screen, or None. It is only used when the user adds it."""
@@ -141,7 +151,7 @@ class QualityPage(QWidget):
         self.btn_add.setEnabled(can_add)
         self.btn_first.setVisible(can_add)
         if not self.checks:
-            self.empty.show_text(tr("Does your detector still measure the same?"), tr(
+            self.empty.show_text(tr("Stability of the detector"), tr(
                 "Measure the same source now and then, in the same place, and add each spectrum here. GammaNet follows its energy, its "
                 "resolution and its counts, and tells you when something changes. Cs-137 is the usual one, but any with a clear peak will do."))
             return
@@ -159,7 +169,7 @@ class QualityPage(QWidget):
                 for col, quantity in enumerate(qc.QUANTITIES, 2):
                     state = states[quantity][i]
                     if state not in (qc.OK, qc.FEW):
-                        self.table.item(row, col).setForeground(QColor(COLORS[state]))
+                        self.table.item(row, col).setForeground(QColor(state_color(state)))
         self._tell({q: s[-1] for q, s in states.items()})
         self._update_buttons()
 
@@ -179,7 +189,7 @@ class QualityPage(QWidget):
             low, high = min(low, middle - 3.4 * sigma), max(high, middle + 3.4 * sigma)
         line.setData(x, y)
         bars.setData(x=x, y=y, height=2 * e)
-        points.setData(x, y, brush=[pg.mkBrush(COLORS[s]) for s in states])
+        points.setData(x, y, brush=[pg.mkBrush(state_color(s)) for s in states])
         margin = 0.06 * max(high - low, 1e-6)
         plot.setYRange(low - margin, high + margin, padding=0)
         plot.setXRange(0.5, max(len(y), 10) + 0.5, padding=0)
@@ -189,13 +199,13 @@ class QualityPage(QWidget):
         worst = max(last.values(), key=ORDER.index)
         which = ", ".join(names[q] for q, state in last.items() if state == worst)
         self.lbl_state.setText({
-            qc.OK: tr("The last measurement is like the previous ones."),
+            qc.OK: tr("In control: the last measurement is within 2σ of the mean."),
             qc.FEW: tr("{n} more measurements are needed to know what is normal.", n=max(1, qc.MIN_BEFORE + 1 - len(self.shown))),
             qc.WARN: tr("A bit far from the usual: {which}. One in 20 is, by chance. Repeat it.", which=which),
             qc.DRIFTING: tr("Slow drift: {which}. The last {n} are on the same side of the mean.", which=which, n=qc.DRIFT),
             qc.BAD: tr("Something has changed: {which}. Check the place of the source, the temperature and the calibration.", which=which),
         }[worst])
-        self.lbl_state.setStyleSheet(f"color: {S_OK[2] if worst == qc.OK else COLORS[worst] if worst != qc.FEW else C_TEXT_DIM}; font-weight: 600;")
+        self.lbl_state.setStyleSheet(f"color: {theme.S_OK[2] if worst == qc.OK else state_color(worst) if worst != qc.FEW else theme.C_TEXT_DIM}; font-weight: 600;")
 
     # --- What the user does ---
     def _source(self):

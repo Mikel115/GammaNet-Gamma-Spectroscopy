@@ -9,13 +9,12 @@ import pyqtgraph as pg
 from PySide6.QtCore import QDate, Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDateEdit, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QHBoxLayout,
-    QLabel, QMenu, QMessageBox, QPushButton, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QLabel, QMenu, QMessageBox, QPushButton, QStackedWidget, QTableWidget, QVBoxLayout, QWidget,
 )
 
-from gammanet import activity as act
+from gammanet import activity as act, theme
 from gammanet.i18n import Texts, label_name, number, tr
 from gammanet.plots import faded, graph_plot
-from gammanet.theme import C_ACCENT, C_TEXT, C_TEXT_DIM
 from gammanet.widgets import EmptyPage, dim_label, make_table, set_row
 
 LIVE_S = 2.0              # at least, between two calculations of a measurement
@@ -69,7 +68,7 @@ class GeometryDialog(QDialog):
             self.cmb_source.addItem(label_name(source), source)
         known = [source for source in sample.labels if source in act.SOURCES]
         self.cmb_source.setCurrentIndex(self.cmb_source.findData(known[0] if known else "K-40"))
-        form.addRow(tr("Known source"), self.cmb_source)
+        form.addRow(tr("Reference source"), self.cmb_source)
         self.spin_amount = QDoubleSpinBox(decimals=3, minimum=0.0, maximum=1e9, value=100.0)
         self.spin_amount.setStepType(QDoubleSpinBox.StepType.AdaptiveDecimalStepType)
         self.cmb_unit = QComboBox()
@@ -142,7 +141,8 @@ class GeometryDialog(QDialog):
         if source not in self._measured:
             self._measured[source] = act.measure(source, act.SOURCES[source].lines, *_spectrum(self.sample))
         lines = self._measured[source]
-        self._points = act.calibrate(source, known, self.spin_error.value() / 100, lines) if known > 0 else []
+        self._points = act.calibrate(source, known, self.spin_error.value() / 100, lines,
+                                     crystal=act.Geometry("", self.sample.serial).crystal) if known > 0 else []
         self.table.setRowCount(len(lines))
         found = {p.energy: p for p in self._points}
         for row, line in enumerate(lines):
@@ -206,23 +206,25 @@ class ActivityPage(QWidget):
         title = self.texts.label(QLabel(), "Activity")
         title.setObjectName("regionsTitle")
         left_layout.addWidget(title)
-        self.plot = graph_plot()
+        self.plot = graph_plot(self.texts)
         self.plot.hideButtons()
         self.plot.setMouseEnabled(x=False, y=False)
         self.plot.setLogMode(x=False, y=True)
         edge = pg.mkPen(None)
         self.low, self.high = self.plot.plot(pen=edge), self.plot.plot(pen=edge)
-        self.plot.addItem(pg.FillBetweenItem(self.low, self.high, brush=pg.mkBrush(faded(C_ACCENT, 38))))
-        self.curve = self.plot.plot(pen=pg.mkPen(C_ACCENT, width=2))
-        self.bars = pg.ErrorBarItem(x=np.zeros(1), y=np.zeros(1), height=np.zeros(1), beam=14, pen=pg.mkPen(C_TEXT, width=1.4))
-        self.points = pg.ScatterPlotItem(size=9, pen=None, brush=pg.mkBrush(C_TEXT))
+        self.band = pg.FillBetweenItem(self.low, self.high)
+        self.plot.addItem(self.band)
+        self.curve = self.plot.plot()
+        self.bars = pg.ErrorBarItem(x=np.zeros(1), y=np.zeros(1), height=np.zeros(1), beam=14)
+        self.points = pg.ScatterPlotItem(size=9, pen=None)
         self.plot.addItem(self.bars)
         self.plot.addItem(self.points)
-        self.texts.bind(lambda text: self.plot.setLabel("left", text, color=C_TEXT_DIM), "Efficiency (%)")
-        self.texts.bind(lambda text: self.plot.setLabel("bottom", text, color=C_TEXT_DIM), "Energy (keV)")
+        self.texts.paint(self._paint)
+        self.texts.bind(lambda text: self.plot.setLabel("left", text, color=theme.C_TEXT_DIM), "Efficiency (%)")
+        self.texts.bind(lambda text: self.plot.setLabel("bottom", text, color=theme.C_TEXT_DIM), "Energy (keV)")
         left_layout.addWidget(self.plot, stretch=1)
         left_layout.addWidget(self.texts.label(
-            dim_label(), "Dots: measured with your known sources. Line and band: efficiency at the other energies, and its error."))
+            dim_label(), "Dots: measured with your reference sources. Line and band: efficiency at the other energies, and its error."))
         panel = self.texts.label(QLabel(), "Lines used")
         panel.setObjectName("panelTitle")
         left_layout.addWidget(panel)
@@ -247,7 +249,7 @@ class ActivityPage(QWidget):
         right_layout.addWidget(self.lbl_geometry)
         buttons = QHBoxLayout()
         self.btn_calibrate = self.texts.label(QPushButton(), "Calibrate…")
-        self.texts.bind(self.btn_calibrate.setToolTip, "With the known source whose spectrum is on screen: a new geometry or another point of this one")
+        self.texts.bind(self.btn_calibrate.setToolTip, "With the reference source whose spectrum is on screen: a new geometry or another point of this one")
         self.btn_delete = self.texts.label(QPushButton(), "Delete…")
         self.btn_delete.clicked.connect(self.delete_geometry)
         for btn in (self.btn_first, self.btn_calibrate):
@@ -257,11 +259,11 @@ class ActivityPage(QWidget):
         buttons.addStretch()
         right_layout.addLayout(buttons)
         right_layout.addSpacing(6)
-        panel = self.texts.label(QLabel(), "What the sample has")
+        panel = self.texts.label(QLabel(), "Activity of the sample")
         panel.setObjectName("panelTitle")
         right_layout.addWidget(panel)
         row = QHBoxLayout()
-        row.addWidget(self.texts.label(QLabel(), "Weight of the sample"))
+        row.addWidget(self.texts.label(QLabel(), "Mass of the sample"))
         self.spin_mass = QDoubleSpinBox(decimals=1, minimum=0.0, maximum=1e5, suffix=" g")
         self.texts.bind(self.spin_mass.setSpecialValueText, "not weighed")
         self.spin_mass.valueChanged.connect(self._draw)
@@ -271,14 +273,14 @@ class ActivityPage(QWidget):
         self.table.itemSelectionChanged.connect(self._update_buttons)
         right_layout.addWidget(self.table, stretch=1)
         buttons = QHBoxLayout()
-        self.btn_add = self.texts.label(QPushButton(), "Add source")
+        self.btn_add = self.texts.label(QPushButton(), "Add radionuclide")
         self.btn_add.setObjectName("btnPrimary")
         self.menu = QMenu(self.btn_add)
         self.menu.aboutToShow.connect(self._fill_menu)
         self.btn_add.setMenu(self.menu)
         self.btn_remove = self.texts.label(QPushButton(), "Remove")
         self.btn_remove.clicked.connect(self.remove_selected)
-        self.btn_auto = self.texts.label(QPushButton(), "Those of the result")
+        self.btn_auto = self.texts.label(QPushButton(), "Identified ones")
         self.texts.bind(self.btn_auto.setToolTip, "Only the sources that the neural network has identified")
         self.btn_auto.clicked.connect(self.use_result)
         for btn in (self.btn_add, self.btn_remove, self.btn_auto):
@@ -288,7 +290,7 @@ class ActivityPage(QWidget):
         for btn in (self.btn_first, self.btn_calibrate, self.btn_delete, self.btn_add, self.btn_remove, self.btn_auto):
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
         row = QHBoxLayout()
-        row.addWidget(self.texts.label(QLabel(), "Time to detect"))
+        row.addWidget(self.texts.label(QLabel(), "Time to reach a detection limit of"))
         self.spin_target = QDoubleSpinBox(decimals=1, minimum=0.0, maximum=1e9, suffix=" Bq")
         self.texts.bind(self.spin_target.setSpecialValueText, "how many Bq?")
         self.spin_target.valueChanged.connect(self._show_time)
@@ -301,7 +303,7 @@ class ActivityPage(QWidget):
         self.lbl_warning = QLabel(wordWrap=True)
         right_layout.addWidget(self.lbl_warning)
         right_layout.addWidget(self.texts.label(
-            dim_label(), "The error is one standard deviation. It is only true for samples measured like the known source. "
+            dim_label(), "The error is one standard deviation. It is only true for samples measured like the reference source. "
                     "In a series, all its isotopes are taken as being in equilibrium. It is an estimate, not the result of a certified laboratory."))
 
         full = QWidget()
@@ -317,18 +319,29 @@ class ActivityPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.stack)
 
+    def _paint(self):
+        self.band.setBrush(pg.mkBrush(faded(theme.C_ACCENT, 38)))
+        self.curve.setPen(pg.mkPen(theme.C_ACCENT, width=2))
+        self.bars.setOpts(pen=pg.mkPen(theme.C_TEXT, width=1.4))
+        self.points.setBrush(pg.mkBrush(theme.C_TEXT))
+
     # --- Data ---
     def _ready(self):
         """Whether the spectrum can be measured, with or without a geometry."""
         s = self.sample
         return s is not None and s.background is not None and bool(s.live_time_s)
 
-    def show_sample(self, sample):
-        """New data of the same spectrum or another one. None leaves the page empty."""
+    def geometry_for(self, sample):
+        """The one in use, or None. The first time, the last one that was made with the detector of `sample`."""
         if self.geometries is None:
             self.geometries = act.load_geometries()
             same = [g for g in self.geometries if sample is not None and g.serial == sample.serial]
             self._list_geometries((same or self.geometries or [None])[-1])
+        return self.geometry
+
+    def show_sample(self, sample):
+        """New data of the same spectrum or another one. None leaves the page empty."""
+        self.geometry_for(sample)
         self.sample = sample
         wait = LIVE_S - (time.monotonic() - self._last)
         if sample is not None and sample.live and self.results and wait > 0:
@@ -358,12 +371,12 @@ class ActivityPage(QWidget):
             if s is None:
                 title, text = tr("No spectrum yet"), tr("Connect the Radiacode over USB, open a saved spectrum or start a simulation.")
             elif s.background is None:
-                title, text = tr("Your background is missing"), tr(
-                    "To know what the sample adds, measure your background or load it from a file, in Gamma spectrum.")
+                title, text = tr("Background not available"), tr(
+                    "To know what the sample adds, measure your background or load it from a file, in Analysis.")
             elif not s.live_time_s:
                 title, text = tr("The time of the measurement is missing"), tr("This file does not say how long it was measured.")
             else:
-                title, text = tr("First, a source of known activity"), tr(
+                title, text = tr("Calibrate the efficiency with a reference source"), tr(
                     "The becquerels depend on the distance and on the container, so they have to be compared with something known. "
                     "Potassium chloride is enough: it has 16.6 Bq of K-40 per gram. Measure it, and calibrate with its spectrum.")
             self.empty.show_text(title, text)
@@ -372,17 +385,21 @@ class ActivityPage(QWidget):
         self._fill_tables()
         g = self.geometry
         self.lbl_geometry.setText(tr("Calibrated with: {sources}.", sources=", ".join(label_name(source) for source in g.sources)))
+        most = max((a.summing for a in self.results.values() if a), default=0.0)
+        if most >= 0.005:
+            self.lbl_geometry.setText(self.lbl_geometry.text() + " " + tr(
+                "Corrected for true coincidence summing: up to {percent}%.", percent=number(100 * most, 1)))
         warnings = []
         if g.serial != s.serial:
             warnings.append(tr("This geometry was calibrated with another detector: the activities are not reliable."))
         apart = [label_name(source) for source, a in self.results.items() if a and not a.consistent]
         if apart:
-            warnings.append(tr("The lines of {sources} do not agree with each other. The sample may absorb more than the known "
+            warnings.append(tr("The lines of {sources} do not agree with each other. The sample may absorb more than the reference "
                                "source, not be in equilibrium, or have something else.", sources=", ".join(apart)))
         if len({*self.results, *s.labels}) > 1:
             hidden = [label_name(source) for source, a in self.results.items() if a is None]
             if hidden:
-                warnings.append(tr("The lines of the other sources hide those of {sources}.", sources=", ".join(hidden)))
+                warnings.append(tr("Interference: the lines of the other radionuclides overlap those of {sources}.", sources=", ".join(hidden)))
         others = [label_name(label) for label in s.labels if label not in act.SOURCES]
         if others:
             warnings.append(tr("Without a line to measure its activity: {sources}.", sources=", ".join(others)))
@@ -414,7 +431,7 @@ class ActivityPage(QWidget):
         for row, (source, a) in enumerate(self.results.items()):
             per_kg = "–"
             if a is None:
-                shown = tr("hidden") if len({*self.results, *self.sample.labels}) > 1 else "–"
+                shown = tr("interference") if len({*self.results, *self.sample.labels}) > 1 else "–"
             elif a.value is None:
                 shown = f"< {amount(a.limit)}"
                 per_kg = f"< {amount(1000 * a.limit / grams)}" if grams else "–"

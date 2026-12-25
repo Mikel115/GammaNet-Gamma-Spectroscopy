@@ -45,6 +45,30 @@ def lines(source, bq, **kw):
     return act.measure(source, act.SOURCES[source].lines, *measured({source: bq}, **kw))
 
 
+class Summing(unittest.TestCase):
+    def test_loss_grows_with_the_efficiency(self):
+        near, far = (act.summing_loss("Eu-152", 1408.0, e, 0) for e in (0.0028, 0.00028))
+        self.assertAlmostEqual(near, 0.169)
+        self.assertAlmostEqual(far, 0.0169)
+        self.assertEqual(act.summing_loss("Cs-137", 661.7, 0.1, 0), 0.0)    # a single photon
+        self.assertEqual(act.summing_loss("Eu-152", 1408.0, 1.0, 1), act.MAX_SUMMING)
+
+    def test_every_line_of_the_table_is_measured(self):
+        for source, crystals in act.SUMMING.items():
+            for table in crystals:
+                self.assertLessEqual(set(table), {line[0] for line in act.SOURCES[source].lines}, source)
+
+    def test_calibration_and_activity_undo_the_same_loss(self):
+        energy, bq, efficiency = 1274.5, 1000.0, 0.0031
+        seen = efficiency * (1 - act.summing_loss("Na-22", energy, efficiency, 0))
+        line = act.Line(energy, 0.9994, 0.05, bq * 0.9994 * seen, 0.01, 0.01, 1.0)
+        geometry = act.Geometry("jar", "RC-110-1", act.calibrate("Na-22", bq, 0.02, [line], crystal=0))
+        self.assertAlmostEqual(geometry.points[0].efficiency, efficiency, delta=1e-6)
+        result = act.activity("Na-22", geometry, [line])
+        self.assertAlmostEqual(result.value, bq, delta=0.01 * bq)
+        self.assertAlmostEqual(result.summing, 0.067, delta=0.002)
+
+
 class Calculation(unittest.TestCase):
     def geometry(self, source="K-40", bq=3000.0):
         return act.Geometry("jar", SERIAL, act.calibrate(source, bq, 0.02, lines(source, bq)))
@@ -151,10 +175,10 @@ class Page(RegionsCase):
     def test_what_it_needs(self):
         self.assertIn("No spectrum", self.act.empty.title.text())
         self.open({RA: 900}, background=False)
-        self.assertIn("background", self.act.empty.title.text())
+        self.assertIn("Background", self.act.empty.title.text())
         self.open({RA: 900})
         self.assertIs(self.window.pages.currentWidget(), self.act)
-        self.assertIn("known activity", self.act.empty.title.text())
+        self.assertIn("reference source", self.act.empty.title.text())
         self.assertFalse(self.act.btn_first.isHidden())
 
     def test_calibrate_and_measure(self):

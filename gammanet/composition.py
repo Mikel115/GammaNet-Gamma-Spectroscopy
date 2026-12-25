@@ -23,6 +23,7 @@ LEAST_EXCESS = 0.003       # of the counts: below, an excess is not worth a ment
 MIN_COUNTS = 1000          # in the range of the fit
 REPEATS = 24               # fits with other noise and other shapes, for the errors
 SIGMA_TO_FWHM = 2.354820045
+FAR_SIGMAS = 8.5           # beyond, nothing is left of a Gaussian in double precision
 # Resolution at 662 keV in %, shift in keV, gain, and bend in keV between the ends: usual value and how far it goes
 RESOLUTION = ((8.4, 0.6), (9.0, 1.2), (7.4, 0.6))    # of each crystal: CsI(Tl) of 14 and 10 mm, and GAGG
 CALIBRATION = ((0.0, 4.0), (0.0, 0.015), (0.0, 8.0))
@@ -119,7 +120,10 @@ class Shapes:
         x = edges / 3000.0
         true = edges * (1 + gain) + shift + bend * 4 * x * (1 - x)
         sigma = resolution / 100.0 * np.sqrt(661.7 * self.centres) / SIGMA_TO_FWHM
-        below = ndtr((true[None] - self.centres[:, None]) / sigma[:, None])
+        z = (true[None] - self.centres[:, None]) / sigma[:, None]
+        below = (z > 0).astype(float)
+        near = np.abs(z) < FAR_SIGMAS   # few of them, and ndtr is slow
+        below[near] = ndtr(z[near])
         return shapes @ np.diff(below, axis=1)
 
     def fit(self, energies, counts, labels, background=None, bg_scale=1.0, serial="", seed=0) -> Composition | None:
@@ -134,11 +138,15 @@ class Shapes:
             return None
         b = rebin(energies, background, edges) if background is not None else None
         if not serial and labels:   # any crystal: the one that explains it best
-            tries = [self._fit(edges, y, b, labels, bg_scale, crystal, seed) for crystal in range(len(RESOLUTION))]
-            return min(tries, key=lambda c: c.chi2)
-        return self._fit(edges, y, b, labels, bg_scale, CRYSTALS.get(serial.rsplit("-", 1)[0], 1), seed)
+            tries = [self._fit(edges, y, b, labels, bg_scale, crystal) for crystal in range(len(RESOLUTION))]
+            fitted, add_errors = min(tries, key=lambda found: found[0].chi2)
+        else:
+            fitted, add_errors = self._fit(edges, y, b, labels, bg_scale, CRYSTALS.get(serial.rsplit("-", 1)[0], 1))
+        add_errors(seed)
+        return fitted
 
-    def _fit(self, edges, y, b, labels, bg_scale, crystal, seed):
+    def _fit(self, edges, y, b, labels, bg_scale, crystal):
+        """(Composition without the errors of its parts, function that adds them): they take longer than the fit."""
         rows = [np.flatnonzero((self.names == label) & (self.crystals == crystal)) for label in labels]
         owner = np.repeat(np.arange(len(labels)), [len(r) for r in rows])
         shapes = self.shapes[np.concatenate(rows)] if len(rows) else np.zeros((0, len(self.centres)))
@@ -149,9 +157,9 @@ class Shapes:
         weight = 1.0 / np.sqrt(variance)
         priors = np.array([RESOLUTION[crystal], *CALIBRATION])
 
-        def solve(setting, y, use=slice(None)):
-            """(amount of each shape and of the background, weighted residuals, shapes)"""
-            columns = self.seen(shapes[use], edges, setting)
+        def solve(seen, y):
+            """(amount of each shape and of the background, weighted residuals, shapes). `seen`: the shapes in the device."""
+            columns = seen
             size = np.maximum(columns.sum(1), 1e-12) / y.sum()
             columns = columns / size[:, None]
             if b is not None:   # its amount is known: 1, with some error
@@ -174,27 +182,32 @@ class Shapes:
         setting = priors[:, 0].copy()
         if len(shapes):
             found = least_squares(
-                lambda z: np.append(solve(priors[:, 0] + z * priors[:, 1], y)[1], z), np.zeros(4),
+                lambda z: np.append(solve(self.seen(shapes, edges, priors[:, 0] + z * priors[:, 1]), y)[1], z), np.zeros(4),
                 bounds=(-3, 3), diff_step=0.05, max_nfev=12)
             setting = priors[:, 0] + found.x * priors[:, 1]
-        amounts, _, columns = solve(setting, y)
+        seen = self.seen(shapes, edges, setting)
+        amounts, _, columns = solve(seen, y)
         curves = amounts[:, None] * columns
-
-        rng, totals = np.random.default_rng(seed), []
-        for _ in range(REPEATS):
-            # Other shapes of each source: half of them. And other noise, around the fit
-            use = np.flatnonzero(rng.random(len(shapes)) < 0.5)
-            again, _, c = solve(setting, curves.sum(0) + rng.standard_normal(len(y)) / weight, use)
-            sums = again * c.sum(1)
-            own = np.bincount(owner[use], sums[:len(use)], len(labels)) if len(use) else np.zeros(len(labels))
-            totals.append(np.append(own, sums[-1] if b is not None else 0.0))
-        errors = np.sqrt(np.mean((np.array(totals) - np.append(
-            np.bincount(owner, curves[:len(shapes)].sum(1), len(labels)) if len(shapes) else np.zeros(len(labels)),
-            curves[-1].sum() if b is not None else 0.0)) ** 2, axis=0))
         parts = []
         for i, label in enumerate(labels):
             curve = curves[:len(shapes)][owner == i].sum(0)
-            parts.append(Part(label, float(curve.sum()), float(errors[i]), curve))
-        parts.sort(key=lambda part: -part.counts)
-        ground = Part("", float(curves[-1].sum()), float(errors[-1]), curves[-1]) if b is not None else None
-        return Composition(edges, y, 1.0 / weight, ground, parts, float(setting[0]))
+            parts.append(Part(label, float(curve.sum()), 0.0, curve))
+        ground = Part("", float(curves[-1].sum()), 0.0, curves[-1]) if b is not None else None
+
+        def add_errors(seed):
+            rng, totals = np.random.default_rng(seed), []
+            for _ in range(REPEATS):
+                # Other shapes of each source: half of them. And other noise, around the fit
+                use = np.flatnonzero(rng.random(len(shapes)) < 0.5)
+                again, _, c = solve(seen[use], curves.sum(0) + rng.standard_normal(len(y)) / weight)
+                sums = again * c.sum(1)
+                own = np.bincount(owner[use], sums[:len(use)], len(labels)) if len(use) else np.zeros(len(labels))
+                totals.append(np.append(own, sums[-1] if b is not None else 0.0))
+            errors = np.sqrt(np.mean((np.array(totals) - np.append(
+                np.bincount(owner, curves[:len(shapes)].sum(1), len(labels)) if len(shapes) else np.zeros(len(labels)),
+                curves[-1].sum() if b is not None else 0.0)) ** 2, axis=0))
+            for part, error in zip(parts + ([ground] if ground else []), [*errors[:len(parts)], errors[-1]]):
+                part.error = float(error)
+
+        largest_first = sorted(parts, key=lambda part: -part.counts)
+        return Composition(edges, y, 1.0 / weight, ground, largest_first, float(setting[0])), add_errors

@@ -72,35 +72,43 @@ def around(energy) -> Region:
     return Region(max(MIN_KEV, energy - half), energy + half)
 
 
-def find_regions(energies, counts, min_snr=3.5, scaled_bg=None, bg_scale=1.0) -> list[Region]:
-    """A region for each detected peak. Peaks that overlap share it, because they can only be fitted together."""
+def peak_energies(energies, counts, min_snr=3.5, scaled_bg=None, bg_scale=1.0) -> list[float]:
+    """Energies of the detected peaks. To fit several regions of a spectrum, find them once and pass them on."""
     peaks, _, _ = significant_peaks(energies, counts, min_snr, scaled_bg, bg_scale)
+    return [float(e) for e in energies[peaks]]
+
+
+def find_regions(energies, counts, min_snr=3.5, scaled_bg=None, bg_scale=1.0, peaks=None) -> list[Region]:
+    """A region for each detected peak. Peaks that overlap share it, because they can only be fitted together."""
+    if peaks is None:
+        peaks = peak_energies(energies, counts, min_snr, scaled_bg, bg_scale)
     regions, inside, last = [], 0, 0.0
-    for energy in energies[peaks]:
+    for energy in peaks:
         if energy < MIN_KEV:
             continue
-        new = around(float(energy))
+        new = around(energy)
         if regions and new.low < regions[-1].high and inside < MAX_PEAKS:
             regions[-1].high = max(regions[-1].high, new.high)
             inside += 1
         else:
             if regions and new.low < regions[-1].high:
-                regions[-1].high = new.low = (last + float(energy)) / 2
+                regions[-1].high = new.low = (last + energy) / 2
             regions.append(new)
             inside = 1
-        last = float(energy)
+        last = energy
     end = float(energies[-1])
     return [Region(r.low, min(r.high, end)) for r in regions]
 
 
-def fit_regions(regions, energies, counts, min_snr=3.5, scaled_bg=None, bg_scale=1.0, known=()) -> list[RegionFit]:
+def fit_regions(regions, energies, counts, min_snr=3.5, scaled_bg=None, bg_scale=1.0, known=(), peaks=None) -> list[RegionFit]:
     """
     `counts` is the raw spectrum and `scaled_bg` the background already multiplied by `bg_scale`, or None. `known`:
     energies where there has to be a peak too, even if it was not detected apart from its neighbours.
+    `peaks`: what peak_energies() gives, if it is known.
     """
-    found, _, _ = significant_peaks(energies, counts, min_snr, scaled_bg, bg_scale)
-    peaks = [float(e) for e in energies[found]]
-    peaks += [k for k in known if all(abs(k - p) > 0.6 * float(fwhm_kev(k)) for p in peaks)]
+    if peaks is None:
+        peaks = peak_energies(energies, counts, min_snr, scaled_bg, bg_scale)
+    peaks = peaks + [k for k in known if all(abs(k - p) > 0.6 * float(fwhm_kev(k)) for p in peaks)]
     return [_fit(r, energies, counts, sorted(peaks), scaled_bg, bg_scale) for r in regions]
 
 
@@ -149,6 +157,18 @@ def _fit(region, energies, counts, peaks, scaled_bg, bg_scale) -> RegionFit:
             return (sum(a * shape for a, shape in zip(p, shapes))
                     + sum(gaussian(center, fwhm, area) for center, fwhm, area, _ in expand(p)))
 
+        def slopes(_, *p):
+            """Derivatives of the model: without them, the fit has to try a small change of each parameter."""
+            columns = list(shapes)
+            for (center, fwhm, area, _), (_, free) in zip(expand(p), peaks):
+                unit = gaussian(center, fwhm, 1.0)
+                if free:
+                    sigma = fwhm / SIGMA_TO_FWHM
+                    u = (e - center) / sigma
+                    columns += [area * unit * u / sigma, area * unit * (u ** 2 - 1) / fwhm]
+                columns.append(unit)
+            return np.stack(columns, axis=1)
+
         start = [(left + right) / 2, (right - left) / 2, 0.0][:n]
         low, high = [-np.inf] * n, [np.inf] * n
         for center, free in peaks:
@@ -161,18 +181,40 @@ def _fit(region, energies, counts, peaks, scaled_bg, bg_scale) -> RegionFit:
             start.append(height * typical * 1.064)
             low.append(-np.inf)
             high.append(np.inf)
-        # The first time with the error of the data; then with that of the model, which is not biased with few counts
-        error = np.sqrt(np.maximum(raw, 1.0) + bg * bg_scale)
-        try:
+        first_error = np.sqrt(np.maximum(raw, 1.0) + bg * bg_scale)
+
+        def fit(start, scale):
+            """(parameters, their covariance, model, its error)"""
+            # The first time with the error of the data; then with that of the model, which is not biased with few counts
+            error = first_error
             for _ in range(3):
                 fitted, covariance = curve_fit(model, e, net, start, sigma=error, absolute_sigma=True, bounds=(low, high),
-                                               x_scale=np.maximum(np.abs(start), 1.0), max_nfev=400,
-                                               method="trf")
+                                               x_scale=scale, max_nfev=400, method="trf", jac=slopes)
                 start = np.clip(fitted, np.nextafter(low, np.inf), np.nextafter(high, -np.inf))
+                scale = np.maximum(np.abs(start), 1.0)
                 shown = model(e, *fitted)
                 error = np.sqrt(np.maximum(shown + bg, 1.0) + bg * bg_scale)
+            return fitted, covariance, shown, error
+
+        def nearer(start):
+            """(start, scale) with the best heights and continuum for its positions and widths."""
+            linear = [*range(n), *(i for *_, i in expand(start))]
+            start = np.array(start)
+            start[linear] = 1.0
+            columns = slopes(e, *start)[:, linear] / first_error[:, None]
+            size = np.linalg.norm(columns, axis=0)
+            start[linear] = np.linalg.lstsq(columns / size, net / first_error, rcond=None)[0] / size
+            scale = np.maximum(np.abs(start), 1.0)
+            scale[linear] = np.maximum(np.abs(start[linear]), 1.0 / size)
+            return start, scale
+
+        try:
+            try:
+                fitted, covariance, shown, error = fit(start, np.maximum(np.abs(start), 1.0))
+            except RuntimeError:   # too slow
+                fitted, covariance, shown, error = fit(*nearer(start))
         except (RuntimeError, ValueError):  # it does not converge
-            return RegionFit(region, [], e, net, error)
+            return RegionFit(region, [], e, net, first_error)
         if not np.all(np.isfinite(covariance)):
             return RegionFit(region, [], e, net, error)
         errors = np.sqrt(np.diag(covariance))
@@ -200,7 +242,7 @@ def write_csv(path, rows, live_time_s):
     """`rows`: (RegionFit, FittedPeak, line) for each peak; `line` is the isotope with its energy, or empty."""
     with open(path, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        writer.writerow(["Low (keV)", "High (keV)", "Line", "Center (keV)", "Center error", "FWHM (keV)", "FWHM error",
+        writer.writerow(["Low (keV)", "High (keV)", "Line", "Centroid (keV)", "Center error", "FWHM (keV)", "FWHM error",
                          "Resolution (%)", "Net area", "Area error", "Net cps", "Detection limit (counts)", "Detected",
                          "Chi2/dof"])
         for fit, p, line in rows:

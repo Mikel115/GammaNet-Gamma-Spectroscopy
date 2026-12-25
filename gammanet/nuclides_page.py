@@ -7,15 +7,13 @@ from PySide6.QtCore import QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
-from gammanet import nuclides as nuc
+from gammanet import nuclides as nuc, theme
 from gammanet.i18n import Texts, label_name, number, tr
 from gammanet.isotopes import DECAY_CHAINS
 from gammanet.plots import faded, graph_plot
-from gammanet.theme import C_ACCENT, C_BACKGROUND, C_PEAK, C_TEXT, C_TEXT_DIM, S_OK
 from gammanet.widgets import dim_label, make_table, set_row
 
 LIVE_MS = 2000           # between two calculations of a measurement
-COLORS = {nuc.SEEN: S_OK[2], nuc.MISSING: C_PEAK}
 
 
 def half_life(seconds):
@@ -26,6 +24,11 @@ def half_life(seconds):
     if value >= 1e6:
         return tr("{n} million years", n=number(value / 1e6))
     return f"{number(value, 0 if value >= 1000 else 1 if value >= 10 else 2)} {tr(unit)}"
+
+
+def state_names():
+    return {nuc.SEEN: tr("Detected"), nuc.MISSING: tr("Absent"), nuc.WEAK: tr("Below the detection limit"),
+            nuc.SHARED: tr("Excess: another radionuclide"), nuc.UNCLEAR: tr("Interference")}
 
 
 class NuclidesPage(QWidget):
@@ -55,19 +58,20 @@ class NuclidesPage(QWidget):
         header.addStretch()
         header.addWidget(self.chk_log)
         left.addLayout(header)
-        self.plot = graph_plot()
+        self.plot = graph_plot(self.texts)
         self.plot.hideButtons()
         self.plot.setLimits(xMin=0, xMax=3000, minXRange=50)
         self.plot.setXRange(0, 1500, padding=0)
-        self.bg_curve = self.plot.plot(pen=pg.mkPen(C_BACKGROUND, width=1.2), brush=pg.mkBrush(faded(C_BACKGROUND, 50)))
-        self.curve = self.plot.plot(pen=pg.mkPen(C_ACCENT, width=1.5))
-        self.texts.bind(lambda text: self.plot.setLabel("left", text, color=C_TEXT_DIM), "Counts")
-        self.texts.bind(lambda text: self.plot.setLabel("bottom", text, color=C_TEXT_DIM), "Energy (keV)")
+        self.bg_curve = self.plot.plot()
+        self.curve = self.plot.plot()
+        self.texts.paint(self._paint)
+        self.texts.bind(lambda text: self.plot.setLabel("left", text, color=theme.C_TEXT_DIM), "Counts")
+        self.texts.bind(lambda text: self.plot.setLabel("bottom", text, color=theme.C_TEXT_DIM), "Energy (keV)")
         self.plot.scene().sigMouseClicked.connect(self._on_click)
         self.plot.getViewBox().sigRangeChanged.connect(self._place_labels)
         left.addWidget(self.plot, stretch=1)
         left.addWidget(self.texts.label(dim_label(), "Click on a peak to find what it can be. The height of each line is its intensity."))
-        panel = self.texts.label(QLabel(), "Its lines in the spectrum")
+        panel = self.texts.label(QLabel(), "Gamma lines in the spectrum")
         panel.setObjectName("panelTitle")
         left.addWidget(panel)
         self.lines_table = make_table(
@@ -86,7 +90,7 @@ class NuclidesPage(QWidget):
         panel.setObjectName("panelTitle")
         side.addWidget(panel)
         self.search = QLineEdit(clearButtonEnabled=True)
-        self.texts.bind(self.search.setPlaceholderText, "Energy in keV, or an isotope")
+        self.texts.bind(self.search.setPlaceholderText, "Energy (keV) or radionuclide")
         self.search.textChanged.connect(self._search)
         side.addWidget(self.search)
         self.table = make_table((("Isotope", 0), ("Line (keV)", 100), ("Intensity", 100)), self.texts)
@@ -100,7 +104,7 @@ class NuclidesPage(QWidget):
         self.decay_row = QWidget()
         row = QHBoxLayout(self.decay_row)
         row.setContentsMargins(0, 0, 0, 0)
-        row.addWidget(self.texts.label(QLabel(), "After this time:"))
+        row.addWidget(self.texts.label(QLabel(), "Decay after"))
         self.spin_time = QDoubleSpinBox(decimals=1, minimum=0.0, maximum=1e6, value=1.0)
         self.cmb_unit = QComboBox()
         for unit, size in (("hours", nuc.HOUR), ("days", nuc.DAY), ("years", nuc.YEAR)):
@@ -124,6 +128,11 @@ class NuclidesPage(QWidget):
         layout.addLayout(left, stretch=1)
         layout.addWidget(right)
         self._search()
+
+    def _paint(self):
+        self.bg_curve.setPen(pg.mkPen(theme.C_BACKGROUND, width=1.2))
+        self.bg_curve.setBrush(pg.mkBrush(faded(theme.C_BACKGROUND, 50)))
+        self.curve.setPen(pg.mkPen(theme.C_ACCENT, width=1.5))
 
     # --- Data ---
     def show_sample(self, sample):
@@ -178,13 +187,12 @@ class NuclidesPage(QWidget):
         state = "" if not wanted else "high" if seen == wanted and seen > 1 else "low" if seen <= wanted / 2 else "medium"
         self.lbl_title.setText(label_name(self.isotope))
         self.lbl_state.setVisible(bool(state))
-        self.lbl_state.setText(tr("{n} of the {total} lines that should be seen", n=seen, total=wanted))
+        self.lbl_state.setText(tr("{n} of the {total} detectable lines", n=seen, total=wanted))
         if self.lbl_state.property("state") != state:
             self.lbl_state.setProperty("state", state)
             self.lbl_state.style().unpolish(self.lbl_state)
             self.lbl_state.style().polish(self.lbl_state)
-        names = {nuc.SEEN: tr("Seen"), nuc.MISSING: tr("Missing"), nuc.WEAK: tr("Too weak to be sure"),
-                 nuc.SHARED: tr("Of another source"), nuc.UNCLEAR: tr("Hidden by its neighbours")}
+        names = state_names()
         lines = self.lines or [nuc.Evidence(e, i, 0, 0, 0, 0, "") for e, i in sorted(nuc.LINES[self.isotope]) if i >= nuc.MIN_INTENSITY]
         self.lines_table.setRowCount(len(lines))
         for row, line in enumerate(lines):
@@ -193,8 +201,9 @@ class NuclidesPage(QWidget):
             set_row(self.lines_table, row, (
                 number(line.energy, 1), f"{number(100 * line.intensity)}%", measured,
                 number(line.expected) if line.expected > 0 else "–", names.get(line.state, "–")))
-            if line.state in COLORS:
-                self.lines_table.item(row, 4).setForeground(QColor(COLORS[line.state]))
+            color = {nuc.SEEN: theme.S_OK[2], nuc.MISSING: theme.C_PEAK}.get(line.state)
+            if color:
+                self.lines_table.item(row, 4).setForeground(QColor(color))
         self._show_facts()
 
     def _draw_plot(self):
@@ -219,8 +228,8 @@ class NuclidesPage(QWidget):
             if intensity < nuc.MIN_INTENSITY:
                 continue
             height = low + (high - low) * (0.12 + 0.78 * min(intensity, 1.0))
-            bar = pg.PlotCurveItem([energy, energy], [low, height], pen=pg.mkPen(C_PEAK, width=2))
-            text = pg.TextItem(number(energy), color=C_TEXT, anchor=(0.5, 1))
+            bar = pg.PlotCurveItem([energy, energy], [low, height], pen=pg.mkPen(theme.C_PEAK, width=2))
+            text = pg.TextItem(number(energy), color=theme.C_TEXT, anchor=(0.5, 1))
             text.setPos(energy, height)
             for item in (bar, text):
                 self.plot.addItem(item, ignoreBounds=True)

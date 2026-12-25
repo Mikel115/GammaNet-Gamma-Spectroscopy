@@ -6,6 +6,8 @@ from PySide6.QtWidgets import QFrame, QPushButton, QScrollArea, QStyle, QVBoxLay
 
 # Strokes on a 24x24 grid
 ICONS = {
+    "ratios": '<circle cx="7.5" cy="7.5" r="3.5"/><circle cx="16.5" cy="16.5" r="3.5"/><path d="M18.5 5.5l-13 13"/>',
+    "summary": '<rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M8 16v-3M12 16V8M16 16v-5"/>',
     "menu": '<path d="M4 6h16M4 12h16M4 18h16"/>',
     "spectrum": '<path d="M4 4v16h16"/><path d="M7 16.5c2.5 0 2.5-9.5 4.5-9.5s2 9.5 4 9.5c1.5 0 1.5-4 2.5-4s1 4 2 4"/>',
     "regions": '<path d="M4 4v16h16"/><path d="M8 4v12M17 4v12" stroke-dasharray="2 2.4"/><path d="M9 16c2 0 2-8 3.5-8s1.5 8 3.5 8"/>',
@@ -13,6 +15,7 @@ ICONS = {
     "activity": '<circle cx="12" cy="12" r="1.5"/><ellipse cx="12" cy="12" rx="9" ry="3.8" transform="rotate(45 12 12)"/>'
                 '<ellipse cx="12" cy="12" rx="9" ry="3.8" transform="rotate(-45 12 12)"/>',
     "nuclides": '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M9 16v-7l6 7V9"/>',
+    "shield": '<path d="M12 3.5l7.5 2.8v5.2c0 4.5-3 7.6-7.5 9.5-4.5-1.9-7.5-5-7.5-9.5V6.3z"/><path d="M12 8v5M9.5 10.5h5"/>',
     "batch": '<path d="M8 3.5h8.5l3.5 3.5v10H8zM16 3.5V7h4"/><path d="M8 7H4v13.5h12V17"/>',
     "quality": '<path d="M4 4v16h16"/><path d="M7 8h12M7 16h12" stroke-dasharray="2 2.4"/><path d="M7 13l3-2 3 2.5 3-3.5 3 2"/>',
     "rate": '<path d="M4 4v16h16"/><path d="M7 14l3-4 3 3 3-6 3 3"/>',
