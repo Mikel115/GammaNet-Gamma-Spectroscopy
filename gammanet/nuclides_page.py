@@ -28,6 +28,11 @@ def half_life(seconds):
     return f"{number(value, 0 if value >= 1000 else 1 if value >= 10 else 2)} {tr(unit)}"
 
 
+def state_names():
+    return {nuc.SEEN: tr("Seen"), nuc.MISSING: tr("Missing"), nuc.WEAK: tr("Too weak to be sure"),
+            nuc.SHARED: tr("Of another source"), nuc.UNCLEAR: tr("Hidden by its neighbours")}
+
+
 class NuclidesPage(QWidget):
     def __init__(self):
         super().__init__()
@@ -183,8 +188,7 @@ class NuclidesPage(QWidget):
             self.lbl_state.setProperty("state", state)
             self.lbl_state.style().unpolish(self.lbl_state)
             self.lbl_state.style().polish(self.lbl_state)
-        names = {nuc.SEEN: tr("Seen"), nuc.MISSING: tr("Missing"), nuc.WEAK: tr("Too weak to be sure"),
-                 nuc.SHARED: tr("Of another source"), nuc.UNCLEAR: tr("Hidden by its neighbours")}
+        names = state_names()
         lines = self.lines or [nuc.Evidence(e, i, 0, 0, 0, 0, "") for e, i in sorted(nuc.LINES[self.isotope]) if i >= nuc.MIN_INTENSITY]
         self.lines_table.setRowCount(len(lines))
         for row, line in enumerate(lines):
