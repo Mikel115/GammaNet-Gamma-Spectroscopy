@@ -28,6 +28,7 @@ GammaNet is a desktop application that reads the gamma spectrum of a Radiacode o
 - Gives the most likely sources according to the neural network, which distinguishes 35 classes: single isotopes, natural series (Th-232, U-238, Ra-226), purified uranium, fission or activation mixtures, positron emitters, pure beta emitters, and gamma sources that are none of the others.
 - Detects peaks and compares them with 205 gamma and X-ray lines from 53 labels (isotopes and artefacts).
 - Fits the peaks of the regions you choose, with their residuals, resolution, net area and detection limit.
+- Makes a PDF report of the measurement, with the spectrum, the table of peaks and their fits.
 - Remembers your own background for each Radiacode and subtracts it, scaled by time. It can be measured in the app or loaded from a file.
 - Recalibrates the energy with Th-232, Ra-226, K-40, Cs-137, Co-60, Eu-152 or Na-22 sources.
 - Tells you when there is a new version and, on Windows, installs it.
@@ -123,6 +124,7 @@ The table of detected peaks gives the net area of each one with its statistical 
 - **Add region** and a click on the spectrum measure at that energy. If there is no peak, the area is measured there with the typical width and the table gives the detection limit (Currie, 95%): the smallest area that would be detected 95% of the times. It also works beside a stronger peak, for example to look for Cs-137 next to the 609 keV line of Bi-214.
 - **Find automatically** goes back to the detected peaks. If you change the regions, they stay when you open another spectrum, so you can compare the same ones.
 - **Save as .csv** keeps the table.
+- **PDF report…** makes a report with the result, the data of the measurement, the spectrum, the table and the fit of each region. You can give it a title and notes. The serial number of your Radiacode is only written if you ask for it.
 
 If your background is being subtracted, it is subtracted from the areas too, with its error. χ²/ν tells how good the fit is: around 1 is good, and above 2 the peak has another shape or hides more peaks, so its errors are larger than those shown. This is usual below 100 keV and in the thorium series. The area is not an activity.
 
@@ -266,6 +268,7 @@ The main files in `gammanet/`:
 | `model/` | Trained network, and the spectrum of the simulation mode |
 | `verdict.py` | Verdict: joins the network and the peaks |
 | `regions.py`, `regions_page.py` | Fit of the peaks in the regions of interest and their page |
+| `report.py` | PDF report |
 | `theme.py` | Colours of the interface |
 | `spectra.py` | Reading and writing of spectrum files |
 | `spectrogram.py`, `spectrogram_page.py` | Spectrogram and its page |

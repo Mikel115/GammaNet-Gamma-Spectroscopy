@@ -18,7 +18,7 @@ from gammanet.spectra import Spectrum  # noqa: E402
 from test_regions import E, spectrum  # noqa: E402
 
 
-class Page(unittest.TestCase):
+class RegionsCase(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()  # the user's settings.json is neither read nor changed
         self.addCleanup(folder.cleanup)
@@ -40,6 +40,8 @@ class Page(unittest.TestCase):
     def lines(self):
         return [self.page.table.item(r, 1).text() for r in range(self.page.table.rowCount())]
 
+
+class Page(RegionsCase):
     def test_a_region_for_each_peak_while_the_user_changes_none(self):
         self.window.btn_regions.click()
         self.assertIsNone(self.page.analysis)
