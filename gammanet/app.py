@@ -31,7 +31,7 @@ from PySide6.QtGui import (
 from PySide6.QtSvg import QSvgRenderer
 import pyqtgraph as pg
 
-from gammanet import alarm_sound, updater
+from gammanet import alarm_sound, nuclides, updater
 from gammanet.about import APP_VERSION, DONATE_URL, FEEDBACK_URL, SPECTRUM_URL, AboutDialog, open_page
 from gammanet.background import (
     MAX_AGE_DAYS, MIN_BACKGROUND_S, Background, beta_excess, config_dir, delete_background, load_background,
@@ -42,6 +42,7 @@ from gammanet.activity_page import ActivityPage
 from gammanet.batch_page import BatchPage
 from gammanet.nuclides_page import NuclidesPage
 from gammanet.quality_page import QualityPage
+from gammanet.dose_page import DosePage
 from gammanet.composition_page import CompositionPage, Sample
 from gammanet.i18n import LANGUAGES, Texts, label_name, number, set_language, tr
 from gammanet.isotopes import identify_peak, score_isotopes
@@ -952,6 +953,7 @@ class GammaSpecApp(QMainWindow):
         self.composition_page.retranslate()
         self.activity_page.retranslate()
         self.nuclides_page.retranslate()
+        self.dose_page.retranslate()
         self.quality_page.retranslate()
         self.batch_page.retranslate()
         self.rate_page.retranslate()
@@ -1423,6 +1425,7 @@ class GammaSpecApp(QMainWindow):
         self._build_composition_page()
         self._build_activity_page()
         self._build_nuclides_page()
+        self._build_dose_page()
         self._build_batch_page()
         self._build_quality_page()
         self.spectrum_pages = (self.regions_page, self.composition_page, self.activity_page, self.nuclides_page, self.quality_page)
@@ -1725,6 +1728,11 @@ class GammaSpecApp(QMainWindow):
         self._add_function(self.btn_nuclides, self.nuclides_page, (
             (self.texts.label(QLabel(), "Nuclides"), (self.btn_nuclides_open,)),
         ))
+
+    def _build_dose_page(self):
+        self.dose_page = DosePage()
+        self.btn_dose = self.texts.label(self._side_button("shield", leaves_settings=False), "Shielding and dose")
+        self._add_function(self.btn_dose, self.dose_page, ())
 
     def _build_batch_page(self):
         self.batch_page = BatchPage(lambda: (self.network, self.settings["min_snr"], self.activity_page.geometry))
@@ -2957,6 +2965,9 @@ class GammaSpecApp(QMainWindow):
         """Give the spectrum on screen to the page of analysis that is in use, if there is one."""
         if self.current_function is self.regions_page:
             self._update_regions()
+        elif self.current_function is self.dose_page:   # with the becquerels of the page of the activity
+            self.activity_page.show_sample(self._sample())
+            self.dose_page.show_activities({source: a.value for source, a in self.activity_page.results.items() if a and a.value})
         elif self.current_function in self.spectrum_pages:
             self.current_function.show_sample(self._sample())
 
@@ -3081,6 +3092,8 @@ class GammaSpecApp(QMainWindow):
         report.title = dialog.title.text().strip() or report.title
         report.notes = dialog.notes.toPlainText().strip()
         report.include_fits = dialog.chk_fits.isChecked()
+        if not dialog.chk_analysis.isChecked():
+            report.composition, report.activities, report.evidence = None, {}, []
         if not dialog.chk_serial.isChecked():
             report.serial = ""
         path, _ = QFileDialog.getSaveFileName(
@@ -3115,7 +3128,22 @@ class GammaSpecApp(QMainWindow):
              tr("Of the Radiacode") if self.custom_cal_coeffs is None else tr("With a source, in GammaNet")),
         ]
         name = self.opened_file or (a.title if self._identified else tr("Gamma spectrum"))
-        return Report(a, list(self.regions_page.fits), self.lbl_reasons.text(), facts, serial or "", name)
+        report = Report(a, list(self.regions_page.fits), self.lbl_reasons.text(), facts, serial or "", name)
+        # What the other pages of analysis say of the same spectrum
+        sample = self._sample()
+        for page in (self.composition_page, self.activity_page):
+            page.show_sample(sample)
+            page.refresh()
+        report.composition = self.composition_page.result
+        if self.activity_page.results:
+            report.activities, report.geometry = dict(self.activity_page.results), self.activity_page.geometry.name
+            report.grams = self.activity_page.spin_mass.value()
+        for label in self._identified:
+            for isotope in nuclides.OF_CLASS.get(label, (label,)):
+                lines = nuclides.evidence(isotope, *sample.spectrum()) if isotope in nuclides.LINES else []
+                if lines:
+                    report.evidence.append((isotope, lines))
+        return report
 
     # --- Verdict ---
     def _show_verdict(self, verdict, excess=None):

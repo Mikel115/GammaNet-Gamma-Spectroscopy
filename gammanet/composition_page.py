@@ -37,6 +37,10 @@ class Sample:
     live: bool                       # it is still being measured
     measured_at: float | None = None
 
+    def spectrum(self):
+        """Arguments of nuclides.evidence()."""
+        return self.serial, self.energies, self.counts, self.background, self.bg_scale
+
 
 class ShareBar(QWidget):
     """One bar divided like the spectrum."""

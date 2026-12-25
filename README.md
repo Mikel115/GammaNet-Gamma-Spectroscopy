@@ -32,7 +32,8 @@ GammaNet is a desktop application that reads the gamma spectrum of a Radiacode o
 - Detects peaks and compares them with 205 gamma and X-ray lines from 53 labels (isotopes and artefacts).
 - Fits the peaks of the regions you choose, with their residuals, resolution, net area and detection limit.
 - Splits the whole spectrum into your background and each source, and shows what they do not explain.
-- Makes a PDF report of the measurement, with the spectrum, the table of peaks and their fits.
+- Calculates the dose rate near a source, and how much of it each shield takes off.
+- Makes a PDF report of the measurement, with the spectrum, the activity, the composition, the lines of each isotope, the table of peaks and their fits.
 - Remembers your own background for each Radiacode and subtracts it, scaled by time. It can be measured in the app or loaded from a file.
 - Recalibrates the energy with Th-232, Ra-226, K-40, Cs-137, Co-60, Eu-152 or Na-22 sources.
 - Tells you when there is a new version and, on Windows, installs it.
@@ -92,7 +93,7 @@ python main.py
 
 ### Side bar
 
-The button with three lines, in the top left corner, shows and hides the side bar (also Ctrl+B). At the top are the functions of the app: **Gamma spectrum**, [**Regions**](#regions-of-interest), [**Composition**](#composition), [**Activity**](#activity), [**Nuclides**](#nuclides), [**Batch analysis**](#batch-analysis), [**Quality control**](#quality-control), [**Time plot**](#time-plot-and-alarm) and [**Spectrogram**](#spectrogram). Below them are the options of the one in use, and at the bottom the settings and the help. The app remembers whether you left it open.
+The button with three lines, in the top left corner, shows and hides the side bar (also Ctrl+B). At the top are the functions of the app: **Gamma spectrum**, [**Regions**](#regions-of-interest), [**Composition**](#composition), [**Activity**](#activity), [**Nuclides**](#nuclides), [**Shielding and dose**](#shielding-and-dose), [**Batch analysis**](#batch-analysis), [**Quality control**](#quality-control), [**Time plot**](#time-plot-and-alarm) and [**Spectrogram**](#spectrogram). Below them are the options of the one in use, and at the bottom the settings and the help. The app remembers whether you left it open.
 
 ### Verdict
 
@@ -128,7 +129,7 @@ The table of detected peaks gives the net area of each one with its statistical 
 - **Add region** and a click on the spectrum measure at that energy. If there is no peak, the area is measured there with the typical width and the table gives the detection limit (Currie, 95%): the smallest area that would be detected 95% of the times. It also works beside a stronger peak, for example to look for Cs-137 next to the 609 keV line of Bi-214.
 - **Find automatically** goes back to the detected peaks. If you change the regions, they stay when you open another spectrum, so you can compare the same ones.
 - **Save as .csv** keeps the table.
-- **PDF report…** makes a report with the result, the data of the measurement, the spectrum, the table and the fit of each region. You can give it a title and notes. The serial number of your Radiacode is only written if you ask for it.
+- **PDF report…** makes a report with the result, the data of the measurement, the spectrum, the table and the fit of each region. It also has what the other pages say of the same spectrum, if they can say it: the [composition](#composition), the [activity](#activity) in the geometry in use, and which [lines](#nuclides) of each isotope of the result are there. You can leave parts out, and give it a title and notes. The serial number of your Radiacode is only written if you ask for it.
 
 If your background is being subtracted, it is subtracted from the areas too, with its error. χ²/ν tells how good the fit is: around 1 is good, and above 2 the peak has another shape or hides more peaks, so its errors are larger than those shown. This is usual below 100 keV and in the thorium series. The area is not an activity.
 
@@ -172,6 +173,19 @@ The method was checked with simulated sources: calibrating with one and measurin
 The library of the app, with about 50 isotopes and 200 lines. Search by energy or by name, or click on a peak of the spectrum to find what it can be. For the isotope chosen, the page draws its lines and says which ones are in the spectrum, how many counts were expected in each and which ones are **missing**. One line that matches is not enough: an isotope whose other lines are missing is probably not there. It also shows the half-life, where the isotope is usually found and how much is left after some time.
 
 The expected counts come from the simulation of the crystal, without a shield: with one, the lines of low energy may be missing even if the isotope is there.
+
+### Shielding and dose
+
+![Dose rate of Cs-137 behind lead, and the thickness needed with each material](docs/dose.png)
+
+Dose rate of the gamma and X-rays of a source at a distance, with a shield or without it. Choose the source, its activity, the distance, the material and the thickness; if the activity of the spectrum on screen has been measured, a button uses it. The table compares nine materials: how much of each takes off half of the dose, leaves a tenth, or brings it down to the target that you write, and what a square metre of that wall weighs.
+
+- The dose is the ambient dose equivalent H*(10), the quantity that dose meters show, with the coefficients of ICRP 74. The natural dose rate is not added.
+- The photons that scatter in the shield and still get out are counted, and so are the X-rays that lead and tungsten give. They come from a Geant4 simulation with the source in the middle of a ball of the material. A wide wall also sends back what scatters in the air and the floor, which is not counted.
+- Without a shield, Cs-137, Co-60, I-131 and Tc-99m agree within 4% with the published dose rate constants, and the thicknesses of lead for Cs-137 within 5% with those of the usual buildup factors. It has not been compared with a measurement.
+- Betas and neutrons are not counted. A bare beta source can give a much larger dose to the skin next to it.
+
+It is an estimate to learn and to compare, not to decide how to protect somebody.
 
 ### Batch analysis
 
@@ -326,12 +340,13 @@ The main files in `gammanet/`:
 | `isotopes.py` | Line library and identification rules |
 | `network.py` | Runs the neural network with NumPy |
 | `calibration.py`, `calibration_dialog.py` | Energy calibration with known sources |
-| `model/` | Trained network, the shapes of the sources, and the spectrum of the simulation mode |
+| `model/` | Trained network, the shapes of the sources, what gets through each shield, and the spectrum of the simulation mode |
 | `verdict.py` | Verdict: joins the network and the peaks |
 | `regions.py`, `regions_page.py` | Fit of the peaks in the regions of interest and their page |
 | `composition.py`, `composition_page.py` | Composition of the spectrum and its page |
 | `activity.py`, `activity_page.py` | Activity of the sources, calibration of the efficiency, and their page |
 | `nuclides.py`, `nuclides_page.py` | Library of isotopes, evidence of each one in the spectrum, and their page |
+| `dose.py`, `dose_page.py` | Dose rate of a source behind a shield, and its page |
 | `batch.py`, `batch_page.py` | Analysis of many files, sum of spectra, and their page |
 | `quality.py`, `quality_page.py` | Control charts of a check source, and their page |
 | `widgets.py` | Tables and empty pages that several pages share |

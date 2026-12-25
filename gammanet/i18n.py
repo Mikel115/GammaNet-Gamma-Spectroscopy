@@ -498,8 +498,9 @@ ES = {
     "Isotope identification from gamma spectra.": "Identificación de isótopos a partir de espectros gamma.",
     "© 2026 {author}. Free for noncommercial use under the PolyForm Strict License 1.0.0.":
         "© 2026 {author}. Gratis para uso no comercial con la licencia PolyForm Strict 1.0.0.",
-    "Unofficial project, not affiliated with or endorsed by Radiacode. “Radiacode” is a trademark of its owner.":
+    "Unofficial project, not affiliated with or endorsed by Radiacode. It complements the official apps and does not replace them. “Radiacode” is a trademark of its owner.":
         "Proyecto no oficial, sin relación con Radiacode ni respaldado por Radiacode. "
+        "Complementa a las apps oficiales y no las sustituye. "
         "«Radiacode» es una marca de su propietario.",
     "Close": "Cerrar",
     "Send feedback": "Enviar sugerencias",
@@ -718,6 +719,52 @@ ES = {
     "h": "h",
     "min": "min",
     "Resolution (%)": "Resolución (%)",
+    "Include the composition, the activity and the lines of each isotope": "Incluir la composición, la actividad y las líneas de cada isótopo",
+    "Lines (keV)": "Líneas (keV)",
+    "Geometry: {name}.": "Geometría: {name}.",
+    "Weight of the sample: {grams} g.": "Peso de la muestra: {grams} g.",
+    "The error is one standard deviation. It is an estimate, not the result of a certified laboratory.":
+        "El error es una desviación típica. Es una estimación, no el resultado de un laboratorio acreditado.",
+    "These parts explain {percent}% of the counts.": "Estas partes explican el {percent} % de las cuentas.",
+    "There are counts left over near {places}.": "Sobran cuentas cerca de {places}.",
+    "The shares are of the counts, from 45 keV up. They are not activities.":
+        "Las proporciones son de las cuentas, desde 45 keV. No son actividades.",
+    "Lines of the isotopes of the result": "Líneas de los isótopos del resultado",
+    "The expected counts come from the simulation of the detector, without a shield, and from the main line of each isotope.":
+        "Las cuentas esperadas salen de la simulación del detector, sin blindaje, y de la línea principal de cada isótopo.",
+    "Shielding and dose": "Blindajes y dosis",
+    "Dose rate": "Tasa de dosis",
+    "Lead": "Plomo", "Tungsten": "Wolframio", "Steel": "Acero", "Copper": "Cobre", "Aluminium": "Aluminio",
+    "Concrete": "Hormigón", "Glass": "Vidrio", "Acrylic": "Metacrilato", "Water": "Agua",
+    "Dose rate (µSv/h)": "Tasa de dosis (µSv/h)",
+    "What each material takes off": "Lo que quita cada material",
+    "Material": "Material",
+    "Takes off half": "Quita la mitad",
+    "Leaves a tenth": "Deja una décima",
+    "For the target": "Para el objetivo",
+    "Weight of a wall": "Peso de la pared",
+    "Source and shield": "Fuente y blindaje",
+    "Distance": "Distancia",
+    "Thickness": "Espesor",
+    "Target": "Objetivo",
+    "Use the activity of the spectrum": "Usar la actividad del espectro",
+    "Without the shield": "Sin el blindaje",
+    "Gets through": "Pasa",
+    "Compared with the natural one": "Comparada con la natural",
+    "Time to get 1 mSv": "Tiempo hasta 1 mSv",
+    "The shield does not fit: it is thicker than the distance.": "El blindaje no cabe: es más grueso que la distancia.",
+    "It is the dose of the gamma and X-rays of a small source, H*(10), without the natural one. The shield is around the "
+    "source. Betas are not counted: next to the skin, a bare source can give much more. 1 mSv is the yearly limit "
+    "for the public. It is an estimate to learn and to compare, not to decide how to protect somebody.":
+        "Es la dosis de los rayos gamma y X de una fuente pequeña, H*(10), sin contar la natural. El blindaje rodea la fuente. "
+        "Las betas no se cuentan: junto a la piel, una fuente destapada puede dar mucha más. 1 mSv es el límite anual para el "
+        "público. Es una estimación para aprender y comparar, no para decidir cómo proteger a alguien.",
+    "{source} behind {material}": "{source} detrás de {material}",
+    "{n} times": "{n} veces",
+    "less than a twentieth": "menos de la vigésima parte",
+    "more than a year": "más de un año",
+    "Usual natural one": "Natural habitual",
+    "none": "nada",
     "PDF report…": "Informe PDF…",
     "PDF report": "Informe PDF",
     "There is no spectrum for the report.": "No hay ningún espectro para el informe.",

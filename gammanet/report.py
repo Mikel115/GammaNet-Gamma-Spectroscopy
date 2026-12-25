@@ -1,5 +1,6 @@
 """
-PDF report of a measurement: the result, its data, the spectrum with the regions, the table of peaks and their fits.
+PDF report of a measurement: the result, its data, the activity, the spectrum with the regions, the composition, the
+lines of each isotope, the table of peaks and their fits. What has not been measured is left out.
 
 Everything is drawn with QPainter, so the plots are vectors and nothing else has to be installed. The unit is a tenth
 of a point: the resolution of the page is 720 dpi.
@@ -17,7 +18,10 @@ from PySide6.QtWidgets import (
 )
 
 from gammanet.about import APP_VERSION
-from gammanet.i18n import number, tr
+from gammanet.activity_page import amount
+from gammanet.composition_page import COLORS, LIMIT_SIGMA
+from gammanet.i18n import label_name, number, tr
+from gammanet.nuclides_page import COLORS as STATE_COLORS, state_names
 from gammanet.paths import LOGO_PATH
 from gammanet.regions_page import POOR_CHI2, Analysis
 from gammanet.theme import C_ACCENT, C_AXIS, C_BACKGROUND, C_BORDER, C_PEAK, C_RAISED, C_STRIPE, C_TEXT, C_TEXT_DIM
@@ -41,6 +45,11 @@ class Report:
     title: str = ""
     notes: str = ""
     include_fits: bool = True
+    composition: object = None         # Composition, or None if there is no background
+    activities: dict = field(default_factory=dict)   # source -> Activity or None
+    geometry: str = ""                 # of the activities
+    grams: float = 0.0                 # of the sample; 0 if it was not weighed
+    evidence: list = field(default_factory=list)     # (isotope, its lines) of the sources of the result
     created: datetime = field(default_factory=datetime.now)
 
 
@@ -171,7 +180,13 @@ class _Drawing:
         self.header()
         self.result()
         self.measurement()
+        if self.r.activities:
+            self.activity()
         self.spectrum()
+        if self.r.composition is not None:
+            self.composition()
+        if self.r.evidence:
+            self.lines()
         self.peaks()
         if self.r.include_fits:
             self.fits()
@@ -308,6 +323,94 @@ class _Drawing:
             note += " " + tr("Grey: background, scaled to the same time.")
         self.text(QRectF(rect.left(), self.y, rect.width(), 110), note, 75, C_TEXT_DIM)
         self.y += 110
+
+    def table(self, columns, rows):
+        """`columns`: (title, share of the width, alignment). `rows`: (texts, {column: colour})."""
+        def row(cells, colors, bold=False):
+            x = self.left
+            for i, (cell, (_, width, align)) in enumerate(zip(cells, columns)):
+                self.text(QRectF(x + 20, self.y, width * self.width - 40, 150), cell, 80,
+                          colors.get(i, C_TEXT_DIM if bold else C_TEXT), bold, align)
+                x += width * self.width
+
+        def titles():
+            row([name for name, _, _ in columns], {}, True)
+            self.y += 155
+            self.line(self.left, self.y, self.left + self.width, self.y, C_AXIS)
+
+        titles()
+        for i, (cells, colors) in enumerate(rows):
+            if self.y + 150 > self.bottom:
+                self.new_page()
+                titles()
+            if i % 2:
+                self.fill(QRectF(self.left, self.y, self.width, 150), C_STRIPE)
+            row(cells, colors)
+            self.y += 150
+        self.line(self.left, self.y, self.left + self.width, self.y, C_AXIS)
+
+    def note(self, text):
+        self.y += 60
+        self.paragraph(text, self.left, self.width, 75, C_TEXT_DIM)
+
+    def activity(self):
+        """Becquerels of each source."""
+        rows, kilos = [], self.r.grams / 1000
+        for source, a in self.r.activities.items():
+            if a is None:
+                shown = [tr("hidden"), "–", "–"]
+            elif a.value is None:
+                shown = [f"< {amount(a.limit)}", f"< {amount(a.limit / kilos)}" if kilos else "–", "–"]
+            else:
+                shown = [amount(a.value, a.error), amount(a.value / kilos, a.error / kilos) if kilos else "–",
+                         ", ".join(number(line.energy) for line, _, _ in a.lines)]
+            rows.append(([label_name(source)] + shown, {}))
+        self.heading(tr("Activity"), 155 + 150 * min(len(rows), 4))
+        self.table([(tr("Source"), 0.28, LEFT), (tr("Activity"), 0.24, LEFT), (tr("Per kg"), 0.24, LEFT), (tr("Lines (keV)"), 0.24, LEFT)], rows)
+        text = tr("Geometry: {name}.", name=self.r.geometry)
+        if kilos:
+            text += " " + tr("Weight of the sample: {grams} g.", grams=number(self.r.grams, 1))
+        self.note(text + " " + tr("The error is one standard deviation. It is an estimate, not the result of a certified laboratory."))
+
+    def composition(self):
+        """Share of the counts of each part."""
+        c, seconds = self.r.composition, self.r.analysis.live_time_s
+        parts = c.parts + [c.background]
+        self.heading(tr("Composition"), 420 + 150 * min(len(parts), 5))
+        x, whole = self.left, max(1.0, sum(part.counts for part in parts) / c.total)
+        colors = [COLORS[i % len(COLORS)] for i in range(len(c.parts))] + [C_BACKGROUND]
+        for part, color in zip(parts, colors):
+            width = max(0.0, part.counts / c.total / whole * self.width)
+            self.fill(QRectF(x, self.y, max(0.0, width - 12), 170), color)
+            x += width
+        self.y += 230
+        rows = []
+        for part in parts:
+            known = part.counts > LIMIT_SIGMA * part.error or not part.label
+            text = lambda scale, decimals: (f"{number(part.counts * scale, decimals)} ± {number(part.error * scale, decimals)}" if known
+                                            else f"< {number((part.counts + LIMIT_SIGMA * part.error) * scale, decimals)}")
+            rows.append((["■", label_name(part.label) if part.label else tr("Your background"), text(100 / c.total, 1) + "%",
+                          text(1 / seconds, 2) if seconds else "–"], {0: colors[len(rows)]}))
+        self.table([("", 0.05, LEFT), (tr("Part"), 0.45, LEFT), (tr("Share"), 0.25, LEFT), ("cps", 0.25, LEFT)], rows)
+        text = tr("These parts explain {percent}% of the counts.", percent=number(100 * c.explained, 1))
+        left = c.unexplained()
+        if left:
+            text += " " + tr("There are counts left over near {places}.", places=", ".join(f"{number(energy)} keV" for energy, _ in left))
+        self.note(text + " " + tr("The shares are of the counts, from 45 keV up. They are not activities."))
+
+    def lines(self):
+        """Whether the lines of each isotope are in the spectrum."""
+        rows, names = [], state_names()
+        for isotope, lines in self.r.evidence:
+            for i, line in enumerate(lines):
+                measured = (f"{number(line.area)} ± {number(line.error)}" if line.area > 3 * line.error
+                            else f"< {number(max(line.limit, line.area + 2 * line.error))}")
+                rows.append(([label_name(isotope) if i == 0 else "", number(line.energy, 1), f"{number(100 * line.intensity)}%", measured,
+                              number(line.expected) if line.expected > 0 else "–", names[line.state]], {5: STATE_COLORS.get(line.state, C_TEXT)}))
+        self.heading(tr("Lines of the isotopes of the result"), 155 + 150 * min(len(rows), 4))
+        self.table([(tr("Isotope"), 0.16, LEFT), (tr("Line (keV)"), 0.14, RIGHT), (tr("Intensity"), 0.13, RIGHT), (tr("Net counts"), 0.21, RIGHT),
+                    (tr("Expected"), 0.14, RIGHT), ("  " + tr("Result"), 0.22, LEFT)], rows)
+        self.note(tr("The expected counts come from the simulation of the detector, without a shield, and from the main line of each isotope."))
 
     def peaks(self):
         a, time = self.r.analysis, self.r.analysis.live_time_s
@@ -451,9 +554,12 @@ class ReportDialog(QDialog):
             layout.addWidget(widget)
         self.chk_fits = QCheckBox(tr("Include the fit of each region"))
         self.chk_fits.setChecked(True)
+        self.chk_analysis = QCheckBox(tr("Include the composition, the activity and the lines of each isotope"))
+        self.chk_analysis.setChecked(True)
         self.chk_serial = QCheckBox(tr("Include the serial number of the Radiacode"))
         self.chk_serial.setVisible(bool(serial))
         layout.addWidget(self.chk_fits)
+        layout.addWidget(self.chk_analysis)
         layout.addWidget(self.chk_serial)
         buttons = QDialogButtonBox()
         save = buttons.addButton(tr("Save…"), QDialogButtonBox.ButtonRole.AcceptRole)

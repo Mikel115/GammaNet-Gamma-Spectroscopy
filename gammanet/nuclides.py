@@ -45,6 +45,10 @@ for _isotope, _energy, _intensity, _ in ISOTOPE_LIBRARY:
 for _lines in LINES.values():
     _lines.sort(key=lambda line: (line[1] != 1.0, -line[1]))   # some X-rays are stronger than the main line
 
+# Isotopes whose lines tell the classes of the network that are a series
+OF_CLASS = {"Serie Ra-226": ("Pb-214", "Bi-214"), "Serie U-238": ("Pb-214", "Bi-214", "Pa-234m"),
+            "Serie Th-232": ("Pb-212", "Ac-228", "Tl-208"), "Uranio purificado (sin Ra)": ("U-235", "Pa-234m")}
+
 SEEN, MISSING, WEAK, SHARED, UNCLEAR = "seen", "missing", "weak", "shared", "unclear"
 
 

@@ -8,7 +8,9 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from test_regions_page import C, RegionsCase  # noqa: E402
-from gammanet import report  # noqa: E402
+from test_activity import SERIAL, lines  # noqa: E402
+from test_professional import file_spectrum  # noqa: E402
+from gammanet import activity as act, report  # noqa: E402
 
 
 class ReportTest(RegionsCase):
@@ -26,6 +28,7 @@ class ReportTest(RegionsCase):
             dialog.title.setText(fields.get("title", dialog.title.text()))
             dialog.notes.setPlainText(fields.get("notes", ""))
             dialog.chk_fits.setChecked(fields.get("fits", True))
+            dialog.chk_analysis.setChecked(fields.get("analysis", True))
             dialog.chk_serial.setChecked(fields.get("serial", False))
             return C.app.QDialog.DialogCode.Accepted if accept else C.app.QDialog.DialogCode.Rejected
 
@@ -58,6 +61,26 @@ class ReportTest(RegionsCase):
         self.assertFalse(any("123456" in t for t in texts))  # private unless the user asks for it
         self.assertTrue(any("123456" in t for t in self.save(serial=True)))
         self.assertNotIn("Fits", self.save(fits=False))
+
+    def test_the_other_analyses(self):
+        with mock.patch.dict(os.environ, GAMMANET_CONFIG_DIR=self.folder):
+            act.save_geometries([act.Geometry("jar", SERIAL, act.calibrate("Cs-137", 1000.0, 0.02, lines("Cs-137", 1000.0)))])
+            self.window._predict = lambda *_: [("Serie Ra-226", 99.0, 0.3)]
+            self.window._show_spectrum(file_spectrum({"Serie Ra-226": 3000}))
+            self.window.btn_regions.click()
+            self.window.activity_page.spin_mass.setValue(100.0)
+            texts = self.save()
+            for text in ("Activity", "Composition", "Lines of the isotopes of the result", "Ra-226 series", "Your background", "Pb-214", "Seen"):
+                self.assertIn(text, texts)
+            self.assertTrue(any("kBq" in t for t in texts))   # per kg
+            texts = self.save(analysis=False)
+            for text in ("Activity", "Composition", "Lines of the isotopes of the result"):
+                self.assertNotIn(text, texts)
+        self.window._show_spectrum(file_spectrum({"Serie Ra-226": 3000}, background=False))
+        texts = self.save()   # without background there is neither activity nor composition
+        self.assertNotIn("Composition", texts)
+        self.assertNotIn("Activity", texts)
+        self.assertIn("Lines of the isotopes of the result", texts)
 
     def test_long_notes_take_more_pages(self):
         self.start()
