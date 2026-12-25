@@ -5,6 +5,7 @@ Train the network with simulated spectra, made on the GPU while it learns: no sp
 
 It writes training/runs/<name>/: checkpoint.pt every few minutes, log.jsonl and, at the end, network.npz for the app.
 With --teacher another.npz, it learns the probabilities of a larger network, already trained, besides the right answers.
+With --start, it goes on learning from a trained one, for example after a change in the simulator.
 If it stops for any reason, the same command goes on from the last checkpoint; it also restarts by itself after an
 error of the GPU, goes back to the last checkpoint if the weights are damaged, and takes fewer spectra in each step if
 they do not fit in the memory of the GPU.
@@ -101,6 +102,8 @@ def train(args):
     features = Features().to(device)
     torch.manual_seed(args.seed)
     model = GammaNetwork(LABELS, **SIZES[args.size]).to(device)
+    if args.start:
+        model.load_state_dict(torch.load(args.start, map_location=device, weights_only=True)["average"])
     teacher = GammaNetwork.load(args.teacher).to(device) if args.teacher else None
     assert teacher is None or teacher.labels == LABELS, "the teacher has other classes"
     average = copy.deepcopy(model).eval()   # moving average of the weights: it is the one that is used
@@ -203,6 +206,7 @@ def main():
     p.add_argument("--validation", type=int, default=32768, help="spectra to measure the progress with")
     p.add_argument("--save-every", type=float, default=300.0, help="seconds")
     p.add_argument("--teacher", help="network.npz of a larger network")
+    p.add_argument("--start", help="checkpoint.pt of the same size whose weights are the first ones, instead of random ones")
     p.add_argument("--device")
     p.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     args = p.parse_args()

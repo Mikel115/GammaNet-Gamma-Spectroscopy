@@ -97,6 +97,12 @@ def main(folder):
     data["heavy"] = np.array(jobs.HEAVY)
     data["x_rays"] = np.array([np.fromfile(os.path.join(folder, f"xray_{m}.bin"), "f4").reshape(ELECTRON_BINS, BINS) for m in jobs.HEAVY])
 
+    # Photons that come back from a wall: material, with the source on it or far, and seen from beside it or from far
+    walls = [[np.fromfile(os.path.join(folder, f"wall_{m}_{t}_{way}.bin"), "f4").reshape(2, BINS, BINS) for way in ("iso", "normal")] for m, t in jobs.WALLS]
+    data["walls"] = np.array([f"{m}_{t}" for m, t in jobs.WALLS])
+    data["reflected"] = np.round(np.array(walls) * jobs.WALL_PHOTONS).clip(0, 65535).astype(np.uint16)
+    data["wall_photons"] = np.array(jobs.WALL_PHOTONS)
+
     # Photons of the showers of cosmic rays, in the first of the two halves of the file
     showers = np.array([np.fromfile(os.path.join(folder, f"shower_{energy}.bin"), "f4")[:BINS] for energy in jobs.SHOWERS])
     data["showers"] = (showers / showers.sum(1, keepdims=True)).astype(np.float32)

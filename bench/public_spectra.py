@@ -5,7 +5,9 @@ training or in the simulator comes from them.
     python bench/public_spectra.py      downloads them to bench/data/public (they are not in this repository)
 
 CASES were compared with the simulated ones while the simulator was being written, to find out which effects were
-missing. UNSEEN were not looked at until the network was finished, so they are the test that says how it does.
+missing. SECOND were not looked at until the first network was finished; its mistakes with them showed what the simulator
+of the second one needed. UNSEEN have not been looked at until the second one was finished, so they are the test that says
+how it does.
 
 Sources, at a fixed version:
   github.com/ckuethe/radiacode-tools                (c) Chris Kuethe, MIT        RadiaCode-102 and 103
@@ -14,6 +16,12 @@ Sources, at a fixed version:
   github.com/martintondel02/radiadash               (c) Martin Tondel, MIT       RadiaCode-110
   github.com/juhele/opengeodata                     (c) National Radiation Protection Institute (SÚRO), Prague, CC BY-SA 4.0,
                                                     and data of Peter Bossew, dosemap.org and Mike Busyrev   RadiaCode-101
+  github.com/r00tat/ffn-hydrantenmap                (c) r00tat, GPL 3.0          RadiaCode-101
+  github.com/dmamontov/periodic-table               (c) Dmitrii Mamontov, MIT    RadiaCode-102, from the copy that is in
+                                                    github.com/staticx57/AlphaHoundGUI
+  github.com/Antonille/SpectraKit                   (c) Scott Antonille, PolyForm Noncommercial 1.0.0   RadiaCode-102
+  github.com/Am6er/BecqMoni                         (c) Am6er, GPL 2.0           RadiaCode-101 and 103
+  github.com/usenix17/radiacode_plot                no licence is given          RadiaCode-110
 """
 import io
 import json
@@ -38,6 +46,11 @@ REPOSITORIES = {
     "highway": "HighWay777/RadiaCode-Spectrometer/9ae07e5b30015cd0f174e2eca1b1bc9b0c568d10/RadiaCode-Spectrometer/host/spectra",
     "radiadash": "martintondel02/radiadash/411e4437eef82ab84e51d80e4e5d417c32fc47fc/crates/radiadash-core/tests/fixtures",
     "suro": "juhele/opengeodata/535a9bdc52d5c43488c378ad8b64bbb8a49e4173/amateur_spectrometry/_SURO_data/Spectra_XML",
+    "firefighters": "r00tat/ffn-hydrantenmap/32472a6c85cbf2309d5cdf1fe4c6af4c7eac9556/examples",
+    "elements": "staticx57/AlphaHoundGUI/b59974816a902cb9bf694cbb79d23f169a3b460e/backend/tests/data/web_spectra/dmamontov",
+    "spectrakit": "Antonille/SpectraKit/1fb3974cc1581ee2ec04e6b54a7b0ded980d7e6d/data/snapshots/20260815",
+    "becqmoni": "Am6er/BecqMoni/1794cceb89bfa47d26f311fd0bb6210cf6c6e83f/tools/CORPUS/corpus/spectra",
+    "plot": "usenix17/radiacode_plot/2300f4a12a2ab90d205bb62a87d4677b0b832498",
     "community": "juhele/opengeodata/535a9bdc52d5c43488c378ad8b64bbb8a49e4173/amateur_spectrometry/Community_data",
 }
 TH, RA, U, PURIFIED = "Serie Th-232", "Serie Ra-226", "Serie U-238", "Uranio purificado (sin Ra)"
@@ -51,7 +64,7 @@ class Case:
     path: str                  # repository/file, or repository/archive.zip/file
     truth: tuple = ()          # what has to be named; each one is a class or a set of equally right ones
     acceptable: tuple = ()     # may also appear: it is in the sample, or in the room
-    background: str = ""       # another case, measured by the same device
+    background: str = ""       # another case, measured by the same device, or "-" if the one in the file is not a background
 
 
 # K-40 and traces of the natural series are in every background; without one to compare with, naming them is not a mistake
@@ -81,7 +94,7 @@ CASES = [
     Case("Background, 14 days", "radiadash/rc110-spectrum.json"),
 ]
 # Each file brings the background of the same device. The sources of SÚRO were at 10 cm
-UNSEEN = [
+SECOND = [
     Case("Office", "suro/01_spectra_natural_background.zip/01_spectrum_background_office_20_min.xml"),
     Case("Lawn", "suro/01_spectra_natural_background.zip/23_spectrum_outside_grass_50_min.xml", acceptable=NATURAL),
     Case("Bottle of radon", "suro/02_spectra_radon_bottle.zip/11_spectrum_radon_bottle_1hour.xml", ({RA, U},)),
@@ -126,6 +139,42 @@ UNSEEN = [
     Case("K-40, 2", "community/RadiaCode_data_Mike Busyrev.zip/K-40.xml", ("K-40",)),
     Case("Thorium", "community/RadiaCode_data_Mike Busyrev.zip/Thorium.xml", (TH,)),
 ]
+UNSEEN = [
+    Case("Sr-90, RC-101", "firefighters/Sr-90.xml", (BETA,)),
+    Case("Am-241, RC-101", "firefighters/Am-241.xml", ("Am-241",)),
+    Case("Cs-137, RC-101", "firefighters/Cs-137.xml", ("Cs-137",)),
+    Case("Co-60, RC-101", "firefighters/Co-60.xml", ("Co-60",)),
+    Case("Am-241, smoke detector", "elements/am-95-his07.xml", ("Am-241",)),
+    Case("Am-241, smoke detector 2", "elements/np-93-his07.xml", ("Am-241",)),
+    Case("Plutonium, smoke detector", "elements/pu-94-rid6m.xml", ({"Am-241", ACTIVATION},), ("Am-241", ACTIVATION)),
+    Case("Radium paint", "elements/ra-88-spd.xml", ({RA, U},)),
+    Case("Radium paint, 2", "elements/rn-86-spd.xml", ({RA, U},)),
+    Case("Radium lamp", "elements/ra-88-mazda0a2.xml", ({RA, U},)),
+    Case("Thorium pendant", "elements/th-90-pendant.xml", (TH,), NATURAL),
+    Case("Thoriated tungsten", "elements/th-90-wt20.xml", (TH,)),
+    Case("Uranium glass beads", "elements/u-92-glass.xml", (PURIFIED,)),
+    Case("Ni-63, spark gap", "elements/ni-28-r26.xml", acceptable=(BETA,)),   # its betas do not get out of the glass
+    Case("Po-210", "elements/po-84-staticmaster.xml"),                         # it emits one photon in 100,000 decays
+    Case("Lead shield", "elements/bg-lead-shield.xml"),
+    Case("Table, 7.5 days", "spectrakit/background_tabletop_7.5d.xml", background="-"),
+    Case("Autunite", "spectrakit/autunite_20260815__141748.xml", ({U, RA, PURIFIED},), (U, RA, PURIFIED)),
+    Case("Watch hand", "spectrakit/radium_watch_hand.xml", ({RA, U},), background="Table, 7.5 days"),
+    Case("Lepidolite", "spectrakit/lepidolite_1.2.xml", ("K-40",), (*NATURAL, BETA), background="-"),   # with Rb-87
+    Case("Potassium salt", "spectrakit/potassium_salt_16h.xml", ("K-40",), background="-"),
+    Case("Background, RC-110, 2", "plot/Background.xml"),
+    Case("Wall with lead paint", "plot/Spectrum_18-02-2026.xml", acceptable=NATURAL, background="Background, RC-110, 2"),
+    Case("In a pocket", "plot/Pocket.xml", acceptable=NATURAL, background="Background, RC-110, 2"),
+    Case("Radium vial", "plot/Spectrum_19-02-2026.xml", ({RA, U},), background="Background, RC-110, 2"),
+    # There is another one with potassium, but its energies are 90 keV off at the beginning of the scale
+    Case("I-131, RC-101", "becqmoni/RC101_I131.xml", ("I-131",), background="-"),   # 4,000 counts per second; its background has another calibration
+    Case("Charoite", "becqmoni/RC103_Charoite.xml", ({RA, U},), NATURAL),
+    Case("Cs-137 at 0 cm", "becqmoni/RC103_Cs137_0cm.xml", ("Cs-137",)),
+    Case("Cs-137 at 5 cm", "becqmoni/RC103_Cs137_50mm.xml", ("Cs-137",)),
+    Case("Potassium chloride, 680 g", "becqmoni/RC103_K40.xml", ("K-40",)),
+    Case("Lu-176", "becqmoni/RC103_Lu176.xml", ("Lu-176",)),
+    Case("Thorium, 2", "becqmoni/RC103_Th232Village.xml", (TH,), NATURAL),
+    Case("Thoriated tungsten, 2", "becqmoni/RC103_Th232WT20.xml", (TH,)),
+]
 
 
 def load(path):
@@ -154,8 +203,10 @@ def load(path):
 
 def background_of(case):
     """(energies, counts, seconds) of the background of the same device: the one saved in the file, or another case."""
+    if case.background == "-":
+        return None
     if case.background:
-        return load(next(c.path for c in CASES if c.name == case.background))
+        return load(next(c.path for c in CASES + UNSEEN if c.name == case.background))
     if case.path.endswith(".xml"):
         s = read_spectra(os.path.join(FOLDER, case.path))[0].background
         if s is not None:
@@ -164,7 +215,7 @@ def background_of(case):
 
 
 def main():
-    for case in CASES + UNSEEN:
+    for case in CASES + SECOND + UNSEEN:
         repository, _, rest = case.path.partition("/")
         target = os.path.join(FOLDER, case.path)
         if not os.path.exists(target):

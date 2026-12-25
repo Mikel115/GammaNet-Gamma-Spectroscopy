@@ -30,7 +30,7 @@ def main():
         resolution = torch.tensor([10 * 3 + 1])   # 8.4% at 662 keV
         return simulator._channels(spectrum, resolution, energies, torch.tensor([18.0]), torch.tensor([3.0]))[0].numpy()
 
-    parts = simulator.bg_pool[0] * torch.tensor([400.0, 40.0, 35.0, 0.0, 0.0])[None, :, None]
+    parts = simulator.bg_pool[0, :, 0] * torch.tensor([400.0, 40.0, 35.0, 0.0, 0.0])[None, :, None]
     background = seen(parts.sum(1))
     out = {"energies": ((energies[0, 1:] + energies[0, :-1]) / 2).numpy(), "background": BACKGROUND * background / background.sum()}
     for name, rate in SOURCES.items():

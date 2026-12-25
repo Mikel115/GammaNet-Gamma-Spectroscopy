@@ -23,14 +23,14 @@ Class names appear in Spanish, as in the training ("Serie" means series).
 
 None of them has been used to train the network, which only learns from simulations. There are three groups:
 
-- **Published, kept apart** (`UNSEEN` in `public_spectra.py`): 39 spectra measured with a Radiacode 101, most of them by the
-  National Radiation Protection Institute of the Czech Republic (SÚRO). They were not looked at until the network was
-  finished, so they are the best measure of how it does with somebody else's samples. Only one thing was changed after that,
-  in the verdict: an excess without peaks is no longer taken for a beta emitter if the network sees something else as
-  possible. Before, the granodiorite with the background was a mistake, and the wrong names of the last column were 8%
-  instead of 6%.
-- **Published, compared with the simulator** (`CASES`): 23 spectra of the Radiacode 102, 103 and 110. Together with ours, they
-  showed which effects were missing in the first versions of the simulator (see [training](../training/README.md#what-is-simulated)).
+- **Published, kept apart** (`UNSEEN` in `public_spectra.py`): 33 spectra measured with the Radiacode 101, 102, 103 and 110.
+  No network had seen them until the second one was finished, so they are the best measure of how it does with somebody else's
+  samples. What each one contains was written down before, from what its author says, and has not been changed after that. The
+  one published as Sr-90 clearly has the lines of thorium and Co-60 too, so both networks are "wrong" with it.
+- **Published, compared with the simulator** (`CASES` and `SECOND`): 62 spectra. The first ones, together with ours, showed
+  which effects were missing in the first versions of the simulator. The second ones, most of them by the National Radiation
+  Protection Institute of the Czech Republic (SÚRO), were the independent test of the first network, and its mistakes with them
+  showed what was missing in the simulator of the second one (see [training](../training/README.md#what-is-simulated)).
 - **Ours**, measured with a Radiacode 110. They are not in the repository (`.gitignore`), because the files contain the serial
   number of the device. `real_spectra.py` uses those that it finds in `bench/data/`: thorium (`Thorium-232.xml`), radium
   (`Radium-226.xml`), uranium glass (`Uranio.xml`), Sr-90, and a long background without a sample (`Fondo.xml`).
@@ -44,3 +44,21 @@ None of them has been used to train the network, which only learns from simulati
   only count as wrong when there is a background to compare with.
 - **Weak samples**: they are optimistic, because there is only one real background: half of it is the background of the user,
   and the other half is under the sample.
+
+## The two networks
+
+What the app says, with every spectrum and number of counts, from 1,000 to 100,000:
+
+| Spectra | Network | Names the source | Names something that is not there |
+|---|---|---|---|
+| Kept apart | first | 80.9% | 7.9% |
+| | second, in the app | 81.0% | 7.1% |
+
+With the probabilities alone, from 80%, in the spectra compared with the simulator, the wrong names went from 1.7% to 0.5%. That
+is more than in the group kept apart because those spectra had shown what to correct.
+
+- **Better**: Ba-133 is no longer named with I-123, nor Co-60 with an unknown source, and a background measured elsewhere is
+  mistaken less often for a beta emitter.
+- **The same**: Am-241 besides some thoriated tungsten, whose own X-rays have almost the same energy, and thorium besides a
+  weak radium source.
+- **Worse**: very weak uranium, and Sr-90 behind 1 cm of plastic, which is no longer recognised.

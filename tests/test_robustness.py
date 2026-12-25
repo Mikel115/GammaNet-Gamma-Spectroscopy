@@ -194,6 +194,17 @@ class Window(Folder):
         self.messages.information.assert_called_once()
         w.timed_run = None
 
+    def test_clear_asks_first(self):
+        w = self.window
+        w.worker = mock.Mock()
+        self.messages.question.return_value = self.messages.StandardButton.No
+        w.reset_spectrum()
+        w.worker.request_reset.assert_not_called()
+        self.messages.question.return_value = self.messages.StandardButton.Yes
+        w.reset_spectrum()
+        w.worker.request_reset.assert_called_once_with()
+        w.worker = None
+
 
 class History(unittest.TestCase):
     def test_since(self):
