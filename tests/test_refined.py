@@ -140,6 +140,15 @@ class Page(RegionsCase):
         self.show_spectrum(np.zeros(len(ENERGIES)))
         self.assertEqual(self.page.stack.currentIndex(), 0)
 
+    def test_text_of_the_line_stays_in_the_plot(self):
+        self.show_spectrum(lines([(661.7, 9000)]))
+        view = self.page.plot.getViewBox()
+        for left, right, anchor in ((640, 1500, 0), (300, 1000, 0.5), (100, 680, 1)):
+            self.page.plot.setXRange(left, right, padding=0)
+            text = self.page._items[-1]
+            self.assertEqual(text.anchor.x(), anchor)
+            self.assertAlmostEqual(text.pos().y(), view.viewRange()[1][1])
+
     def test_measure_the_resolution(self):
         self.show_spectrum(source("Cs-137", 9.0, 3e5))
         dialog = ResolutionDialog(self.page.tails, self.window._sample(), self.window)

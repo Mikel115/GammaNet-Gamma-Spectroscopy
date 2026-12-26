@@ -70,6 +70,7 @@ class RefinedPage(QWidget):
         self.points = pg.ScatterPlotItem(size=4, pen=None)
         self.residuals.addItem(self.points)
         self.texts.paint(self._paint)
+        self.plot.getViewBox().sigRangeChanged.connect(lambda *_: self._place_text())
         self.texts.bind(lambda text: self.plot.setLabel("left", text, color=theme.C_TEXT_DIM), "Counts per keV")
         self.texts.bind(lambda text: self.residuals.setLabel("left", text, color=theme.C_TEXT_DIM), "Residuals (σ)")
         self.texts.bind(lambda text: self.residuals.setLabel("bottom", text, color=theme.C_TEXT_DIM), "Energy (keV)")
@@ -204,11 +205,23 @@ class RefinedPage(QWidget):
         band = pg.LinearRegionItem((line.energy - line.energy_error, line.energy + line.energy_error), movable=False,
                                    brush=pg.mkBrush(faded(theme.C_MARK, 90)), pen=pg.mkPen(theme.C_MARK, width=1))
         text = pg.TextItem(f"{number(line.energy, 1)} ± {number(line.energy_error, 1)} keV", color=theme.C_MARK, anchor=(0.5, 0))
-        text.setPos(line.energy, self._range[1])
+        text.setPos(line.energy, 0)
         for item in (band, text):
             item.setZValue(5)
             self.plot.addItem(item, ignoreBounds=True)
             self._items.append(item)
+        self._place_text()
+
+    def _place_text(self):
+        """Keep the text of the line in use at the top of the plot, and whole when the line is close to a side."""
+        if not self._items:
+            return
+        text = self._items[-1]
+        energy = text.pos().x()
+        (left, right), (_, top) = self.plot.getViewBox().viewRange()
+        where = (energy - left) / (right - left)
+        text.setAnchor((0 if where < 0.15 else 1 if where > 0.85 else 0.5, 0))
+        text.setPos(energy, top)
 
     def _on_row(self):
         rows = self.table.selectionModel().selectedRows()
