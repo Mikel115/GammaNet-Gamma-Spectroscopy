@@ -28,6 +28,8 @@ ICONS = {
     "compare": '<path d="M3 19c4 0 4-13 7-13s3 13 7 13M9 19c3 0 3.5-8 6-8s3 8 6 8"/>',
     "share": '<path d="M12 15.5V4M7.5 8.5L12 4l4.5 4.5M5 13v5.5A1.5 1.5 0 0 0 6.5 20h11'
              'a1.5 1.5 0 0 0 1.5-1.5V13"/>',
+    "feedback": '<path d="M5.5 4.5h13A1.5 1.5 0 0 1 20 6v9a1.5 1.5 0 0 1-1.5 1.5H11L7 20v-3.5H5.5A1.5 1.5 0 0 1 4 15V6'
+                'a1.5 1.5 0 0 1 1.5-1.5zM8 9h8M8 12h5"/>',
     "measure": '<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 2M9.5 3h5"/>',
     "current": '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.5"/>'
                '<path d="M12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5"/>',
@@ -77,11 +79,19 @@ class Sidebar(QWidget):
     def __init__(self):
         super().__init__()
         self.is_open = True
-        self.panel = QFrame(self)
-        self.panel.setObjectName("sidebar")
-        self._layout = QVBoxLayout(self.panel)
-        self._layout.setContentsMargins(8, 8, 8, 8)
-        self._layout.setSpacing(2)
+        self.panel = QWidget(self)
+        blocks = QVBoxLayout(self.panel)
+        blocks.setContentsMargins(0, 0, 0, 0)
+        blocks.setSpacing(self.GAP)
+        # Two separate blocks, so that the buttons of the app are not taken for the end of the list that scrolls
+        top, self.bottom = QFrame(), QFrame()
+        top.setObjectName("sidebar")
+        self.bottom.setObjectName("sideBottom")
+        self._bottom_layout = QVBoxLayout(self.bottom)
+        for frame, layout, stretch in ((top, QVBoxLayout(top), 1), (self.bottom, self._bottom_layout, 0)):
+            layout.setContentsMargins(8, 8, 8, 8)
+            layout.setSpacing(2)
+            blocks.addWidget(frame, stretch)
         # In a low window the functions and their options scroll; the buttons at the bottom are always there
         content = QWidget()
         content.setObjectName("sideContent")
@@ -94,7 +104,7 @@ class Sidebar(QWidget):
         self._scroll.setFrameShape(QFrame.Shape.NoFrame)
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._scroll.setWidget(content)
-        self._layout.addWidget(self._scroll, stretch=1)
+        top.layout().addWidget(self._scroll)
         self._functions = QVBoxLayout()
         self._functions.setSpacing(2)
         inner.addLayout(self._functions)
@@ -128,7 +138,7 @@ class Sidebar(QWidget):
         return options
 
     def add_bottom_button(self, button: QPushButton):
-        self._add_button(self._layout, button)
+        self._add_button(self._bottom_layout, button)
 
     @staticmethod
     def _add_button(layout, button):

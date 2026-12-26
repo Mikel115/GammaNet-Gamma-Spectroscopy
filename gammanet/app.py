@@ -56,12 +56,12 @@ from gammanet.regions_page import Analysis, RegionsPage
 from gammanet.report import Report, ReportDialog, write_report
 from gammanet.share import detector_model, save_shared_spectrum, shared_spectrum
 from gammanet.sidebar import ICON_GAP, Sidebar, line_icon
-from gammanet.spectra import EXTENSIONS, Spectrum, read_spectra, write_rcspg, write_xml
+from gammanet.spectra import EXTENSIONS, Spectrum, read_spectra, write_n42, write_rcspg, write_spe, write_xml
 from gammanet.spectrogram import Recorder
 from gammanet.spectrogram_page import SpectrogramPage, clock
 from gammanet.summary_page import Result, SummaryPage
 from gammanet.theme_switch import ThemeSwitch
-from gammanet.verdict import MIN_COUNTS, RADIUM, SEEN_PCT, judge, shown_candidates, supported_isotopes
+from gammanet.verdict import CLASS_ISOTOPES, MIN_COUNTS, RADIUM, SEEN_PCT, judge, shown_candidates, supported_isotopes
 from gammanet.welcome import WelcomeDialog
 
 # Values of Background.source. They are stored in the user's files: do not translate or change them
@@ -153,6 +153,7 @@ QFrame#card {{
     border-radius: 4px;
 }}
 QFrame#sidebar {{ background-color: {theme.C_SIDEBAR}; border-radius: 4px; }}
+QFrame#sideBottom {{ background-color: {theme.C_SURFACE}; border: 1px solid {theme.C_BORDER}; border-radius: 4px; }}
 QScrollArea#sideScroll, QWidget#sideContent {{ background-color: {theme.C_SIDEBAR}; }}
 QScrollArea#card, QWidget#sidePanel {{ background-color: {theme.C_SURFACE}; }}
 QFrame#separator {{ background-color: {theme.C_BORDER}; }}
@@ -348,6 +349,7 @@ def apply_theme(app, dark=False):
         pal.setColor(r, QColor(color))
     for r in (role.WindowText, role.Text, role.ButtonText):
         pal.setColor(QPalette.ColorGroup.Disabled, r, QColor(theme.C_TEXT_OFF))
+    app.setStyleSheet("")   # changing one for another repaints each widget once per ancestor: four times slower
     app.setPalette(pal)
     app.setStyleSheet(app_style())
 
@@ -467,6 +469,10 @@ class RadiaCodeWorker(QThread):
     driver_needed = Signal(str)  # Windows found the Radiacode, but it needs the WinUSB driver
     device_identified = Signal(str)  # serial number; empty in a simulation or if unknown
     reset_done = Signal()  # spectra emitted from here on belong to the new measurement
+    connection_lost = Signal()  # it is trying to connect again
+
+    RETRY_S = 2.0       # between two attempts to connect again
+    GIVE_UP_S = 600.0   # without a reading, from the first failure
 
     def __init__(self, simulate=False, interval_ms=200):
         super().__init__()
@@ -518,6 +524,46 @@ class RadiaCodeWorker(QThread):
             self.error_occurred.emit(usb_error_text(e))
             return
 
+        try:
+            self._read_device(serial)
+        finally:
+            self._close_device()
+
+    def _close_device(self):
+        """Release the USB device, or it could not be opened again."""
+        rc, self.rc = self.rc, None
+        try:
+            rc.close()
+        except Exception:   # already closed, or it is not there any more
+            pass
+
+    def _connect_again(self, serial, give_up_at, at_once):
+        """Look for the same Radiacode until it answers or the measurement stops. The last error, if it takes too long."""
+        while self.running:
+            if not at_once:
+                self._pause(self.RETRY_S)
+            at_once = False
+            self._close_device()
+            if not self.running:
+                break
+            try:
+                self.rc = RadiaCode()
+                if not serial or str(self.rc.serial_number()).strip("\x00 \r\n") == serial:
+                    return None
+                problem = tr("Another Radiacode is connected.")
+            except Exception as e:
+                problem = usb_error_text(e)
+            if time.monotonic() > give_up_at:
+                return problem
+        return None
+
+    def _pause(self, seconds):
+        """Wait, but not after the measurement stops."""
+        end = time.monotonic() + seconds
+        while self.running and time.monotonic() < end:
+            self.msleep(50)
+
+    def _read_device(self, serial):
         last_metrics_time = 0.0
         cpm_history = deque(maxlen=25)
         dose_history = deque(maxlen=25)
@@ -525,18 +571,28 @@ class RadiaCodeWorker(QThread):
         smooth_dose = None
 
         shown = None  # last spectrum emitted
+        lost_at = None  # time.monotonic() of the first failure, until there is a reading again
 
         while self.running:
             try:
                 if self._reset_requested:
-                    self._reset_requested = False
                     self.rc.spectrum_reset()
+                    self._reset_requested = False  # after it: if it fails, it is done when the connection comes back
                     self.reset_done.emit()
                     shown = None
 
                 spec = self.rc.spectrum()
                 dur_s = _duration_to_seconds(getattr(spec, "duration", None)) or 0.0
                 reading = (dur_s, spec.a0, spec.a1, spec.a2, spec.counts)
+                if lost_at is not None:
+                    if shown is not None and (dur_s < shown[0] or sum(spec.counts) < sum(shown[-1])):
+                        # It would replace what is on screen, which is not in the Radiacode any more
+                        self.error_occurred.emit(tr("The connection came back, but the Radiacode has started a new spectrum. "
+                                                    "What was measured before is still on screen. Save it before you connect "
+                                                    "again."))
+                        break
+                    lost_at = None
+                    self.status_changed.emit("● Connected over USB")
                 if reading != shown:  # the device is read more often than its spectrum changes
                     shown = reading
                     counts = np.array(spec.counts, dtype=float)
@@ -568,8 +624,22 @@ class RadiaCodeWorker(QThread):
                     if smooth_cpm is not None and smooth_dose is not None:
                         self.metrics_updated.emit(smooth_cpm, smooth_dose)
             except Exception as e:
-                self.error_occurred.emit(tr("Error reading the spectrum: {e}", e=e))
-                break
+                # The Radiacode goes on accumulating by itself: with the connection back, nothing is missing
+                first = lost_at is None
+                if first:
+                    lost_at, smooth_cpm, smooth_dose = time.monotonic(), None, None
+                    cpm_history.clear()
+                    dose_history.clear()
+                    self.status_changed.emit("● Connection lost. Reconnecting…")
+                    self.connection_lost.emit()
+                problem = self._connect_again(serial, lost_at + self.GIVE_UP_S, at_once=first)
+                if problem is None and time.monotonic() > lost_at + self.GIVE_UP_S:
+                    problem = str(e)  # it connects, but it cannot be read
+                if problem is not None and self.running:
+                    self.error_occurred.emit(tr("The connection with the Radiacode was lost and did not come back in "
+                                                "{n} minutes.\n\n{e}", n=round(self.GIVE_UP_S / 60), e=problem))
+                    break
+                continue
             self.msleep(self.interval_ms)
 
     def _emit_rates(self, records):
@@ -879,6 +949,8 @@ class SettingsPage(QWidget):
 
 
 class GammaSpecApp(QMainWindow):
+    KEY_ROLE = Qt.ItemDataRole.UserRole + 1   # class or isotope of a row, as the code names it
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle("GammaNet")
@@ -922,6 +994,8 @@ class GammaSpecApp(QMainWindow):
         self._alarm_timer = QTimer(self, singleShot=True, timerType=Qt.TimerType.PreciseTimer)
         self._alarm_timer.timeout.connect(self._sound_alarm)
         self.bg_run = None             # "Measure background" in progress: {"target_s", "started"}
+        self._chosen = None            # row clicked in the lists of sources and isotopes: (table, class or isotope)
+        self._marked = None            # what is marked in the plot because of it: (name to show, number of peaks)
         self.peak_labels = []
         self.peak_lines = []
         self.peak_fills = []
@@ -1009,6 +1083,7 @@ class GammaSpecApp(QMainWindow):
         )
         self._show_rate()
         self.rate_page.apply_unit()
+        self.btn_labels.setChecked(s["show_peak_labels"])
         self.plot_widget.showGrid(x=s["show_grid"], y=s["show_grid"], alpha=0.10)
         self.refresh_display(force_peaks=True)
 
@@ -1286,7 +1361,7 @@ class GammaSpecApp(QMainWindow):
 
         self.btn_export = self.texts.label(self._side_button("save"), "Save…")
         self.texts.bind(self.btn_export.setToolTip, "Saves the spectrum as a Radiacode .xml, which keeps everything, or as "
-                                                    "a .csv table")
+                                                    ".n42, .spe or .csv for other programs")
         self.btn_export.clicked.connect(self.save_spectrum)
 
         self.btn_calibrate = self.texts.label(self._side_button("calibrate"), "Calibrate with a source…")
@@ -1303,6 +1378,14 @@ class GammaSpecApp(QMainWindow):
         self.btn_recenter.setCursor(Qt.CursorShape.PointingHandCursor)
         self.texts.bind(self.btn_recenter.setToolTip, "Resets the zoom and centres the spectrum in the view")
         self.btn_recenter.clicked.connect(self.recenter_plot)
+
+        self.btn_labels = self.texts.label(QPushButton(), "Labels")
+        self.btn_labels.setObjectName("btnLog")
+        self.btn_labels.setCheckable(True)
+        self.btn_labels.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.texts.bind(self.btn_labels.setToolTip, "Shows or hides the name and the energy above each peak")
+        # Through the settings page, which has the same option
+        self.btn_labels.toggled.connect(lambda shown: self.settings_page.set_values({"show_peak_labels": shown}))
 
         self.lbl_status = QLabel()
         self.lbl_status.setObjectName("statusBadge")
@@ -1334,8 +1417,10 @@ class GammaSpecApp(QMainWindow):
                                                    "saves the spectrum")
         self.btn_timed.clicked.connect(self.schedule_measurement)
 
-        self.btn_share = self.texts.label(self._side_button("share"), "Share a spectrum…")
+        self.btn_share = self.texts.label(self._side_button("share", leaves_settings=False), "Share a spectrum…")
         self.btn_share.clicked.connect(self.share_spectrum)
+        self.btn_feedback = self.texts.label(self._side_button("feedback", leaves_settings=False), "Send feedback")
+        self.btn_feedback.clicked.connect(lambda: open_page(FEEDBACK_URL, self))
 
         self.btn_settings = self.texts.label(self._side_button("settings", leaves_settings=False), "Settings")
         self.btn_settings.setCheckable(True)
@@ -1343,9 +1428,6 @@ class GammaSpecApp(QMainWindow):
 
         self.btn_help = self.texts.label(self._side_button("help", leaves_settings=False), "Help")
         help_menu = QMenu(self.btn_help)
-        self.act_feedback = self.texts.label(help_menu.addAction(""), "Send feedback")
-        self.act_feedback.setVisible(bool(FEEDBACK_URL))
-        self.act_feedback.triggered.connect(lambda: open_page(FEEDBACK_URL, self))
         self.act_donate = self.texts.label(help_menu.addAction(""), "☕ Support GammaNet")
         self.act_donate.setVisible(bool(DONATE_URL))
         self.act_donate.triggered.connect(lambda: open_page(DONATE_URL, self))
@@ -1390,9 +1472,11 @@ class GammaSpecApp(QMainWindow):
 
         # Below the header, the side bar and the content
         self.sidebar = Sidebar()
-        self.sidebar.add_bottom_button(self.btn_settings)
-        self.sidebar.add_bottom_button(self.btn_help)
+        for btn in (self.btn_share, self.btn_feedback, self.btn_settings, self.btn_help):
+            self.sidebar.add_bottom_button(btn)
+        # Once they are in the bar: shown before, a button opens for a moment as a window of its own
         self.btn_share.setVisible(bool(SPECTRUM_URL))
+        self.btn_feedback.setVisible(bool(FEEDBACK_URL))
         body = QHBoxLayout()
         body.setSpacing(0)  # the side bar has its own gap, which slides with it
         body.addWidget(self.sidebar)
@@ -1456,7 +1540,7 @@ class GammaSpecApp(QMainWindow):
         self.btn_spectrum = self.texts.label(self._side_button("spectrum", leaves_settings=False), "Spectrum and acquisition")
         self._add_function(self.btn_spectrum, self.main_page, (
             (self.texts.label(QLabel(), "Spectrum"),
-             (self.btn_open, self.btn_timed, self.btn_export, self.btn_compare, self.btn_share)),
+             (self.btn_open, self.btn_timed, self.btn_export, self.btn_compare)),
             (self.texts.label(QLabel(), "Background"), (self.btn_side_measure_bg, self.btn_set_bg, self.btn_load_bg)),
             (self.texts.label(QLabel(), "Calibration"), (self.btn_calibrate, self.btn_reset_cal)),
         ))
@@ -1475,27 +1559,6 @@ class GammaSpecApp(QMainWindow):
         self._build_spectrogram_page()
         self._show_function(self.main_page)
         content_layout.addWidget(self.pages, stretch=1)
-
-        # Controls: background on the left, view on the right
-        controls = QFrame()
-        controls.setObjectName("card")
-        ctl_layout = QHBoxLayout(controls)
-        ctl_layout.setContentsMargins(12, 8, 12, 8)
-        ctl_layout.setSpacing(8)
-        lbl_bg = self.texts.label(QLabel(), "Background")
-        lbl_bg.setObjectName("dim")
-        for widget in (
-            lbl_bg, self.chk_sub_bg, self.chk_show_bg, self.chk_auto_scale, self.spin_bg_scale,
-        ):
-            ctl_layout.addWidget(widget)
-        ctl_layout.addStretch()
-        for widget in (
-            self.lbl_smooth_title, self.slider_smooth, self.lbl_smooth_val, self._separator(),
-            self.chk_log, self.lbl_log_mult_title, self.slider_log_mult, self.lbl_log_mult_val,
-            self._separator(), self.btn_recenter,
-        ):
-            ctl_layout.addWidget(widget)
-        main_layout.addWidget(controls)
 
         # Background strip: which one is in use, and what to do if there is none or it is outdated
         self.bg_strip = QFrame()
@@ -1580,8 +1643,10 @@ class GammaSpecApp(QMainWindow):
         plot_header.addWidget(plot_title)
         plot_header.addSpacing(8)
         plot_header.addWidget(self.lbl_file)
-        plot_header.addStretch()
-        plot_header.addWidget(self.lbl_legend)
+        self.lbl_legend.setWordWrap(True)  # in a narrow window, instead of making it wider
+        self.lbl_legend.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        plot_header.addSpacing(8)
+        plot_header.addWidget(self.lbl_legend, stretch=1)
         plot_layout.addLayout(plot_header)
 
         empty_page = QWidget()
@@ -1631,6 +1696,29 @@ class GammaSpecApp(QMainWindow):
         column_layout.setSpacing(12)
         column_layout.addWidget(self.verdict_card)
         column_layout.addWidget(plot_card, stretch=1)
+
+        # Controls of the plot, below it: the background and the view, each in its row to fit in a narrow window
+        controls = QFrame()
+        controls.setObjectName("card")
+        rows = QVBoxLayout(controls)
+        rows.setContentsMargins(12, 8, 12, 8)
+        rows.setSpacing(8)
+        lbl_bg = self.texts.label(QLabel(), "Background")
+        lbl_bg.setObjectName("dim")
+        for widgets in (
+            (lbl_bg, self.chk_sub_bg, self.chk_show_bg, self.chk_auto_scale, self.spin_bg_scale, None, self.btn_recenter),
+            (self.lbl_smooth_title, self.slider_smooth, self.lbl_smooth_val, None, self.btn_labels, self.chk_log, self.lbl_log_mult_title,
+             self.slider_log_mult, self.lbl_log_mult_val),
+        ):
+            row = QHBoxLayout()
+            row.setSpacing(8)
+            for widget in widgets:
+                if widget is None:
+                    row.addStretch()
+                else:
+                    row.addWidget(widget)
+            rows.addLayout(row)
+        column_layout.addWidget(controls)
         splitter.addWidget(plot_column)
 
         # Side panel: metrics + tables
@@ -1675,6 +1763,10 @@ class GammaSpecApp(QMainWindow):
         self.ai_table = self._make_table(["Source", "Probability", "Evidence"], {1: 120, 2: 110}, bar_col=1, rows=5)
         self.cand_table = self._make_table(["Isotope", "Confidence", "Lines"], {1: 120, 2: 56}, bar_col=1, rows=5)
         self.table = self._make_table(["keV", "Height", "Net area", "Isotope", "ΔE"], {0: 56, 1: 56, 2: 108, 4: 46})
+        for tbl in (self.ai_table, self.cand_table):
+            tbl.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+            tbl.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
+            tbl.cellClicked.connect(lambda row, _, tbl=tbl: self._choose_row(tbl, row))
         cand_title = self.texts.label(QLabel(), "Evidence per isotope")
         peaks_title = self.texts.label(QLabel(), "Detected peaks")
         for title_lbl, tbl, stretch in (
@@ -1899,13 +1991,6 @@ class GammaSpecApp(QMainWindow):
             btn.clicked.connect(lambda: self.btn_settings.setChecked(False))
         return btn
 
-    @staticmethod
-    def _separator():
-        line = QFrame()
-        line.setObjectName("separator")
-        line.setFixedSize(1, 22)
-        return line
-
     def _make_table(self, headers, widths, bar_col=None, rows=None):
         """Read-only table; `widths` fixes columns and the rest take up the free space."""
         tbl = QTableWidget(0, len(headers))
@@ -1958,9 +2043,31 @@ class GammaSpecApp(QMainWindow):
             name = self.comparison.name
             entries.append((theme.C_COMPARE, "━", html.escape(name if len(name) <= 28 else name[:27] + "…")))
         entries += [(theme.C_PEAK, "●", tr("Identified peak")), (theme.C_PEAK, "○", tr("Unidentified"))]
-        self.lbl_legend.setText("&nbsp;&nbsp;&nbsp;&nbsp;".join(
-            f'<span style="color:{color}">{mark}</span> {name}' for color, mark, name in entries
+        if self._marked is not None:
+            name, found = self._marked
+            entries.append((theme.C_MARK, "●", tr("Peaks of {name}", name=name) if found else tr("No peaks of {name}", name=name)))
+        self.lbl_legend.setText("&nbsp;&nbsp;&nbsp; ".join(  # a line can only end between two entries
+            f'<span style="color:{color}">{mark}</span>&nbsp;{name.replace(" ", "&nbsp;")}' for color, mark, name in entries
         ))
+
+    def _choose_row(self, table, row):
+        """Mark in the plot the peaks of a source or an isotope. A second click takes the marks off."""
+        chosen = (table, table.item(row, 0).data(self.KEY_ROLE))
+        self._chosen = None if chosen == self._chosen else chosen
+        self.refresh_display(force_peaks=True)
+
+    def _chosen_isotopes(self):
+        """Isotopes of the chosen row. The lists change during a measurement: it only counts while it is in them."""
+        self._marked, isotopes = None, set()
+        for table in (self.ai_table, self.cand_table):
+            table.clearSelection()
+            for row in range(table.rowCount()):
+                key = table.item(row, 0).data(self.KEY_ROLE)
+                if self._chosen == (table, key):
+                    table.selectRow(row)
+                    self._marked = (label_name(key), 0)
+                    isotopes = CLASS_ISOTOPES.get(key, {key}) if table is self.ai_table else {key}
+        return isotopes
 
     def _declutter_labels(self):
         """Hide labels that would overlap, giving priority to the most relevant peaks."""
@@ -2007,6 +2114,7 @@ class GammaSpecApp(QMainWindow):
         self.worker.metrics_updated.connect(self.update_metrics)
         self.worker.rate_read.connect(self._on_rate)
         self.worker.status_changed.connect(self._update_status)
+        self.worker.connection_lost.connect(self._on_connection_lost)
         self.worker.error_occurred.connect(self.handle_error)
         self.worker.driver_needed.connect(self._offer_usb_driver)
         self.recorder.reset()
@@ -2027,6 +2135,15 @@ class GammaSpecApp(QMainWindow):
             self._set_status(text, "ok")
         else:
             self._set_status(text, "busy")
+
+    def _on_connection_lost(self):
+        """The worker goes on trying to connect. The spectrum stays; the rate is not known until then."""
+        if self.worker is None:
+            return
+        self.rate_page.history.add_gap()
+        self._last_cpm = None
+        self._show_rate()
+        self.lbl_dose_value.setText("-- µSv/h")
 
     def stop_acquisition(self):
         if self.worker:
@@ -2596,7 +2713,7 @@ class GammaSpecApp(QMainWindow):
             self.bg_strip.style().polish(self.bg_strip)
 
     def save_spectrum(self):
-        """As .xml, with the raw counts and the background apart, or as .csv, with what is on screen."""
+        """As .xml, .n42 or .spe, with the raw counts, or as .csv, with what is on screen."""
         title = tr("Save spectrum")
         if self.last_energies is None or self.last_counts is None:
             QMessageBox.information(self, title, tr("There is no spectrum to save."))
@@ -2605,17 +2722,18 @@ class GammaSpecApp(QMainWindow):
         on_screen = self._get_effective_counts()
         path, chosen = QFileDialog.getSaveFileName(
             self, title, re.sub(r'[\\/:*?"<>|]', "_", spectrum.name),
-            tr("Radiacode spectrum") + " (*.xml);;" + tr("Table") + " (*.csv)",
+            ";;".join((tr("Radiacode spectrum") + " (*.xml)", "ANSI N42.42 (*.n42)", "IAEA SPE (*.spe)", tr("Table") + " (*.csv)")),
         )
         if not path:
             return
         ext = os.path.splitext(path)[1].lower()
-        if ext not in (".xml", ".csv"):
-            ext = ".csv" if "*.csv" in chosen else ".xml"
+        writers = {".xml": write_xml, ".n42": write_n42, ".spe": write_spe, ".csv": None}
+        if ext not in writers:
+            ext = next((e for e in writers if f"*{e}" in chosen), ".xml")
             path += ext
         try:
-            if ext == ".xml":
-                write_xml(path, spectrum)
+            if writers[ext]:
+                writers[ext](path, spectrum)
                 return
             with open(path, mode="w", newline="", encoding="utf-8") as f:
                 writer = csv.writer(f)
@@ -2750,7 +2868,7 @@ class GammaSpecApp(QMainWindow):
             self.plot_widget.removeItem(item)
         self.peak_fills.clear()
 
-    def _mark_area(self, energies, shown, area, weight, is_log):
+    def _mark_area(self, energies, shown, area, weight, is_log, color):
         """Fill the counts of the net area: between the spectrum, as it is `shown`, and the line under the peak."""
         region = slice(area.first, area.last + 1)
         top, base = shown[region], area.base * weight[region]
@@ -2758,7 +2876,7 @@ class GammaSpecApp(QMainWindow):
             top, base = np.log10(np.maximum(top, 0.1)), np.log10(np.maximum(base, 0.1))
         x = energies[region]
         fill = pg.FillBetweenItem(pg.PlotCurveItem(x, np.maximum(top, base)), pg.PlotCurveItem(x, base),
-                                  brush=pg.mkBrush(self._alpha(theme.C_PEAK, 80)))
+                                  brush=pg.mkBrush(self._alpha(color, 80)))
         fill.setZValue(1)
         self.plot_widget.addItem(fill, ignoreBounds=True)
         self.peak_fills.append(fill)
@@ -2932,7 +3050,7 @@ class GammaSpecApp(QMainWindow):
             self.cand_table.setRowCount(0)
             self.ai_table.setRowCount(0)
             self._show_verdict(judge([], [], total_counts))
-            self._peak_context, self._peaks = ({}, None), []
+            self._peak_context, self._peaks, self._marked = ({}, None), [], None
             self._update_analysis_page()
             return
 
@@ -2962,6 +3080,7 @@ class GammaSpecApp(QMainWindow):
         for r, (label, pct, _) in enumerate(predictions[:5]):
             evidence = chain_evidence.get(label) or (tr("peak") if label in matched_iso_names else "-")
             self._set_cell(self.ai_table, r, 0, label_name(label))
+            self.ai_table.item(r, 0).setData(self.KEY_ROLE, label)
             self._set_cell(self.ai_table, r, 1, f"{pct:.1f}%", percent=pct)
             self._set_cell(self.ai_table, r, 2, evidence)
 
@@ -2981,10 +3100,18 @@ class GammaSpecApp(QMainWindow):
             parent = DAUGHTER_TO_CHAIN.get(iso_name)
             display_name = f"{label_name(iso_name)} ({label_name(parent)})" if parent else label_name(iso_name)
             self._set_cell(self.cand_table, r, 0, display_name)
+            self.cand_table.item(r, 0).setData(self.KEY_ROLE, iso_name)
             self._set_cell(self.cand_table, r, 1, f'{cand["confidence"]:.0f}%', percent=cand["confidence"])
             self._set_cell(self.cand_table, r, 2, f'{len(cand["matched_lines"])}/{cand["total_lines"]}')
 
-        new_labels = []  # (identified, net counts, label)
+        chosen = self._chosen_isotopes()
+        marked = [bool(chosen) and (identify_peak(e, candidate_scores=candidate_scores, supported=chosen) or ("",))[0] in chosen
+                  for e in raw_peak_e]
+        if self._marked is not None:
+            self._marked = (self._marked[0], sum(marked))
+        self._update_legend(show_bg=self.bg_curve.isVisible())
+
+        new_labels = []  # (marked, identified, net counts, label)
         peak_brushes = []
         self.table.setRowCount(len(peaks))
         for row, idx in enumerate(peaks):
@@ -2992,6 +3119,7 @@ class GammaSpecApp(QMainWindow):
             c_val = int(counts[idx])
             y_pos = np.log10(display_counts[idx]) if is_log else display_counts[idx]
             match = matches[row]
+            color = theme.C_MARK if marked[row] else theme.C_PEAK
 
             self._set_cell(self.table, row, 0, f"{e_val:.1f}")
             self._set_cell(self.table, row, 1, f"{c_val:,}")
@@ -3001,7 +3129,7 @@ class GammaSpecApp(QMainWindow):
                 tr("Counts of the peak above the line under it, with their statistical error (1 sigma).")
                 if area else tr("The peak does not stand out enough to measure its area."))
             if area and self.settings["show_peak_areas"]:
-                self._mark_area(energies, shown, area, weight, is_log)
+                self._mark_area(energies, shown, area, weight, is_log, color)
             if match:
                 iso, line_e, _, diff = match
                 iso = label_name(iso)
@@ -3012,10 +3140,10 @@ class GammaSpecApp(QMainWindow):
                 self._set_cell(self.table, row, 3, tr("Unknown"))
                 self._set_cell(self.table, row, 4, "-")
                 tag_html = f'<span style="color:{theme.C_TEXT_DIM}">{e_val:.0f} keV</span>'
-            peak_brushes.append(pg.mkBrush(theme.C_PEAK if match else theme.C_SURFACE))
+            peak_brushes.append(pg.mkBrush(color if match or marked[row] else theme.C_SURFACE))
 
             text_item = pg.TextItem(
-                html=f'<div style="text-align:center; color:{theme.C_TEXT}">{tag_html}</div>',
+                html=f'<div style="text-align:center; color:{color if marked[row] else theme.C_TEXT}">{tag_html}</div>',
                 anchor=(0.5, 1.25),
                 fill=pg.mkBrush(self._alpha(theme.C_SURFACE, 215)),
             )
@@ -3023,24 +3151,24 @@ class GammaSpecApp(QMainWindow):
             text_item.setPos(e_val, y_pos)
             text_item.setZValue(2.5)
             self.plot_widget.addItem(text_item, ignoreBounds=True)
-            new_labels.append((match is not None, net_peak_c[row], text_item))
+            new_labels.append((marked[row], match is not None, net_peak_c[row], text_item))
 
             if match and self.settings["show_ref_lines"]:
                 ref_line = pg.InfiniteLine(
                     pos=line_e,
                     angle=90,
                     movable=False,
-                    pen=pg.mkPen(color=self._alpha(theme.C_PEAK, 90), width=1),
+                    pen=pg.mkPen(color=self._alpha(color, 90), width=1),
                 )
                 self.plot_widget.addItem(ref_line)
                 self.peak_lines.append(ref_line)
 
         self.peak_scatter.setData(
             peak_e, peak_c, brush=peak_brushes,
-            pen=[pg.mkPen(theme.C_PEAK, width=1.5)] * len(peaks),
+            pen=[pg.mkPen(theme.C_MARK if m else theme.C_PEAK, width=1.5) for m in marked], size=[13 if m else 9 for m in marked],
         )
-        new_labels.sort(key=lambda item: item[:2], reverse=True)
-        self.peak_labels = [item[2] for item in new_labels]
+        new_labels.sort(key=lambda item: item[:3], reverse=True)
+        self.peak_labels = [item[3] for item in new_labels]
         self._declutter_labels()
         self._update_analysis_page()
 

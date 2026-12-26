@@ -27,7 +27,7 @@ GammaNet is a desktop application that reads the gamma spectrum of a Radiacode o
 - Shows the live spectrum, with the counts, the measurement time and the estimated dose.
 - Opens spectra saved with the Radiacode apps (`.xml`, `.csv`, `.rcspg`) and analyses them without a detector.
 - Compares two spectra on the same plot, scaled by time.
-- Saves the spectrum as a Radiacode `.xml` or as CSV.
+- Saves the spectrum as a Radiacode `.xml`, or as `.n42`, `.spe` or `.csv` for other programs.
 - Gives the most likely sources according to the neural network, which distinguishes 35 classes: single isotopes, natural series (Th-232, U-238, Ra-226), purified uranium, fission or activation mixtures, positron emitters, pure beta emitters, and gamma sources that are none of the others.
 - Detects peaks and compares them with 205 gamma and X-ray lines from 53 labels (isotopes and artefacts).
 - Fits the peaks of the regions you choose, with their residuals, resolution, net area and detection limit.
@@ -91,11 +91,15 @@ python main.py
 3. Place the sample and let counts accumulate. The first result comes at 1,000 counts, and below about 20,000 it is less reliable.
 4. Read the result in [**Analysis**](#analysis): what there is, how sure it is, how much, and whether the fit can be trusted.
 
+In **Spectrum and acquisition**, click a source or an isotope of the lists to mark its peaks in the plot in another colour, and again to take the marks off. The controls below the plot subtract the background, smooth the curve, change the scale and hide the labels of the peaks.
+
+If the USB connection fails, GammaNet tries to connect to the same Radiacode again for 10 minutes. The Radiacode goes on accumulating meanwhile, so the spectrum has no gap; the time plot does.
+
 **Clear** asks first, and also erases the spectrum accumulated in the Radiacode. Save it before if you want to keep it.
 
 ### Side bar
 
-The button with three lines, in the top left corner, shows and hides the side bar (also Ctrl+B). At the top are the functions of the app: **Spectrum and acquisition** (the live spectrum, with its peaks and candidates), [**Analysis**](#analysis), [**Regions**](#regions-of-interest), [**Composition**](#composition), [**Activity**](#activity), [**Nuclides**](#nuclides), [**Isotope ratios**](#isotope-ratios), [**Shielding and dose**](#shielding-and-dose), [**Batch analysis**](#batch-analysis), [**Quality control**](#quality-control), [**Time plot**](#time-plot-and-alarm) and [**Spectrogram**](#spectrogram). Below them are the options of the one in use, and at the bottom the settings and the help. The app remembers whether you left it open.
+The button with three lines, in the top left corner, shows and hides the side bar (also Ctrl+B). At the top are the functions of the app: **Spectrum and acquisition** (the live spectrum, with its peaks and candidates), [**Analysis**](#analysis), [**Regions**](#regions-of-interest), [**Composition**](#composition), [**Activity**](#activity), [**Nuclides**](#nuclides), [**Isotope ratios**](#isotope-ratios), [**Shielding and dose**](#shielding-and-dose), [**Batch analysis**](#batch-analysis), [**Quality control**](#quality-control), [**Time plot**](#time-plot-and-alarm) and [**Spectrogram**](#spectrogram). Below them are the options of the one in use, and at the bottom the buttons to share a spectrum and to send feedback, the settings and the help. The app remembers whether you left it open.
 
 The switch in the top right corner changes between the light mode, with a sun in its circle, and the dark one, with a moon. The measurement does not stop, and the app remembers the last one used. The PDF reports are always light, to be printed.
 
@@ -235,7 +239,7 @@ Control charts, as in a laboratory, to know whether the detector still measures 
 
 ### Scheduled measurement
 
-It stops the measurement at the time or the number of counts you choose, shows at about what time it will end, warns you and, if you want, saves the spectrum as `.xml`; **Show in folder** takes you to it. If the connection fails before, it saves what there is. If you do not start from zero, what is already measured counts too. The Radiacode itself goes on accumulating.
+It stops the measurement at the time or the number of counts you choose, shows at about what time it will end, warns you and, if you want, saves the spectrum as `.xml`; **Show in folder** takes you to it. If the connection is lost and does not come back, it saves what there is. If you do not start from zero, what is already measured counts too. The Radiacode itself goes on accumulating.
 
 ### Time plot and alarm
 
@@ -263,7 +267,13 @@ Press **Open spectrum…** (Ctrl+O) and drag the file to the rectangle, or look 
 
 **Compare** draws another saved spectrum over the current one, scaled to the same measurement time (or to the same counts, if a time is unknown). If the background is being subtracted, it is subtracted from both.
 
-**Save** writes a Radiacode `.xml` with the raw counts, the calibration in use, the time, the background and the serial number of the device; or a `.csv` table with the spectrum as it is on screen.
+**Save** writes a Radiacode `.xml` with the raw counts, the calibration in use, the time, the background and the serial number of the device; or, for other programs:
+
+- `.n42` (ANSI N42.42-2012), with the same data as the `.xml`;
+- `.spe` (IAEA), a simple text format with the raw counts, the calibration and the time, but without the background or the serial number;
+- `.csv`, a table with the spectrum as it is on screen.
+
+GammaNet does not open `.n42` or `.spe` files: keep the `.xml` if you want to come back to a spectrum.
 
 ### Settings
 
@@ -277,8 +287,8 @@ The **Help** menu, at the bottom of the side bar, has **About GammaNet** (versio
 
 Two more options open forms (`FEEDBACK_URL` and `SPECTRUM_URL` in `gammanet/about.py`):
 
-- **Send feedback**, in the same menu, opens the [feedback form](https://tally.so/r/aOxWOy).
-- **Share a spectrum**, in the side bar, saves a `.json` file and opens the [form](https://tally.so/r/rDKXOp) to attach it. The app sends nothing by itself. The file has the raw spectrum, the calibration, the measurement time, the detector model and your background, without the serial number or the dates.
+- **Send feedback**, at the bottom of the side bar, opens the [feedback form](https://tally.so/r/aOxWOy).
+- **Share a spectrum**, above it, saves a `.json` file and opens the [form](https://tally.so/r/rDKXOp) to attach it. The app sends nothing by itself. The file has the raw spectrum, the calibration, the measurement time, the detector model and your background, without the serial number or the dates.
 
 ### Your own background
 
@@ -396,7 +406,7 @@ The main files in `gammanet/`:
 
 The gamma lines come from ENSDF: *From ENSDF database as of December 20, 2026. Version available at http://www.nndc.bnl.gov/ensarchivals/*. They are downloaded through the IAEA LiveChart API and recalculated with `python tools/ensdf_lines.py`.
 
-Radiacode `.xml` files include the serial number of the device. So do those saved by GammaNet. Those you copy into `bench/data/` are kept out of Git; check any others before sharing them.
+Radiacode `.xml` files include the serial number of the device. So do the `.xml` and `.n42` files saved by GammaNet. Those you copy into `bench/data/` are kept out of Git; check any others before sharing them.
 
 The structure of the `.rcspg` files was learnt from [radiacode-tools](https://github.com/ckuethe/radiacode-tools), by Chris Kuethe.
 

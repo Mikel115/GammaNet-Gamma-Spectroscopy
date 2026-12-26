@@ -8,7 +8,9 @@ import struct
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 import zipfile
+from datetime import datetime
 from unittest import mock
 
 import numpy as np
@@ -19,7 +21,7 @@ sys.path[:0] = [REPO, os.path.join(REPO, "bench")]
 from gammanet import background as B  # noqa: E402
 import common as C  # noqa: E402
 from gammanet import i18n  # noqa: E402
-from gammanet.spectra import Spectrum, parse_duration, read_spectra, write_xml  # noqa: E402
+from gammanet.spectra import Spectrum, parse_duration, read_spectra, write_n42, write_spe, write_xml  # noqa: E402
 
 COEFFICIENTS = (-6.0, 2.4, 4e-4)
 CHANNELS = np.arange(1024)
@@ -152,6 +154,46 @@ class Reading(Files):
         with self.assertRaisesRegex(ValueError, "calibration"):
             write_xml(path, Spectrum(np.sqrt(CHANNELS + 1.0) * 90, CS137))
 
+    def test_n42(self):
+        path, ns = os.path.join(self.dir, "a.n42"), {"n": "http://physics.nist.gov/N42/2011/N42"}
+        write_n42(path, Spectrum(ENERGIES, CS137, 600.25, "Cs & co", "RC-110-000000", 1.7e9, Spectrum(ENERGIES + 1, FLAT, 6000.0)))
+        root = ET.parse(path).getroot()
+        self.assertEqual(root.findtext(".//n:RadInstrumentModelName", None, ns), "RC-110")
+        self.assertEqual(root.findtext(".//n:RadDetectorKindCode", None, ns), "CsI")
+        main, background = root.findall("n:RadMeasurement", ns)
+        for el, kind, counts, seconds, a0 in ((main, "Foreground", CS137, "PT600.25S", -6.0), (background, "Background", FLAT, "PT6000S", -5.0)):
+            self.assertEqual(el.findtext("n:MeasurementClassCode", None, ns), kind)
+            self.assertEqual(el.findtext(".//n:LiveTimeDuration", None, ns), seconds)
+            np.testing.assert_array_equal([float(c) for c in el.findtext(".//n:ChannelData", None, ns).split()], counts)
+            name = el.find("n:Spectrum", ns).get("energyCalibrationReference")
+            calibration = next(c for c in root.findall("n:EnergyCalibration", ns) if c.get("id") == name)
+            np.testing.assert_allclose([float(c) for c in calibration[0].text.split()], (a0, *COEFFICIENTS[1:]), atol=1e-6)
+        start = datetime.fromisoformat(main.findtext("n:StartDateTime", None, ns))
+        self.assertAlmostEqual(start.timestamp(), 1.7e9 - 600.25, delta=1)
+        self.assertIsNone(background.find("n:StartDateTime", ns))   # unknown: not invented
+
+    def test_spe(self):
+        path = os.path.join(self.dir, "a.spe")
+        write_spe(path, Spectrum(ENERGIES, CS137, 600.0, "Cs\n$DATA:", "RC-110-000000", 1.7e9))
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        self.assertNotIn("000000\n", text.split("$DATA:")[0])   # the serial number is not in it
+        blocks, name = {}, None
+        for line in text.splitlines():
+            if line.startswith("$"):
+                name = line
+                blocks[name] = []
+            else:
+                blocks[name].append(line)
+        self.assertEqual(blocks["$SPEC_ID:"], ["Cs $DATA:"])
+        self.assertEqual(blocks["$MEAS_TIM:"], ["600 600"])
+        self.assertEqual(blocks["$DATA:"][0], "0 1023")
+        np.testing.assert_array_equal([int(c) for c in blocks["$DATA:"][1:]], CS137)
+        np.testing.assert_allclose([float(c) for c in blocks["$MCA_CAL:"][1].split()[:3]], COEFFICIENTS, atol=1e-6)
+        write_spe(path, Spectrum(ENERGIES, CS137))
+        with open(path, encoding="utf-8") as f:
+            self.assertNotIn("$MEAS_TIM", f.read())
+
     def test_durations(self):
         for text, seconds in (("12,5", 12.5), ("PT1H2M3S", 3723.0), ("1:02:03", 3723.0), ("2:03", 123.0), ("soon", None)):
             self.assertEqual(parse_duration(text), seconds)
@@ -250,6 +292,44 @@ class Window(Files):
         self.assertIn("2020-09-13", w.lbl_bg_info.text())
         table, = read_spectra(self.save("mine.csv"))
         np.testing.assert_allclose(table.counts, net, atol=0.006)
+
+    def test_the_type_of_file_chosen_when_the_name_has_none(self):
+        self.window.on_new_spectrum(ENERGIES, CS137, 600.0)
+        for ext, start in (("xml", "<?xml"), ("n42", "<?xml"), ("spe", "$SPEC_ID"), ("csv", "channel")):
+            path = os.path.join(self.dir, "x")
+            with mock.patch.object(C.app.QFileDialog, "getSaveFileName", return_value=(path, f"Some (*.{ext})")):
+                self.window.btn_export.click()
+            with open(f"{path}.{ext}", encoding="utf-8") as f:
+                self.assertTrue(f.read().startswith(start))
+
+    def test_marks_the_peaks_of_the_row_clicked(self):
+        w = self.window
+        w.show()
+        counts = CS137 + np.round(3000 * np.exp(-0.5 * ((ENERGIES - 1460.8) / 34) ** 2))
+        w.on_new_spectrum(ENERGIES, counts, 600.0)
+        colors = lambda: [spot.brush().color().name() for spot in w.peak_scatter.points() if spot.pos().x() > 600]
+        plain = [C.app.theme.C_PEAK] * 2
+        self.assertEqual(colors(), plain)
+        rows = [w.cand_table.item(r, 0).text() for r in range(w.cand_table.rowCount())]
+        w.cand_table.cellClicked.emit(rows.index("Cs-137"), 0)
+        self.assertEqual(colors(), [C.app.theme.C_MARK, C.app.theme.C_PEAK])
+        self.assertIn("Cs-137", w.lbl_legend.text())
+        w.on_new_spectrum(ENERGIES, counts + 1, 601.0)   # it stays while the measurement goes on
+        w.refresh_display(force_peaks=True)
+        self.assertEqual(colors(), [C.app.theme.C_MARK, C.app.theme.C_PEAK])
+        w.cand_table.cellClicked.emit(rows.index("Cs-137"), 0)
+        self.assertEqual((colors(), w.cand_table.selectedItems()), (plain, []))
+        self.assertNotIn("Cs-137", w.lbl_legend.text())
+
+    def test_the_button_hides_the_labels_and_agrees_with_the_settings(self):
+        w = self.window
+        w.show()
+        w.on_new_spectrum(ENERGIES, CS137, 600.0)
+        self.assertTrue(any(lbl.isVisible() for lbl in w.peak_labels))
+        w.btn_labels.click()
+        self.assertFalse(any(lbl.isVisible() for lbl in w.peak_labels) or w.settings["show_peak_labels"])
+        w.settings_page.set_values({"show_peak_labels": True})
+        self.assertTrue(w.btn_labels.isChecked() and any(lbl.isVisible() for lbl in w.peak_labels))
 
     def test_comparison_is_scaled_to_the_time(self):
         w = self.window

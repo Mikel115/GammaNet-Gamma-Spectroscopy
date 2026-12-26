@@ -50,6 +50,30 @@ class SidebarTest(unittest.TestCase):
             animation.setCurrentTime(animation.duration())
             self.assertEqual(window.sidebar.isVisible(), is_open)
 
+    def test_nothing_opens_as_a_window_while_the_app_is_built(self):
+        """A widget shown before it has a parent flashes on the screen as a small window."""
+        shown = []
+
+        class Watch(C.app.QWidget):
+            def eventFilter(self, widget, event):
+                if event.type() == C.app.QEvent.Type.Show and isinstance(widget, C.app.QWidget) and widget.isWindow():
+                    shown.append(widget)
+                return False
+        watch = Watch()
+        self.qt.installEventFilter(watch)
+        self.addCleanup(self.qt.removeEventFilter, watch)
+        window = self.window()
+        self.assertEqual(shown, [])
+        window.show()
+        self.assertEqual(shown, [window])
+
+    def test_share_and_feedback_are_there_in_every_page(self):
+        window = self.window()
+        window.show()
+        for page in (window.main_page, window.dose_page):
+            window._show_function(page)
+            self.assertTrue(window.btn_share.isVisible() and window.btn_feedback.isVisible())
+
     def test_an_option_leaves_the_settings_page(self):
         window = self.window()
         window.btn_settings.click()

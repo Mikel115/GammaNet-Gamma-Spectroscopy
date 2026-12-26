@@ -1,6 +1,6 @@
 """
 Spectra saved by the Radiacode apps (.xml, .csv, .rcspg, or a .zip with several) and by GammaNet (.xml, .csv).
-No Qt here.
+It also writes .n42 and .spe, for other programs. No Qt here.
 
 The structure of the .rcspg files was learnt from radiacode-tools, by Chris Kuethe (MIT license):
 https://github.com/ckuethe/radiacode-tools
@@ -172,11 +172,11 @@ def _read_xml(data: bytes) -> list[Spectrum]:
 
 
 def _coefficients(energies):
-    """The calibration as a polynomial of degree 2, the only one that fits in the file."""
+    """The calibration as a polynomial of degree 2, the only one that fits in the files."""
     channels = np.arange(len(energies), dtype=float)
     a2, a1, a0 = np.polyfit(channels, energies, 2)
     if np.max(np.abs(a0 + a1 * channels + a2 * channels ** 2 - energies)) > 0.5:
-        raise ValueError(tr("The calibration of this spectrum does not fit in a Radiacode .xml file. Save it as .csv."))
+        raise ValueError(tr("The calibration of this spectrum does not fit in this type of file. Save it as .csv."))
     return a0, a1, a2
 
 
@@ -243,6 +243,78 @@ def write_xml(path: str, s: Spectrum):
 """
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
+
+
+# ------------------------------------------------------------------
+# .n42 and .spe, for other programs
+# ------------------------------------------------------------------
+def _n42_measurement(s: Spectrum, kind: str) -> tuple[str, str]:
+    """(calibration, measurement) of a spectrum. The standard asks for the date and the time: if unknown, they are left out."""
+    seconds, start = s.live_time_s, ""
+    if s.measured_at is not None:
+        began = datetime.fromtimestamp(s.measured_at - (seconds or 0.0)).astimezone()
+        start = f"    <StartDateTime>{began.isoformat(timespec='seconds')}</StartDateTime>\n"
+    real = f"    <RealTimeDuration>PT{seconds:.10g}S</RealTimeDuration>\n" if seconds else ""
+    live = f"      <LiveTimeDuration>PT{seconds:.10g}S</LiveTimeDuration>\n" if seconds else ""
+    calibration = f"""  <EnergyCalibration id="{kind}Calibration">
+    <CoefficientValues>{" ".join(f"{c:.9g}" for c in _coefficients(s.energies))}</CoefficientValues>
+  </EnergyCalibration>
+"""
+    measurement = f"""  <RadMeasurement id="{kind}">
+    <MeasurementClassCode>{kind}</MeasurementClassCode>
+{start}{real}    <Spectrum id="{kind}Spectrum" radDetectorInformationReference="Detector" energyCalibrationReference="{kind}Calibration">
+{live}      <ChannelData compressionCode="None">{" ".join(f"{c:.10g}" for c in s.counts)}</ChannelData>
+    </Spectrum>
+  </RadMeasurement>
+"""
+    return calibration, measurement
+
+
+def write_n42(path: str, s: Spectrum):
+    """Save a spectrum, with its background if it has one, as ANSI N42.42-2012."""
+    model = detector_model(s.serial or "")
+    crystal = ("<RadDetectorKindCode>CsI</RadDetectorKindCode>" if model and not model.endswith("G") else
+               "<RadDetectorKindCode>Other</RadDetectorKindCode>\n    <RadDetectorDescription>"
+               f"{'GAGG(Ce)' if model else 'Unknown'}</RadDetectorDescription>")
+    identifier = f"    <RadInstrumentIdentifier>{escape(s.serial)}</RadInstrumentIdentifier>\n" if s.serial else ""
+    parts = [_n42_measurement(s, "Foreground")]
+    if s.background is not None:
+        parts.append(_n42_measurement(s.background, "Background"))
+    calibrations, measurements = ("".join(texts) for texts in zip(*parts))
+    text = f"""<?xml version="1.0" encoding="utf-8"?>
+<RadInstrumentData xmlns="http://physics.nist.gov/N42/2011/N42">
+  <RadInstrumentDataCreatorName>GammaNet</RadInstrumentDataCreatorName>
+  <RadInstrumentInformation id="Instrument">
+    <RadInstrumentManufacturerName>Radiacode</RadInstrumentManufacturerName>
+{identifier}    <RadInstrumentModelName>{model or "Unknown"}</RadInstrumentModelName>
+    <RadInstrumentClassCode>Spectroscopic Personal Radiation Detector</RadInstrumentClassCode>
+    <RadInstrumentVersion>
+      <RadInstrumentComponentName>Software</RadInstrumentComponentName>
+      <RadInstrumentComponentVersion>GammaNet</RadInstrumentComponentVersion>
+    </RadInstrumentVersion>
+  </RadInstrumentInformation>
+  <RadDetectorInformation id="Detector">
+    <RadDetectorCategoryCode>Gamma</RadDetectorCategoryCode>
+    {crystal}
+  </RadDetectorInformation>
+{calibrations}{measurements}</RadInstrumentData>
+"""
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def write_spe(path: str, s: Spectrum):
+    """Save a spectrum in the text format of the IAEA. It has no place for the background."""
+    a0, a1, a2 = (f"{c:.9g}" for c in _coefficients(s.energies))
+    lines = ["$SPEC_ID:", re.sub(r"\s+", " ", s.name).strip().lstrip("$") or "GammaNet"]
+    if s.measured_at is not None:
+        lines += ["$DATE_MEA:", f"{datetime.fromtimestamp(s.measured_at - (s.live_time_s or 0.0)):%m/%d/%Y %H:%M:%S}"]
+    if s.live_time_s:
+        lines += ["$MEAS_TIM:", f"{s.live_time_s:.10g} {s.live_time_s:.10g}"]   # live and real
+    lines += ["$DATA:", f"0 {len(s.counts) - 1}", *(f"{c:.10g}" for c in s.counts)]
+    lines += ["$ENER_FIT:", f"{a0} {a1}", "$MCA_CAL:", "3", f"{a0} {a1} {a2} keV", "$ENDRECORD:"]
+    with open(path, "w", encoding="utf-8", newline="\r\n") as f:
+        f.write("\n".join(lines) + "\n")
 
 
 def parse_duration(text: str):
