@@ -50,6 +50,24 @@ class SidebarTest(unittest.TestCase):
             animation.setCurrentTime(animation.duration())
             self.assertEqual(window.sidebar.isVisible(), is_open)
 
+    def test_it_shows_that_the_list_goes_on(self):
+        window = self.window()
+        window.resize(1300, 700)
+        window.show()
+        self.qt.processEvents()
+        more, bar = window.sidebar.more_below, window.sidebar._scroll.verticalScrollBar()
+        self.assertGreater(bar.maximum(), 0)
+        self.assertTrue(more.isVisible())
+        view = window.sidebar._scroll.viewport().geometry()
+        self.assertEqual((more.geometry().bottom(), more.width()), (view.bottom(), view.width()))
+        bar.setValue(bar.maximum())
+        self.assertFalse(more.isVisible())
+        bar.setValue(0)
+        self.assertTrue(more.isVisible())
+        window.resize(1300, 1600)   # everything fits
+        self.qt.processEvents()
+        self.assertEqual((bar.maximum(), more.isVisible()), (0, False))
+
     def test_nothing_opens_as_a_window_while_the_app_is_built(self):
         """A widget shown before it has a parent flashes on the screen as a small window."""
         shown = []
