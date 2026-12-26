@@ -533,6 +533,13 @@ _ARTEFACTS = {"Aniq. e+e-", "Pb X-ray"}
 # The isotopes of the result are known to be there, so their lines can be somewhat further from the peak than in
 # _default_tolerance (0.022): in a real Ra-226 spectrum, the 768 keV line of Bi-214 appears at 751 keV
 SUPPORTED_TOLERANCE = 0.03
+# Limit of that tolerance, in keV, for a peak that nothing else explains: about half the width of a peak at
+# 1600 keV. In a real spectrum of thorium and uranium, the 1588 keV line of Ac-228 appears at 1550 keV,
+# joined with weaker lines below it
+SUPPORTED_MAX_KEV = 48.0
+# Peaks that a strong line leaves lower down, when one of the two 511 keV photons of a pair escapes from the
+# crystal. They only label peaks of an isotope of the result: they are not evidence for the rules
+_ESCAPE_LINES = (("Tl-208", 2614.5 - 511.0, "Talio-208 (escape simple de 2614.5 keV)"),)
 
 
 def _closest_line(energy_kev, tol, isotopes, scores):
@@ -575,10 +582,16 @@ def identify_peak(energy_kev: float, tolerance_kev: float | None = None, candida
         match = _closest_line(energy_kev, wide, supported, scores)
         if match:
             return match
+        for iso, line_e, desc in _ESCAPE_LINES:
+            if iso in supported and abs(energy_kev - line_e) <= wide:
+                return iso, line_e, desc, abs(energy_kev - line_e)
     allowed = None
     if candidate_scores is not None or supported is not None:
         allowed = {iso for iso, confidence in scores.items() if confidence >= PEAK_CONFIDENCE}
         if supported is not None:
             allowed &= _NATURAL
         allowed |= _ARTEFACTS
-    return _closest_line(energy_kev, tol, allowed, scores)
+    match = _closest_line(energy_kev, tol, allowed, scores)
+    if match is None and supported and tolerance_kev is None:
+        match = _closest_line(energy_kev, min(SUPPORTED_MAX_KEV, SUPPORTED_TOLERANCE * energy_kev), supported, scores)
+    return match
