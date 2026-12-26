@@ -9,7 +9,7 @@
 
 GammaNet is a desktop application that reads the gamma spectrum of a Radiacode over USB, or from a saved file, and identifies isotopes in real time. It combines a neural network, which compares the whole spectrum with your own background and learned only from physics simulations, with rules that compare the peaks against a library of gamma lines.
 
-![The page Analysis with a simulated spectrum of Cs-137](docs/screenshot.png)
+![Spectrum and acquisition with a simulated spectrum of thorium, whose peaks are marked in blue](docs/screenshot.png)
 
 *All the screenshots show simulated spectra, not real measurements.*
 
