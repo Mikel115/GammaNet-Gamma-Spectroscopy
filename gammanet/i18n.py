@@ -348,8 +348,12 @@ ES = {
     "Visual only, in log mode: multiplies by energy to highlight weak and high-energy peaks (K-40, Bi-214, Tl-208)":
         "Solo visual en modo Log: multiplica por energía para resaltar picos débiles y de alta energía (K-40, Bi-214, Tl-208)",
     "Save…": "Guardar…",
-    "Saves the spectrum as a Radiacode .xml, which keeps everything, or as a .csv table":
-        "Guarda el espectro como .xml de Radiacode, que lo conserva todo, o como tabla .csv",
+    "Saves the spectrum as a Radiacode .xml, which keeps everything, or as .n42, .spe or .csv for other programs":
+        "Guarda el espectro como .xml de Radiacode, que lo conserva todo, o como .n42, .spe o .csv para otros programas",
+    "Shows or hides the name and the energy above each peak": "Muestra u oculta el nombre y la energía encima de cada pico",
+    "Labels": "Etiquetas",
+    "Peaks of {name}": "Picos de {name}",
+    "No peaks of {name}": "Sin picos de {name}",
     "Compare": "Comparar",
     "Compare…": "Comparar…",
     "Stop comparing": "Quitar comparación",
@@ -357,8 +361,8 @@ ES = {
         "Dibuja otro espectro guardado encima de este, escalado al mismo tiempo de medida",
     "Open or measure a spectrum first.": "Primero abre o mide un espectro.",
     "Spectrum to compare with": "Espectro con el que comparar",
-    "The calibration of this spectrum does not fit in a Radiacode .xml file. Save it as .csv.":
-        "La calibración de este espectro no cabe en un .xml de Radiacode. Guárdalo como .csv.",
+    "The calibration of this spectrum does not fit in this type of file. Save it as .csv.":
+        "La calibración de este espectro no cabe en este tipo de archivo. Guárdalo como .csv.",
     "Calibration": "Calibración",
     "Calibrate with a source…": "Calibrar con una fuente…",
     "Corrects the energies with the lines of the source being measured: Th-232, Ra-226, K-40, Cs-137, Co-60, Eu-152 or Na-22":
@@ -482,7 +486,12 @@ ES = {
     "The Radiacode is in use by another program. Close it (for example the official Radiacode app) and press \"Connect USB\" again.\n\nDetails: {e}":
         "Otro programa está usando el Radiacode. Ciérralo (por ejemplo, la app oficial de Radiacode) y pulsa "
         "\"Conectar USB\" de nuevo.\n\nDetalles: {e}",
-    "Error reading the spectrum: {e}": "Error leyendo espectro: {e}",
+    "● Connection lost. Reconnecting…": "● Conexión perdida. Reconectando…",
+    "Another Radiacode is connected.": "Hay otro Radiacode conectado.",
+    "The connection with the Radiacode was lost and did not come back in {n} minutes.\n\n{e}":
+        "Se perdió la conexión con el Radiacode y no ha vuelto en {n} minutos.\n\n{e}",
+    "The connection came back, but the Radiacode has started a new spectrum. What was measured before is still on screen. Save it before you connect again.":
+        "La conexión ha vuelto, pero el Radiacode ha empezado un espectro nuevo. Lo que se había medido sigue en pantalla. Guárdalo antes de volver a conectar.",
     "Could not save settings.json: {e}": "No se pudo guardar settings.json: {e}",
     "Could not delete calibration.json: {e}": "No se pudo eliminar calibration.json: {e}",
     "Could not save calibration.json: {e}": "No se pudo guardar calibration.json: {e}",

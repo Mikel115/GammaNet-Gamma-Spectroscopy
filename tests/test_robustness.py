@@ -107,6 +107,31 @@ class SlowDevice:
         return []
 
 
+class FlakyDevice(SlowDevice):
+    """One that fails and comes back. What it has accumulated is in the class: it survives the disconnections.
+    It only changes when the test says so."""
+    seconds, plugged, serial, opened = 0, True, "RC-110-TEST", 0
+
+    def __init__(self):
+        if not FlakyDevice.plugged:
+            raise OSError("not there")
+        FlakyDevice.opened += 1
+
+    def serial_number(self):
+        return FlakyDevice.serial
+
+    def spectrum(self):
+        if not FlakyDevice.plugged:
+            raise OSError("USB error")
+        n = FlakyDevice.seconds
+        return SimpleNamespace(a0=-6.0, a1=2.4, a2=4e-4, counts=[n] * 1024, duration=datetime.timedelta(seconds=n))
+
+    def spectrum_reset(self):
+        if not FlakyDevice.plugged:
+            raise OSError("USB error")
+        FlakyDevice.seconds = 1
+
+
 class Window(Folder):
     def setUp(self):
         super().setUp()
@@ -147,6 +172,84 @@ class Window(Folder):
         w.stop_acquisition()
         self.app.processEvents()
         self.assertEqual((w.lbl_status.text(), w.device_serial), ("● Stopped", ""))
+
+    def flaky(self):
+        """The window, measuring with a FlakyDevice."""
+        FlakyDevice.seconds, FlakyDevice.plugged, FlakyDevice.serial, FlakyDevice.opened = 100, True, "RC-110-TEST", 0
+        for patch in (mock.patch.object(C.app, "RadiaCode", FlakyDevice), mock.patch.object(C.app.RadiaCodeWorker, "RETRY_S", 0.05)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        w = self.window
+        w.settings["interval_ms"] = 10
+        w.start_acquisition()
+        self.addCleanup(w.stop_acquisition)
+        self.run_until(lambda: w.last_counts is not None)
+        return w
+
+    def unplug(self, w):
+        FlakyDevice.plugged = False
+        self.run_until(lambda: "Reconnecting" in w.lbl_status.text())
+
+    def test_it_connects_again_and_the_measurement_goes_on(self):
+        w = self.flaky()
+        w.timed_run = {"seconds": 1e6, "counts": None, "folder": None, "started": True}
+        w.update_metrics(100.0, 0.1)
+        self.unplug(w)
+        self.assertEqual((w.lbl_cpm_value.text(), w.btn_stop.isEnabled()), ("--", True))
+        before = w.last_duration_s
+        time.sleep(0.2)
+        FlakyDevice.seconds, FlakyDevice.plugged = 150, True
+        self.run_until(lambda: "Connected" in w.lbl_status.text() and w.last_duration_s > before)
+        self.assertIsNotNone(w.timed_run)
+        self.assertEqual(w.device_serial, "RC-110-TEST")
+        self.messages.critical.assert_not_called()
+
+    def test_another_radiacode_does_not_take_its_place(self):
+        w = self.flaky()
+        self.unplug(w)
+        opened, FlakyDevice.serial, FlakyDevice.plugged = FlakyDevice.opened, "RC-103-OTHER", True
+        self.run_until(lambda: FlakyDevice.opened > opened + 1)
+        self.assertIn("Reconnecting", w.lbl_status.text())
+        FlakyDevice.serial = "RC-110-TEST"
+        self.run_until(lambda: "Connected" in w.lbl_status.text())
+
+    def test_a_radiacode_that_started_again_does_not_erase_what_is_on_screen(self):
+        w = self.flaky()
+        self.unplug(w)
+        before, FlakyDevice.seconds = w.last_duration_s, 1
+        FlakyDevice.plugged = True
+        self.run_until(lambda: w.worker is None)
+        self.app.processEvents()
+        self.assertEqual(w.last_duration_s, before)
+        self.messages.critical.assert_called_once()
+
+    def test_clear_while_disconnected_is_done_afterwards(self):
+        w = self.flaky()
+        self.unplug(w)
+        w.worker.request_reset()
+        FlakyDevice.plugged = True
+        self.run_until(lambda: "Connected" in w.lbl_status.text())
+        self.run_until(lambda: w.last_duration_s == 1)
+        self.messages.critical.assert_not_called()
+
+    def test_it_gives_up_and_saves_the_scheduled_measurement(self):
+        w = self.flaky()
+        w.timed_run = {"seconds": 1e6, "counts": None, "folder": self.dir, "started": True}
+        with mock.patch.object(C.app.RadiaCodeWorker, "GIVE_UP_S", 0.3):
+            self.unplug(w)
+            self.run_until(lambda: w.worker is None)
+        self.messages.critical.assert_called_once()
+        self.assertTrue(os.path.exists(w._timed_path))
+        self.assertEqual(w.lbl_status.text(), "● Stopped")
+
+    def test_stop_while_it_reconnects(self):
+        w = self.flaky()
+        with mock.patch.object(C.app.RadiaCodeWorker, "RETRY_S", 60.0):
+            self.unplug(w)
+            start = time.monotonic()
+            w.stop_acquisition()
+        self.assertLess(time.monotonic() - start, 2.0)
+        self.assertEqual(w.lbl_status.text(), "● Stopped")
 
     def test_the_same_spectrum_is_not_drawn_twice(self):
         w, shown = self.window, []

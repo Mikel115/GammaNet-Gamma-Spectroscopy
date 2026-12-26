@@ -74,16 +74,16 @@ class Share(unittest.TestCase):
         self.open_url.assert_not_called()
 
     def test_feedback_opens_its_form(self):
-        self.window.act_feedback.trigger()
+        self.window.btn_feedback.click()
         self.assertEqual(self.open_url.call_args.args[0].toString(), URL)
 
     def test_hidden_without_forms(self):
         with mock.patch.object(C.app, "FEEDBACK_URL", ""), mock.patch.object(C.app, "SPECTRUM_URL", ""):
             window = C.app.GammaSpecApp()
         self.addCleanup(window.close)
-        self.assertFalse(window.act_feedback.isVisible())
+        self.assertTrue(window.btn_feedback.isHidden())
         self.assertTrue(window.btn_share.isHidden())
-        self.assertTrue(self.window.act_feedback.isVisible())
+        self.assertFalse(self.window.btn_feedback.isHidden())
         self.assertFalse(self.window.btn_share.isHidden())
 
 
