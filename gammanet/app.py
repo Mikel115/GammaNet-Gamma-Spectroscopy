@@ -3190,7 +3190,7 @@ class GammaSpecApp(QMainWindow):
             line = pg.InfiniteLine(pos=line_e, angle=90, movable=False, label=f"{label_name(iso)} · {line_e:.0f} keV",
                                    labelOpts={"position": heights[i % 2], "color": theme.C_MARK, "rotateAxis": (1, 0), "anchors": [(0, 0.5), (0, 0.5)],
                                               "fill": pg.mkBrush(self._alpha(theme.C_SURFACE, 215))},
-                                   pen=pg.mkPen(color=self._alpha(theme.C_MARK, 170), width=1, style=Qt.PenStyle.DashLine))
+                                   pen=pg.mkPen(color=self._alpha(theme.C_MARK, 230), width=1, style=Qt.PenStyle.DashLine))
             line.label.setFont(self._label_font)
             self.plot_widget.addItem(line)
             self.peak_lines.append(line)
