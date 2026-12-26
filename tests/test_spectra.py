@@ -321,6 +321,22 @@ class Window(Files):
         self.assertEqual((colors(), w.cand_table.selectedItems()), (plain, []))
         self.assertNotIn("Cs-137", w.lbl_legend.text())
 
+    def test_the_label_of_a_marked_peak_is_that_of_the_chosen_source(self):
+        """At 93 keV there are lines of uranium and of thorium."""
+        w = self.window
+        w.show()
+        counts = np.round(400 * np.exp(-ENERGIES.clip(0) / 300) + 9000 * np.exp(-0.5 * ((ENERGIES - 92.6) / 9) ** 2))
+        labels = lambda: " ".join(label.toPlainText() for label in w.peak_labels)
+        with mock.patch.object(C.app, "supported_isotopes", return_value={"Th-234"}):
+            w.on_new_spectrum(ENERGIES, counts, 600.0)
+            w.refresh_display(force_peaks=True)
+            self.assertIn("Th-234", labels())
+            with mock.patch.object(w, "_chosen_isotopes", return_value={"Ac-228"}):
+                w.refresh_display(force_peaks=True)
+            self.assertIn("Ac-228", labels())
+            self.assertNotIn("Th-234", labels())
+            self.assertIn("Th-234", w.table.item(0, 3).text())   # the table gives the result
+
     def test_the_lines_that_are_not_seen_are_marked_too(self):
         w = self.window
         w.show()

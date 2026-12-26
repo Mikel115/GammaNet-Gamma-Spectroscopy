@@ -3163,6 +3163,9 @@ class GammaSpecApp(QMainWindow):
                 self._set_cell(self.table, row, 3, tr("Unknown"))
                 self._set_cell(self.table, row, 4, "-")
                 tag_html = f'<span style="color:{theme.C_TEXT_DIM}">{e_val:.0f} keV</span>'
+            if marked[row]:   # in the plot, the line of the chosen source, which may be at the same place as that of another
+                iso, line_e = label_name(of_chosen[row][0]), of_chosen[row][1]
+                tag_html = f'<b>{iso}</b><br><span style="color:{theme.C_TEXT_DIM}">{e_val:.0f} keV</span>'
             peak_brushes.append(pg.mkBrush(color if match or marked[row] else theme.C_SURFACE))
 
             text_item = pg.TextItem(
