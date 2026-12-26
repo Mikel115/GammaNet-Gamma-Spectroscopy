@@ -153,6 +153,7 @@ QFrame#card {{
     border-radius: 4px;
 }}
 QFrame#sidebar {{ background-color: {theme.C_SIDEBAR}; border-radius: 4px; }}
+QFrame#sideBottom {{ background-color: {theme.C_SURFACE}; border: 1px solid {theme.C_AXIS}; border-radius: 4px; }}
 QScrollArea#sideScroll, QWidget#sideContent {{ background-color: {theme.C_SIDEBAR}; }}
 QScrollArea#card, QWidget#sidePanel {{ background-color: {theme.C_SURFACE}; }}
 QFrame#separator {{ background-color: {theme.C_BORDER}; }}
