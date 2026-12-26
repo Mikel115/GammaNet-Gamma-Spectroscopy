@@ -995,6 +995,7 @@ class GammaSpecApp(QMainWindow):
         self._alarm_timer.timeout.connect(self._sound_alarm)
         self.bg_run = None             # "Measure background" in progress: {"target_s", "started"}
         self._chosen = None            # row clicked in the lists of sources and isotopes: (table, class or isotope)
+        self._expected = []            # lines of it that are at no peak: (isotope, keV, relative intensity)
         self._marked = None            # what is marked in the plot because of it: (name to show, number of peaks)
         self.peak_labels = []
         self.peak_lines = []
@@ -2046,6 +2047,8 @@ class GammaSpecApp(QMainWindow):
         if self._marked is not None:
             name, found = self._marked
             entries.append((theme.C_MARK, "●", tr("Peaks of {name}", name=name) if found else tr("No peaks of {name}", name=name)))
+            if self._expected:
+                entries.append((theme.C_MARK, "┆", tr("Expected, but not detected")))
         self.lbl_legend.setText("&nbsp;&nbsp;&nbsp; ".join(  # a line can only end between two entries
             f'<span style="color:{color}">{mark}</span>&nbsp;{name.replace(" ", "&nbsp;")}' for color, mark, name in entries
         ))
@@ -2071,6 +2074,9 @@ class GammaSpecApp(QMainWindow):
 
     def _declutter_labels(self):
         """Hide labels that would overlap, giving priority to the most relevant peaks."""
+        for line in self.peak_lines:
+            if getattr(line, "label", None) is not None:
+                line.label.setVisible(self.settings["show_peak_labels"])
         if not self.peak_labels:
             return
         if not self.settings["show_peak_labels"]:
@@ -3117,8 +3123,10 @@ class GammaSpecApp(QMainWindow):
         peak_c = np.log10(display_counts[peaks]) if is_log else display_counts[peaks]
 
         chosen = self._chosen_isotopes()
-        marked = [bool(chosen) and (identify_peak(e, candidate_scores=candidate_scores, supported=chosen) or ("",))[0] in chosen
-                  for e in raw_peak_e]
+        of_chosen = [identify_peak(e, candidate_scores=candidate_scores, supported=chosen) if chosen else None for e in raw_peak_e]
+        marked = [m is not None and m[0] in chosen for m in of_chosen]
+        self._expected = nuclides.expected_lines(chosen, float(energies[-1]), [
+            e for peak, m, is_marked in zip(raw_peak_e, of_chosen, marked) if is_marked for e in (float(peak), m[1])])
         if self._marked is not None:
             self._marked = (self._marked[0], sum(marked))
         self._update_legend(show_bg=self.bg_curve.isVisible())
@@ -3146,7 +3154,7 @@ class GammaSpecApp(QMainWindow):
                 iso, line_e, _, diff = match
                 iso = label_name(iso)
                 self._set_cell(self.table, row, 3, f"{iso} ({line_e:.0f})")
-                self._set_cell(self.table, row, 4, f"±{diff:.1f}")
+                self._set_cell(self.table, row, 4, f"±{diff:.{1 if diff < 9.95 else 0}f}")
                 tag_html = f'<b>{iso}</b><br><span style="color:{theme.C_TEXT_DIM}">{e_val:.0f} keV</span>'
             else:
                 self._set_cell(self.table, row, 3, tr("Unknown"))
@@ -3174,6 +3182,18 @@ class GammaSpecApp(QMainWindow):
                 )
                 self.plot_widget.addItem(ref_line)
                 self.peak_lines.append(ref_line)
+
+        # The name goes along the line, at two heights in turn: there may be many, close together. In linear scale
+        # they go higher, because almost all the labels of the peaks are at the bottom
+        heights = (0.03, 0.30) if is_log else (0.50, 0.76)
+        for i, (iso, line_e, _) in enumerate(sorted(self._expected, key=lambda line: line[1])):
+            line = pg.InfiniteLine(pos=line_e, angle=90, movable=False, label=f"{label_name(iso)} · {line_e:.0f} keV",
+                                   labelOpts={"position": heights[i % 2], "color": theme.C_MARK, "rotateAxis": (1, 0), "anchors": [(0, 0.5), (0, 0.5)],
+                                              "fill": pg.mkBrush(self._alpha(theme.C_SURFACE, 215))},
+                                   pen=pg.mkPen(color=self._alpha(theme.C_MARK, 170), width=1, style=Qt.PenStyle.DashLine))
+            line.label.setFont(self._label_font)
+            self.plot_widget.addItem(line)
+            self.peak_lines.append(line)
 
         self.peak_scatter.setData(
             peak_e, peak_c, brush=peak_brushes,

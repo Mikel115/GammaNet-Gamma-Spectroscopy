@@ -354,6 +354,7 @@ ES = {
     "Labels": "Etiquetas",
     "Peaks of {name}": "Picos de {name}",
     "No peaks of {name}": "Sin picos de {name}",
+    "Expected, but not detected": "Esperado, pero no detectado",
     "Compare": "Comparar",
     "Compare…": "Comparar…",
     "Stop comparing": "Quitar comparación",

@@ -120,6 +120,10 @@ class PeakLabels(unittest.TestCase):
         self.assertAlmostEqual(identify_peak(2122.7, supported={"Tl-208"})[1], 2103.5)
         self.assertIsNone(identify_peak(2122.7, candidate_scores={"Tl-208": 90.0}, supported={"Cs-137"}))
 
+    def test_lines_that_cannot_be_separated(self):  # in a real spectrum, its centre is at 334 keV
+        for energy in (327.5, 334.0):
+            self.assertAlmostEqual(identify_peak(energy, supported={"Ac-228"})[1], 338.3)
+
     def test_potassium_next_to_thorium(self):  # the wider tolerance must not take the peak of the background
         for energy in (1440.0, 1461.0, 1480.0):
             self.assertEqual(identify_peak(energy, candidate_scores={"K-40": 90.0}, supported={"Pb-212", "Tl-208", "Ac-228"})[0], "K-40")

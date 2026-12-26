@@ -91,7 +91,7 @@ python main.py
 3. Place the sample and let counts accumulate. The first result comes at 1,000 counts, and below about 20,000 it is less reliable.
 4. Read the result in [**Analysis**](#analysis): what there is, how sure it is, how much, and whether the fit can be trusted.
 
-In **Spectrum and acquisition**, click a source or an isotope of the lists to mark its peaks in the plot in another colour, and again to take the marks off. The controls below the plot subtract the background, smooth the curve, change the scale and hide the labels of the peaks.
+In **Spectrum and acquisition**, click a source or an isotope of the lists to mark its peaks in the plot in another colour, and again to take the marks off. Dashed lines show where its other lines should be: those that were not detected, because they are too weak or are hidden by stronger peaks. The controls below the plot subtract the background, smooth the curve, change the scale and hide the labels of the peaks.
 
 If the USB connection fails, GammaNet tries to connect to the same Radiacode again for 10 minutes. The Radiacode goes on accumulating meanwhile, so the spectrum has no gap; the time plot does.
 

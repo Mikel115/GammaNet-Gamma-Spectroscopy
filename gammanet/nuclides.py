@@ -38,6 +38,7 @@ NUCLIDES = {
     "Aniq. e+e-": (None, ARTEFACT), "Pb X-ray": (None, ARTEFACT),
 }
 MIN_INTENSITY = 0.05    # of the main line: weaker ones are not looked for
+EXPECTED_INTENSITY = 0.10   # the same, for the lines marked in the plot of the main page
 ABSORBED_KEV = 100.0    # below, the sample itself or a thin container can hide a line
 LINES = {}              # isotope -> [(keV, relative intensity)], the main one first
 for _isotope, _energy, _intensity, _ in ISOTOPE_LIBRARY:
@@ -103,6 +104,22 @@ def _visible_lines(isotope, last):
         else:
             groups.append((energy, intensity))
     return [g for g in groups if g[1] >= MIN_INTENSITY]
+
+
+def expected_lines(isotopes, last, seen) -> list:
+    """
+    (isotope, keV, relative intensity) of the lines of `isotopes` that are at none of the peaks in `seen` (keV), up
+    to `last`. Lines that would make a single peak are given once, with the strongest of them.
+    """
+    lines = sorted(((isotope, *line) for isotope in isotopes if isotope in LINES for line in _visible_lines(isotope, last)),
+                   key=lambda line: (-line[2], line[1]))
+    out, taken = [], list(seen)
+    for isotope, middle, intensity in lines:
+        energy = max((i, e) for e, i in LINES[isotope] if abs(e - middle) < 0.5 * float(fwhm_kev(middle)))[1]
+        if intensity >= EXPECTED_INTENSITY and all(abs(energy - e) > 0.6 * float(fwhm_kev(energy)) for e in taken):
+            out.append((isotope, energy, intensity))
+            taken.append(energy)
+    return out
 
 
 def evidence(isotope, serial, energies, counts, background=None, bg_scale=1.0) -> list[Evidence]:
