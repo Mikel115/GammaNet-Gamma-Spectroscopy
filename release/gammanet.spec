@@ -41,6 +41,7 @@ a = Analysis(
         (os.path.join(REPO, "gammanet", "model", "shapes.npz"), "gammanet/model"),
         (os.path.join(REPO, "gammanet", "model", "ratios.npz"), "gammanet/model"),
         (os.path.join(REPO, "gammanet", "model", "shields.npz"), "gammanet/model"),
+        (os.path.join(REPO, "gammanet", "model", "tails.npz"), "gammanet/model"),
     ],
     excludes=["torch", "tkinter", "matplotlib", "PyQt5", "PyQt6", "IPython", "pytest"],
 )

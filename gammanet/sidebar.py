@@ -11,6 +11,7 @@ ICONS = {
     "menu": '<path d="M4 6h16M4 12h16M4 18h16"/>',
     "spectrum": '<path d="M4 4v16h16"/><path d="M7 16.5c2.5 0 2.5-9.5 4.5-9.5s2 9.5 4 9.5c1.5 0 1.5-4 2.5-4s1 4 2 4"/>',
     "regions": '<path d="M4 4v16h16"/><path d="M8 4v12M17 4v12" stroke-dasharray="2 2.4"/><path d="M9 16c2 0 2-8 3.5-8s1.5 8 3.5 8"/>',
+    "refined": '<path d="M4 4v16h16"/><path d="M7 20c3 0 2.5-9 5-9s3 9 7 9" stroke-dasharray="2 2.4"/><path d="M10 20V7M15 20v-9"/>',
     "composition": '<path d="M4 4v16h16"/><path d="M7 20c2 0 2.5-11 4.5-11s2 11 4 11M12 20c1.5 0 2-6 3.5-6s1.5 6 3.5 6"/>',
     "activity": '<circle cx="12" cy="12" r="1.5"/><ellipse cx="12" cy="12" rx="9" ry="3.8" transform="rotate(45 12 12)"/>'
                 '<ellipse cx="12" cy="12" rx="9" ry="3.8" transform="rotate(-45 12 12)"/>',

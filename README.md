@@ -31,6 +31,7 @@ GammaNet is a desktop application that reads the gamma spectrum of a Radiacode o
 - Gives the most likely sources according to the neural network, which distinguishes 35 classes: single isotopes, natural series (Th-232, U-238, Ra-226), purified uranium, fission or activation mixtures, positron emitters, pure beta emitters, and gamma sources that are none of the others.
 - Detects peaks and compares them with 205 gamma and X-ray lines from 53 labels (isotopes and artefacts).
 - Fits the peaks of the regions you choose, with their residuals, resolution, net area and detection limit.
+- Refines the peaks: finds the lines behind them, also when two overlap, with the error of each one. It can measure the resolution of your detector with a known source to do it better.
 - Splits the whole spectrum into your background and each radionuclide, and shows the residuals.
 - Dates purified thorium, and estimates the U-235 abundance of uranium without radium.
 - Calculates the dose rate near a source, and how much of it each shield takes off.

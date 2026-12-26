@@ -13,6 +13,7 @@ SIMULATION_PATH = os.path.join(PACKAGE, "model", "simulation.npz")   # spectrum 
 SHIELDS_PATH = os.path.join(PACKAGE, "model", "shields.npz")  # photons of each source and what gets through each material
 RATIOS_PATH = os.path.join(PACKAGE, "model", "ratios.npz")    # two isotopes of the same sample, for their ratio
 SHAPES_PATH = os.path.join(PACKAGE, "model", "shapes.npz")   # of each source, for the composition
+TAILS_PATH = os.path.join(PACKAGE, "model", "tails.npz")     # what a gamma line leaves out of its peak, for the refined peaks
 
 
 def config_dir() -> str:

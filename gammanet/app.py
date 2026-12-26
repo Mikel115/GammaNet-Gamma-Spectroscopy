@@ -52,7 +52,10 @@ from gammanet.open_dialog import OpenSpectrumDialog, dropped_file
 from gammanet.paths import ICON_LOGO_PATH, LOGO_PATH, NETWORK_PATH, SETTINGS_PATH, SIMULATION_PATH, user_data_dir, write_json
 from gammanet.rate_page import Alarm, RatePage
 from gammanet.ratios_page import RatiosPage
+from gammanet.refined_page import RefinedPage
 from gammanet.regions_page import Analysis, RegionsPage
+from gammanet.resolution import save as save_resolution
+from gammanet.resolution_dialog import ResolutionDialog
 from gammanet.report import Report, ReportDialog, write_report
 from gammanet.share import detector_model, save_shared_spectrum, shared_spectrum
 from gammanet.sidebar import ICON_GAP, Sidebar, line_icon
@@ -1044,6 +1047,7 @@ class GammaSpecApp(QMainWindow):
         self.settings_page.texts.refresh()
         self.summary_page.retranslate()
         self.regions_page.retranslate()
+        self.refined_page.retranslate()
         self.composition_page.retranslate()
         self.activity_page.retranslate()
         self.nuclides_page.retranslate()
@@ -1548,6 +1552,7 @@ class GammaSpecApp(QMainWindow):
         pg.setConfigOptions(antialias=True)
         self._build_summary_page()
         self._build_regions_page()
+        self._build_refined_page()
         self._build_composition_page()
         self._build_activity_page()
         self._build_nuclides_page()
@@ -1555,7 +1560,7 @@ class GammaSpecApp(QMainWindow):
         self._build_dose_page()
         self._build_batch_page()
         self._build_quality_page()
-        self.spectrum_pages = (self.main_page, self.summary_page, self.regions_page, self.composition_page, self.activity_page, self.nuclides_page, self.ratios_page, self.quality_page)
+        self.spectrum_pages = (self.main_page, self.summary_page, self.regions_page, self.refined_page, self.composition_page, self.activity_page, self.nuclides_page, self.ratios_page, self.quality_page)
         self._build_rate_page()
         self._build_spectrogram_page()
         self._show_function(self.main_page)
@@ -1839,6 +1844,18 @@ class GammaSpecApp(QMainWindow):
         self.btn_report.clicked.connect(self.save_report)
         self._add_function(self.btn_regions, self.regions_page, (
             (self.texts.label(QLabel(), "Regions"), (self.btn_regions_open, self.btn_regions_csv, self.btn_report)),
+        ))
+
+    def _build_refined_page(self):
+        self.refined_page = RefinedPage(self._line_at)
+        self.refined_page.btn_measure.clicked.connect(self.measure_resolution)
+        self.btn_refined = self.texts.label(self._side_button("refined", leaves_settings=False), "Refined peaks")
+        self.btn_refined_open = self.texts.label(self._side_button("open"), "Open spectrum…")
+        self.btn_refined_open.clicked.connect(self.btn_open.click)
+        self.btn_refined_csv = self.texts.label(self._side_button("save"), "Save as .csv…")
+        self.btn_refined_csv.clicked.connect(self.save_refined)
+        self._add_function(self.btn_refined, self.refined_page, (
+            (self.texts.label(QLabel(), "Refined peaks"), (self.btn_refined_open, self.btn_refined_csv)),
         ))
 
     def _build_composition_page(self):
@@ -3288,21 +3305,45 @@ class GammaSpecApp(QMainWindow):
             return
         self._save_table(self.composition_page, title, "composition")
 
+    def _line_at(self, energy):
+        """Name of the gamma line at an energy, given what the spectrum has, or an empty text."""
+        scores, supported = self._peak_context
+        match = identify_peak(energy, candidate_scores=scores, supported=supported)
+        return f"{label_name(match[0])} ({match[1]:.0f})" if match else ""
+
+    def save_refined(self):
+        title = tr("Save the refined peaks")
+        if self.refined_page.can_save():
+            self._save_table(self.refined_page, title, "refined")
+        else:
+            QMessageBox.information(self, title, tr("There are no refined peaks to save."))
+
+    def measure_resolution(self):
+        """Measure how wide the peaks of the detector are with the spectrum on screen, and keep it for that detector."""
+        sample = self._sample()
+        if sample is None or not sample.serial or self.spectrum_origin[1]:
+            QMessageBox.information(self, tr("Resolution of the detector"), tr(
+                "It needs a spectrum with the serial number of the detector: one measured now, or a .xml of a Radiacode."))
+            return
+        dialog = ResolutionDialog(self.refined_page.tails, sample, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted or dialog.measured is None:
+            return
+        try:
+            save_resolution(dialog.measured)
+        except OSError as e:
+            QMessageBox.critical(self, tr("Resolution of the detector"), str(e))
+            return
+        self.refined_page.refresh()
+
     def _update_regions(self):
         if self.last_counts is None or self.last_energies is None or len(self.last_counts) <= 10:
             self.regions_page.show_analysis(None)
             return
         background = self._get_scaled_background() if self.chk_sub_bg.isChecked() else None
-        scores, supported = self._peak_context
-
-        def line(energy):
-            match = identify_peak(energy, candidate_scores=scores, supported=supported)
-            return f"{label_name(match[0])} ({match[1]:.0f})" if match else ""
-
         level = self.lbl_level.isVisibleTo(self.verdict_card)
         self.regions_page.show_analysis(Analysis(
             self.last_energies[:-4], self.last_counts[:-4], None if background is None else background[:-4],
-            float(self.spin_bg_scale.value()), self.last_duration_s, self.settings["min_snr"], line,
+            float(self.spin_bg_scale.value()), self.last_duration_s, self.settings["min_snr"], self._line_at,
             tr("Measuring the background") if self.bg_run is not None else self.lbl_verdict.text(),
             self.lbl_level.text() if level else "", self.lbl_level.property("state") or "" if level else "",
         ))
