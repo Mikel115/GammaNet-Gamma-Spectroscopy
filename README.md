@@ -91,7 +91,7 @@ python main.py
 3. Place the sample and let counts accumulate. The first result comes at 1,000 counts, and below about 20,000 it is less reliable.
 4. Read the result in [**Analysis**](#analysis): what there is, how sure it is, how much, and whether the fit can be trusted.
 
-In **Spectrum and acquisition**, click a source or an isotope of the lists to mark its peaks in the plot in another colour, and again to take the marks off. The controls below the plot subtract the background, smooth the curve, change the scale and hide the labels of the peaks.
+In **Spectrum and acquisition**, click a source or an isotope of the lists to mark its peaks in the plot in another colour, and again to take the marks off. Dashed lines show where its other lines should be: those that were not detected, because they are too weak or are hidden by stronger peaks. The controls below the plot subtract the background, smooth the curve, change the scale and hide the labels of the peaks.
 
 If the USB connection fails, GammaNet tries to connect to the same Radiacode again for 10 minutes. The Radiacode goes on accumulating meanwhile, so the spectrum has no gap; the time plot does.
 
@@ -139,7 +139,7 @@ Emitters such as Sr-90/Y-90 give no useful gamma peaks, only a continuous excess
 
 ### Area of the peaks
 
-The table of detected peaks gives the net area of each one with its statistical error (1 sigma), as in `5,240 ± 2%`, and the plot colours the part that has been added up (it can be turned off in the settings). It is what stands above a straight line under the peak, so with peaks that overlap it is only approximate. Peaks whose area is less than 3 times its error are taken as noise: they are not shown and do not count as evidence of any isotope. The area is not an activity: that would need the efficiency of the detector.
+The table of detected peaks gives the net area of each one with its statistical error (1 sigma), as in `5,240 ± 2%`, and the plot colours the part that has been added up (it can be turned off in the settings). It is what stands above a straight line under the peak, so with peaks that overlap it is only approximate. Peaks whose area is less than 3 times its error are taken as noise: they are not shown and do not count as evidence of any isotope. With **Log scale**, the plot and the table also show peaks that are tiny next to the highest one, such as the 2614 keV line of Tl-208, if they stand out clearly from what is around them. They do not change the result. The area is not an activity: that would need the efficiency of the detector.
 
 ### Regions of interest
 

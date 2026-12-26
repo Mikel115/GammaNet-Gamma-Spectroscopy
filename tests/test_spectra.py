@@ -321,6 +321,44 @@ class Window(Files):
         self.assertEqual((colors(), w.cand_table.selectedItems()), (plain, []))
         self.assertNotIn("Cs-137", w.lbl_legend.text())
 
+    def test_the_lines_that_are_not_seen_are_marked_too(self):
+        w = self.window
+        w.show()
+        w.on_new_spectrum(ENERGIES, CS137, 600.0)
+        self.assertEqual((w._expected, w._chosen_isotopes()), ([], set()))
+        w.cand_table.setRowCount(1)
+        w._set_cell(w.cand_table, 0, 0, "Co-60")
+        w.cand_table.item(0, 0).setData(w.KEY_ROLE, "Co-60")
+        dashed = lambda: sorted(line.value() for line in w.peak_lines if line.pen.style() == C.app.Qt.PenStyle.DashLine)
+        with mock.patch.object(w, "_chosen_isotopes", return_value={"Co-60", "Cs-137"}):
+            w._marked = ("test", 0)
+            w.refresh_display(force_peaks=True)
+            self.assertEqual([round(e) for e in dashed()], [1173, 1332])   # that of Cs-137 has its peak
+            self.assertIn("not&nbsp;detected", w.lbl_legend.text())
+            names = lambda: [line.label.isVisible() for line in w.peak_lines if getattr(line, "label", None)]
+            self.assertEqual(names(), [True, True])
+            w.btn_labels.click()
+            self.assertEqual((names(), len(dashed())), ([False, False], 2))
+        w.refresh_display(force_peaks=True)
+        self.assertEqual((dashed(), w._expected), ([], []))
+
+    def test_small_peaks_only_in_log_scale(self):
+        w = self.window
+        w.show()
+        gauss = lambda energy, sigma: np.exp(-0.5 * ((ENERGIES - energy) / sigma) ** 2)
+        counts = np.round(80000 * np.exp(-ENERGIES.clip(0) / 300) + 600000 * gauss(661.7, 22) + 1500 * gauss(1460.8, 34))
+        w.on_new_spectrum(ENERGIES, counts, 600.0)
+        energies = lambda: [spot.pos().x() for spot in w.peak_scatter.points()]
+        linear, result, listed = energies(), w.lbl_verdict.text(), list(w._peaks)
+        self.assertFalse([e for e in linear if e > 1000])
+        w.chk_log.setChecked(True)
+        small, = [e for e in energies() if e not in linear]
+        self.assertAlmostEqual(small, 1460.8, delta=20)
+        self.assertEqual(w.table.rowCount(), len(linear) + 1)
+        self.assertEqual((w.lbl_verdict.text(), w._peaks), (result, listed))
+        w.chk_log.setChecked(False)
+        self.assertEqual(energies(), linear)
+
     def test_the_button_hides_the_labels_and_agrees_with_the_settings(self):
         w = self.window
         w.show()

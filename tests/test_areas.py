@@ -6,7 +6,7 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from gammanet.background import beta_excess, fwhm_kev, peak_areas, significant_peaks  # noqa: E402
+from gammanet.background import beta_excess, fwhm_kev, peak_areas, significant_peaks, small_peaks  # noqa: E402
 
 E = -6.0 + 2.4 * np.arange(1020) + 4e-4 * np.arange(1020) ** 2
 WIDTH = np.gradient(E)
@@ -69,6 +69,28 @@ class Noise(unittest.TestCase):
         self.assertEqual(len(heights), len(areas))
         for area in areas:
             self.assertAlmostEqual(area.area / 3000.0, 1.0, delta=0.2)
+
+
+class SmallPeaks(unittest.TestCase):
+    """Far below the highest peak, so detect_peaks leaves them out."""
+
+    def found(self, spectrum):
+        return E[small_peaks(E, spectrum, significant_peaks(E, spectrum)[0])]
+
+    def test_thallium_next_to_a_very_high_peak(self):
+        rng = np.random.default_rng(4)
+        spectrum = rng.poisson(CONTINUUM + peak(93.0, 2.0e6) + peak(2614.5, 1500.0))
+        self.assertFalse(np.any(E[significant_peaks(E, spectrum)[0]] > 2000.0))
+        np.testing.assert_allclose(self.found(spectrum), [2614.5], atol=30.0)
+
+    def test_no_peaks_in_the_noise(self):
+        rng = np.random.default_rng(5)
+        for times in (1.0, 30.0, 1000.0):
+            self.assertLess(np.mean([len(self.found(rng.poisson(times * CONTINUUM))) for _ in range(50)]), 0.05)
+
+    def test_a_peak_already_found_is_not_repeated(self):
+        spectrum = np.random.default_rng(6).poisson(CONTINUUM + peak(662.0, 30000.0))
+        self.assertEqual(len(self.found(spectrum)), 0)
 
 
 class Beta(unittest.TestCase):

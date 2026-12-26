@@ -13,6 +13,7 @@ import time
 from dataclasses import asdict, dataclass
 
 import numpy as np
+from scipy.ndimage import gaussian_filter1d
 from scipy.signal import find_peaks
 
 from gammanet.paths import config_dir, write_json
@@ -206,6 +207,48 @@ def significant_peaks(energies, counts, min_snr=3.5, scaled_bg=None, bg_scale=1.
             return peaks, heights, areas
         peaks, heights = np.delete(peaks, worst), np.delete(heights, worst)
     return peaks, heights, []
+
+
+# For small_peaks: counts above the line under the peak, in times their error, for a `min_snr` of 3.5, and
+# relative to that line. Measured in real spectra: the 2614 keV peak of Tl-208 gives 24 and 1.0 with thorium,
+# and that of K-40 gives 7 and 0.4 in the background. The humps of the continuum stay below 0.15.
+SMALL_PEAK_SIGMA = 6.0
+SMALL_PEAK_CONTRAST = 0.25
+SMALL_PEAK_MIN_KEV = 100.0   # below it, the threshold of the detector looks like a peak
+
+
+def small_peaks(energies, counts, peaks, min_snr=3.5, scaled_bg=None, bg_scale=1.0):
+    """
+    Peaks that detect_peaks leaves out because they are tiny next to the highest one: channel indices.
+
+    Each one is compared only with what it has around: the counts in the width of a peak, against those at
+    both sides. `peaks` are the ones already found, and nothing is looked for next to them. They are for the
+    plot in log scale, where they can be seen: they do not count for the result.
+    """
+    energies, counts = np.asarray(energies, dtype=float), np.asarray(counts, dtype=float)
+    if len(energies) < 20:
+        return np.array([], dtype=int)
+    net = counts if scaled_bg is None else counts - scaled_bg
+    noise = counts if scaled_bg is None else counts + scaled_bg * bg_scale
+    net_sum, noise_sum = np.r_[0.0, np.cumsum(net)], np.r_[0.0, np.cumsum(noise)]
+    width = fwhm_kev(energies)
+    lo, a, b, hi = (np.searchsorted(energies, energies + k * width) for k in (-1.25, -0.5, 0.5, 1.25))
+    ratio = (b - a) / np.maximum((a - lo) + (hi - b), 1)
+    line = ratio * (net_sum[a] - net_sum[lo] + net_sum[hi] - net_sum[b])
+    area = net_sum[b] - net_sum[a] - line
+    error = np.sqrt(np.maximum(noise_sum[b] - noise_sum[a]
+                               + ratio ** 2 * (noise_sum[a] - noise_sum[lo] + noise_sum[hi] - noise_sum[b]), 1.0))
+    sigmas = area / error
+    good = ((sigmas >= SMALL_PEAK_SIGMA * min_snr / 3.5) & (area >= SMALL_PEAK_CONTRAST * np.maximum(line, 1.0))
+            & (energies >= SMALL_PEAK_MIN_KEV) & (energies - 1.25 * width > energies[0]) & (hi < len(energies)))
+    found, taken = [], [float(energies[p]) for p in peaks]
+    smoothed = gaussian_filter1d(net, 4.0)
+    for i in sorted(np.flatnonzero(good), key=lambda i: -sigmas[i]):
+        if all(abs(energies[i] - e) > 1.25 * width[i] for e in taken):
+            taken.append(float(energies[i]))
+            near = np.flatnonzero(np.abs(energies - energies[i]) <= 0.3 * width[i])
+            found.append(int(near[np.argmax(smoothed[near])]))
+    return np.array(sorted(found), dtype=int)
 
 
 def _group_areas(net, noise, peaks, first, last):

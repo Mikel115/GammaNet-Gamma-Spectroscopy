@@ -17,6 +17,8 @@ The descriptions in ISOTOPE_LIBRARY are in Spanish; the app does not show them. 
 """
 import math
 
+from gammanet.background import fwhm_kev
+
 # Format: (isotope, energy_keV, relative_intensity, description)
 ISOTOPE_LIBRARY = [
     # ------------------------------------------------------------------
@@ -552,6 +554,17 @@ def _closest_line(energy_kev, tol, isotopes, scores):
             if rank > best_rank:
                 best_rank = rank
                 best_match = (iso, line_e, desc, diff)
+    if best_match is None:
+        return None
+    # Lines that a Radiacode cannot separate make one peak, and it belongs to the strongest: the peak that appears
+    # at 328-334 keV is the 338 keV line of Ac-228, not the one of 328 keV, almost four times weaker
+    iso, line_e, _, _ = best_match
+    intensity = max(i for e, i, _ in _RULE_LINES[iso] if e == line_e)
+    together = [(i, e, d) for e, i, d in _RULE_LINES[iso]
+                if i >= 2.0 * intensity and max(abs(e - line_e), abs(e - energy_kev)) < 0.5 * fwhm_kev(e)]
+    if together:
+        _, line_e, desc = max(together)
+        best_match = (iso, line_e, desc, abs(energy_kev - line_e))
     return best_match
 
 
