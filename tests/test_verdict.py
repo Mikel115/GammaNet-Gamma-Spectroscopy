@@ -114,6 +114,16 @@ class PeakLabels(unittest.TestCase):
         self.assertIsNone(labels[0])
         self.assertEqual(labels[1:], ["Pb-212", "Ac-228", "Tl-208", "Ac-228"])
 
+    def test_high_energy_peaks_of_thorium(self):  # both were unknown in a real spectrum of 11 hours
+        peaks = {234.4: 18700, 574.8: 3400, 909.7: 1450, 1549.8: 316, 2122.7: 167}
+        self.assertEqual(self.labels(peaks, "Serie Th-232"), ["Pb-212", "Tl-208", "Ac-228", "Ac-228", "Tl-208"])
+        self.assertAlmostEqual(identify_peak(2122.7, supported={"Tl-208"})[1], 2103.5)
+        self.assertIsNone(identify_peak(2122.7, candidate_scores={"Tl-208": 90.0}, supported={"Cs-137"}))
+
+    def test_potassium_next_to_thorium(self):  # the wider tolerance must not take the peak of the background
+        for energy in (1440.0, 1461.0, 1480.0):
+            self.assertEqual(identify_peak(energy, candidate_scores={"K-40": 90.0}, supported={"Pb-212", "Tl-208", "Ac-228"})[0], "K-40")
+
     def test_radium(self):  # they were labelled Zr-95 (751) and Zn-65 (1113)
         peaks = {241.7: 500, 295.6: 700, 352.2: 1000, 607.8: 500, 751.1: 60, 1113.5: 60}
         self.assertEqual(self.labels(peaks, "Serie Ra-226"), ["Pb-214"] * 3 + ["Bi-214"] * 3)
