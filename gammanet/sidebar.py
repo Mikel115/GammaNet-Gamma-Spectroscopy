@@ -1,8 +1,10 @@
 """Side bar with the options of the app, which slides in and out, and its line icons."""
-from PySide6.QtCore import QByteArray, QEasingCurve, QRectF, Qt, QVariantAnimation
-from PySide6.QtGui import QIcon, QPainter, QPixmap
+from PySide6.QtCore import QByteArray, QEasingCurve, QEvent, QPointF, QRectF, Qt, QVariantAnimation
+from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QFrame, QPushButton, QScrollArea, QStyle, QVBoxLayout, QWidget
+
+from gammanet import theme
 
 # Strokes on a 24x24 grid
 ICONS = {
@@ -67,6 +69,44 @@ def line_icon(name: str, color: str, off_color: str, dpr: float = 1.0, size: int
     return icon
 
 
+class MoreBelow(QWidget):
+    """Over the lower edge of a scroll area: the list fades out, with an arrow, while it goes on further down."""
+    HEIGHT = 44
+
+    def __init__(self, area: QScrollArea):
+        super().__init__(area)
+        self._area = area
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)  # the options under it still work
+        self.hide()
+        area.viewport().installEventFilter(self)
+        area.verticalScrollBar().valueChanged.connect(self._update)
+        area.verticalScrollBar().rangeChanged.connect(self._update)
+
+    def _update(self):
+        view, bar = self._area.viewport().geometry(), self._area.verticalScrollBar()
+        self.setGeometry(view.x(), view.bottom() + 1 - self.HEIGHT, view.width(), self.HEIGHT)
+        self.setVisible(bar.value() < bar.maximum())
+        self.raise_()
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.Resize:
+            self._update()
+        return False
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        fade = QLinearGradient(0, 0, 0, self.height())
+        for at, alpha in ((0.0, 0), (0.6, 235), (1.0, 255)):
+            color = QColor(theme.C_SIDEBAR)
+            color.setAlpha(alpha)
+            fade.setColorAt(at, color)
+        painter.fillRect(self.rect(), fade)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor(theme.C_ACCENT), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        x, y = self.width() / 2, self.height() - 7.0
+        painter.drawPolyline(QPolygonF([QPointF(x - 7, y - 6), QPointF(x, y), QPointF(x + 7, y - 6)]))
+
+
 class Sidebar(QWidget):
     """
     The functions of the app on top, below them the options of the one in use, and at the bottom those of the app. Its width goes from 0 to WIDTH plus GAP, the space that separates it from the
@@ -105,6 +145,7 @@ class Sidebar(QWidget):
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._scroll.setWidget(content)
         top.layout().addWidget(self._scroll)
+        self.more_below = MoreBelow(self._scroll)
         self._functions = QVBoxLayout()
         self._functions.setSpacing(2)
         inner.addLayout(self._functions)
