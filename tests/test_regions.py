@@ -11,7 +11,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [REPO]
 
 from gammanet.background import fwhm_kev  # noqa: E402
-from gammanet.regions import SIGMA_TO_FWHM, Region, around, find_regions, fit_regions, write_csv  # noqa: E402
+from gammanet.regions import SIGMA_TO_FWHM, FittedPeak, Region, around, find_regions, fit_regions, write_csv  # noqa: E402
 
 E = -6.0 + 2.4 * np.arange(1020) + 4e-4 * np.arange(1020) ** 2
 
@@ -27,6 +27,16 @@ def spectrum(peaks, level=60.0):
 
 
 class Fit(unittest.TestCase):
+    def test_when_the_fit_can_tell_nothing(self):
+        peak = lambda area, error, limit: FittedPeak(23.0, 0.0, 12.0, 0.0, area, error, limit)
+        self.assertFalse(peak(75742.0, 31720.0, 2000.0).reliable)   # seen in a real spectrum, as "not detected"
+        self.assertFalse(peak(411.0, 216.0, 316.0).reliable)
+        self.assertTrue(peak(150.0, 90.0, 316.0).reliable)
+        self.assertTrue(peak(9000.0, 100.0, 400.0).reliable)
+        rng = np.random.default_rng(3)
+        empty = [fit_regions([around(e)], E, rng.poisson(spectrum([])))[0].peaks[0] for e in (300.0, 662.0, 1461.0) for _ in range(40)]
+        self.assertGreater(np.mean([p.reliable for p in empty]), 0.95)
+
     def test_values_and_errors_of_a_peak(self):
         expected = spectrum([(661.7, 4000)])
         rng = np.random.default_rng(1)

@@ -53,6 +53,16 @@ class Page(RegionsCase):
         self.assertEqual(self.page.table.rowCount(), 2)
         self.assertFalse(self.page.btn_find.isEnabled())
 
+    def test_a_fit_that_can_tell_nothing_gives_no_numbers(self):
+        self.window.btn_regions.click()
+        self.open([(661.7, 9000)])
+        peak = self.page.fits[0].peaks[0]
+        peak.area, peak.area_error, peak.limit = 75742.0, 31720.0, 2000.0
+        self.page._fill_table()
+        self.page._show_values(self.page.fits[0], peak)
+        self.assertEqual([self.page.table.item(0, c).text() for c in (1, 4, 5)], ["Unreliable fit", "–", "–"])
+        self.assertEqual((self.page.lbl_line.text(), self.page.values["area"].text()), ("Unreliable fit", "–"))
+
     def test_add_change_and_remove(self):
         self.open([(661.7, 9000)])
         self.window.btn_regions.click()

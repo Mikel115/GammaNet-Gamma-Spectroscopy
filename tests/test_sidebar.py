@@ -68,6 +68,18 @@ class SidebarTest(unittest.TestCase):
         self.qt.processEvents()
         self.assertEqual((bar.maximum(), more.isVisible()), (0, False))
 
+    def test_the_active_button_can_be_read_under_the_mouse(self):
+        window = self.window()
+        window.show()
+        self.addCleanup(C.app.apply_theme, self.qt, False)
+        for dark in (False, True):
+            C.app.apply_theme(self.qt, dark)
+            button = next(b for b in window.sidebar.findChildren(C.app.QPushButton) if b.isChecked())
+            self.qt.processEvents()
+            button.setAttribute(C.app.Qt.WidgetAttribute.WA_UnderMouse, True)
+            color = button.grab().toImage().pixelColor(button.width() - 12, button.height() // 2)
+            self.assertEqual(color.name(), C.app.theme.C_ACCENT)
+
     def test_nothing_opens_as_a_window_while_the_app_is_built(self):
         """A widget shown before it has a parent flashes on the screen as a small window."""
         shown = []

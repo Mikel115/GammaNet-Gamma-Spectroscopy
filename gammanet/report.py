@@ -460,9 +460,9 @@ class _Drawing:
                         area = pm(peak.area, peak.area_error, 0)
                         rate = pm(peak.area / time, peak.area_error / time, 3) if time else "–"
                     else:
-                        name = tr("Not detected")
-                        area = f"< {number(peak.limit)}"
-                        rate = f"< {number(peak.limit / time, 3)}" if time else "–"
+                        name = tr("Not detected") if peak.reliable else tr("Unreliable fit")
+                        area = f"< {number(peak.limit)}" if peak.reliable else "–"
+                        rate = f"< {number(peak.limit / time, 3)}" if time and peak.reliable else "–"
                     row([str(n), name,
                          number(peak.center, 1) if peak.fixed else pm(peak.center, peak.center_error, 1),
                          "–" if peak.fixed else pm(peak.fwhm, peak.fwhm_error, 1),
@@ -487,7 +487,8 @@ class _Drawing:
 
     def fit(self, box, first, fit):
         a = self.r.analysis
-        names = [a.line(p.center) or tr("Unknown line") if p.detected else tr("Not detected") for p in fit.peaks]
+        names = [a.line(p.center) or tr("Unknown line") if p.detected else tr("Not detected") if p.reliable
+                 else tr("Unreliable fit") for p in fit.peaks]
         self.text(QRectF(box.left(), box.top(), box.width(), 130),
                   " · ".join(f"{n}  {name}" for n, name in enumerate(names, first)), 80, bold=True)
         plot = QRectF(box.left() + 400, box.top() + 150, box.width() - 400, box.height() - 730)

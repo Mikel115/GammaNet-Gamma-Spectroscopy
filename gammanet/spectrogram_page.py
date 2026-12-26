@@ -5,7 +5,7 @@ from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSplitter, QStackedWidget, QVBoxLayout, QWidget
 
 from gammanet import theme
-from gammanet.i18n import Texts, tr
+from gammanet.i18n import Texts, number, tr
 from gammanet.plots import faded, paint_plot
 
 
@@ -169,7 +169,7 @@ class SpectrogramPage(QWidget):
         else:
             counts, _, _ = found
             self.curve.setData(self.calibrated(self.spectrogram)[:-4], counts[:-4])
-            text += " · " + tr("{n} counts", n=f"{int(counts.sum()):,}")
+            text += " · " + tr("{n} counts", n=number(int(counts.sum())))
         self.lbl_section.setText(text)
 
     def _paint(self):

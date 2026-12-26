@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from gammanet import alarm_sound, theme
-from gammanet.i18n import Texts, tr
+from gammanet.i18n import Texts, number, tr
 from gammanet.plots import paint_plot
 
 
@@ -327,7 +327,7 @@ class RatePage(QWidget):
             if len(known):
                 numbers = ((tr("Now"), known[-1]), (tr("Mean"), known.mean()), (tr("Maximum"), known.max()))
                 text += f'<span style="color:{theme.C_TEXT_DIM}">' + "".join(
-                    f"&nbsp;&nbsp;&nbsp;&nbsp;{word}: {number:,.{digits}f}" for word, number in numbers) + "</span>"
+                    f"&nbsp;&nbsp;&nbsp;&nbsp;{word}: {number(value, digits)}" for word, value in numbers) + "</span>"
             label.setText(text)
             curve.setData(data[:, 0], values)
             level = self.levels().get("cpm" if column == 1 else "dose")

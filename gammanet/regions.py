@@ -45,6 +45,12 @@ class FittedPeak:
         return self.area >= DETECTED_SIGMA * self.area_error
 
     @property
+    def reliable(self):
+        """Whether the fit can tell if there is a peak. If its area is not clear of its error, but any of them is above
+        the detection limit, the peak and the continuum are mixed up: neither the area nor the limit mean anything."""
+        return self.detected or max(abs(self.area), self.area_error) <= self.limit
+
+    @property
     def resolution(self):
         return 100.0 * self.fwhm / self.center
 
@@ -249,4 +255,4 @@ def write_csv(path, rows, live_time_s):
             writer.writerow([f"{fit.region.low:.1f}", f"{fit.region.high:.1f}", line, f"{p.center:.2f}",
                              f"{p.center_error:.2f}", f"{p.fwhm:.2f}", f"{p.fwhm_error:.2f}", f"{p.resolution:.2f}",
                              f"{p.area:.1f}", f"{p.area_error:.1f}", f"{p.area / live_time_s:.5f}" if live_time_s else "",
-                             f"{p.limit:.1f}", "yes" if p.detected else "no", f"{fit.chi2:.2f}"])
+                             f"{p.limit:.1f}", "yes" if p.detected else "no" if p.reliable else "unreliable fit", f"{fit.chi2:.2f}"])
