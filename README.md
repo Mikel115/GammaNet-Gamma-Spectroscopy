@@ -139,7 +139,7 @@ Emitters such as Sr-90/Y-90 give no useful gamma peaks, only a continuous excess
 
 ### Area of the peaks
 
-The table of detected peaks gives the net area of each one with its statistical error (1 sigma), as in `5,240 ± 2%`, and the plot colours the part that has been added up (it can be turned off in the settings). It is what stands above a straight line under the peak, so with peaks that overlap it is only approximate. Peaks whose area is less than 3 times its error are taken as noise: they are not shown and do not count as evidence of any isotope. The area is not an activity: that would need the efficiency of the detector.
+The table of detected peaks gives the net area of each one with its statistical error (1 sigma), as in `5,240 ± 2%`, and the plot colours the part that has been added up (it can be turned off in the settings). It is what stands above a straight line under the peak, so with peaks that overlap it is only approximate. Peaks whose area is less than 3 times its error are taken as noise: they are not shown and do not count as evidence of any isotope. With **Log scale**, the plot and the table also show peaks that are tiny next to the highest one, such as the 2614 keV line of Tl-208, if they stand out clearly from what is around them. They do not change the result. The area is not an activity: that would need the efficiency of the detector.
 
 ### Regions of interest
 

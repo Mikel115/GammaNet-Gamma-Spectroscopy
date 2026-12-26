@@ -35,7 +35,7 @@ from gammanet import alarm_sound, nuclides, theme, updater
 from gammanet.about import APP_VERSION, DONATE_URL, FEEDBACK_URL, SPECTRUM_URL, AboutDialog, open_page
 from gammanet.background import (
     MAX_AGE_DAYS, MIN_BACKGROUND_S, Background, beta_excess, delete_background, load_background,
-    rebin, save_background, significant_peaks,
+    peak_areas, rebin, save_background, significant_peaks, small_peaks,
 )
 from gammanet.calibration_dialog import CalibrationDialog
 from gammanet.activity_page import ActivityPage
@@ -630,8 +630,8 @@ class RadiaCodeWorker(QThread):
                     lost_at, smooth_cpm, smooth_dose = time.monotonic(), None, None
                     cpm_history.clear()
                     dose_history.clear()
-                    self.status_changed.emit("● Connection lost. Reconnecting…")
                     self.connection_lost.emit()
+                    self.status_changed.emit("● Connection lost. Reconnecting…")
                 problem = self._connect_again(serial, lost_at + self.GIVE_UP_S, at_once=first)
                 if problem is None and time.monotonic() > lost_at + self.GIVE_UP_S:
                     problem = str(e)  # it connects, but it cannot be read
@@ -3061,9 +3061,6 @@ class GammaSpecApp(QMainWindow):
             scaled_bg=scaled_bg if subtracted else None, bg_scale=bg_scale,
         )
 
-        peak_e = energies[peaks]
-        peak_c = np.log10(display_counts[peaks]) if is_log else display_counts[peaks]
-
         raw_peak_e = energies[peaks]
         candidates = score_isotopes(raw_peak_e, net_peak_c) if len(peaks) else []
         candidate_scores = {c["isotope"]: c["confidence"] for c in candidates}
@@ -3103,6 +3100,21 @@ class GammaSpecApp(QMainWindow):
             self.cand_table.item(r, 0).setData(self.KEY_ROLE, iso_name)
             self._set_cell(self.cand_table, r, 1, f'{cand["confidence"]:.0f}%', percent=cand["confidence"])
             self._set_cell(self.cand_table, r, 2, f'{len(cand["matched_lines"])}/{cand["total_lines"]}')
+
+        if is_log:  # only shown: the result has to be the same in both scales
+            small = small_peaks(energies[:-4], raw_counts[:-4], peaks, self.settings["min_snr"],
+                                scaled_bg[:-4] if subtracted else None, bg_scale)
+            if len(small):
+                rows = dict(zip(peaks.tolist(), zip(net_peak_c, areas, matches)))
+                peaks = np.sort(np.concatenate((peaks, small)))
+                raw_peak_e = energies[peaks]
+                scores = {c["isotope"]: c["confidence"] for c in score_isotopes(raw_peak_e)}
+                all_areas = peak_areas(energies, raw_counts, peaks, scaled_bg if subtracted else None, bg_scale)
+                net_peak_c, areas, matches = zip(*(
+                    rows.get(p) or (0.0, area, identify_peak(energies[p], candidate_scores=scores, supported=supported))
+                    for p, area in zip(peaks.tolist(), all_areas)))
+        peak_e = energies[peaks]
+        peak_c = np.log10(display_counts[peaks]) if is_log else display_counts[peaks]
 
         chosen = self._chosen_isotopes()
         marked = [bool(chosen) and (identify_peak(e, candidate_scores=candidate_scores, supported=chosen) or ("",))[0] in chosen
