@@ -17,6 +17,8 @@ from gammanet.regions import Region, around, find_regions, fit_regions, peak_ene
 from gammanet import theme
 
 POOR_CHI2 = 2.0  # from here, the shape of the fit does not match the data
+UNRELIABLE = ("The fit cannot separate the peak from the continuum under it, so it cannot tell whether there is a peak or "
+              "give its area. Try with another region.")
 
 
 @dataclass
@@ -288,6 +290,10 @@ class RegionsPage(QWidget):
     def _line(self, peak):
         return self.analysis.line(peak.center) if peak.detected else ""
 
+    @staticmethod
+    def _no_peak(peak):
+        return tr("Not detected") if peak.reliable else tr("Unreliable fit")
+
     # --- Drawing ---
     def _fill_table(self):
         self.table.blockSignals(True)
@@ -300,13 +306,13 @@ class RegionsPage(QWidget):
             else:
                 p = self.fits[i].peaks[j]
                 area = (f"{number(p.area)} ± {number(max(100 * p.area_error / p.area, 1))}%" if p.detected
-                        else f"< {number(p.limit)}")
-                cells = [self._line(p) or (tr("Unknown") if p.detected else tr("Not detected")), number(p.center, 1),
+                        else f"< {number(p.limit)}" if p.reliable else "–")
+                cells = [self._line(p) or (tr("Unknown") if p.detected else self._no_peak(p)), number(p.center, 1),
                          "–" if p.fixed else f"{number(p.resolution, 1)}%", area,
-                         "–" if not time else number(p.area / time, 2) if p.detected else f"< {number(p.limit / time, 2)}"]
+                         "–" if not time or not p.reliable else number(p.area / time, 2) if p.detected else f"< {number(p.limit / time, 2)}"]
             for col, text in enumerate([str(row + 1)] + cells):
                 item = QTableWidgetItem(text)
-                item.setToolTip(text)
+                item.setToolTip(tr(UNRELIABLE) if col == 1 and j is not None and not self.fits[i].peaks[j].reliable else text)
                 self.table.setItem(row, col, item)
         if self.rows:
             self.table.selectRow(self.current)
@@ -409,12 +415,13 @@ class RegionsPage(QWidget):
 
     def _show_values(self, fit, peak):
         time = self.analysis.live_time_s
+        self.lbl_line.setToolTip("" if peak is None or peak.reliable else tr(UNRELIABLE))
         if peak is None:
             self.lbl_line.setText(tr("It cannot be fitted") if self.rows else "")
             for value in self.values.values():
                 value.setText("–")
             return
-        self.lbl_line.setText(self._line(peak) or (tr("Unknown line") if peak.detected else tr("Not detected")))
+        self.lbl_line.setText(self._line(peak) or (tr("Unknown line") if peak.detected else self._no_peak(peak)))
         error = lambda value, sigma, decimals=0: f"{number(value, decimals)} ± {number(sigma, decimals)}"
         chosen = " " + tr("(set)")
         self.values["center"].setText(f"{number(peak.center, 1)} keV{chosen}" if peak.fixed
@@ -426,6 +433,9 @@ class RegionsPage(QWidget):
         self.values["rate"].setText("–" if not time else f"{error(peak.area / time, peak.area_error / time, 3)} cps")
         limit = tr("{n} counts", n=number(peak.limit))
         self.values["limit"].setText(f"{limit} · {number(peak.limit / time, 3)} cps" if time else limit)
+        if not peak.reliable:   # numbers without a meaning
+            for name in ("area", "rate", "limit"):
+                self.values[name].setText("–")
         poor = fit.chi2 > POOR_CHI2
         self.values["chi2"].setText(number(fit.chi2, 2) + (f' <span style="color:{theme.C_PEAK}">{tr("poor")}</span>' if poor else ""))
 

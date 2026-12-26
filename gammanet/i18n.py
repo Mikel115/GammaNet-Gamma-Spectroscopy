@@ -565,6 +565,9 @@ ES = {
         "Una región por cada pico detectado, en lugar de las tuyas",
     "It cannot be fitted": "No se puede ajustar",
     "Not detected": "No detectado",
+    "Unreliable fit": "Ajuste no fiable",
+    "The fit cannot separate the peak from the continuum under it, so it cannot tell whether there is a peak or give its area. Try with another region.":
+        "El ajuste no puede separar el pico del continuo que tiene debajo, así que no puede decir si hay un pico ni dar su área. Prueba con otra región.",
     "Background not subtracted": "Fondo sin restar",
     "Background subtracted in the areas": "Fondo restado en las áreas",
     "Fit of photopeak {n}": "Ajuste del fotopico {n}",

@@ -263,7 +263,7 @@ QPushButton#sideButton {{
 }}
 QPushButton#sideButton:hover:enabled {{ background-color: {theme.C_HOVER}; }}
 QPushButton#sideButton:focus {{ border-color: {theme.C_ACCENT}; }}
-QPushButton#sideButton:checked {{ background-color: {theme.C_ACCENT}; color: {theme.C_ON_ACCENT}; font-weight: 600; }}
+QPushButton#sideButton:checked, QPushButton#sideButton:checked:hover:enabled {{ background-color: {theme.C_ACCENT}; color: {theme.C_ON_ACCENT}; font-weight: 600; }}
 QRadioButton {{ spacing: 8px; }}
 QRadioButton::indicator {{
     width: 12px;
@@ -966,7 +966,7 @@ class GammaSpecApp(QMainWindow):
         self._update_percent = 0
         self._update_exe = ""          # downloaded GammaNet.exe
         self.settings = load_settings()
-        self._last_cpm = None
+        self._last_cpm = self._last_dose = None
         self.texts = Texts()
         self._qt_translator = QTranslator(self)
         set_language(self.settings["language"])
@@ -1041,6 +1041,9 @@ class GammaSpecApp(QMainWindow):
         """Put again the texts and the colours of everything, in the language and the theme in use."""
         self.theme_switch.retranslate()
         self.texts.refresh()
+        self._show_rate()
+        if self.last_counts is not None:
+            self.lbl_total_value.setText(number(int(np.sum(self.last_counts))))
         self.settings_page.texts.refresh()
         self.summary_page.retranslate()
         self.regions_page.retranslate()
@@ -2148,8 +2151,8 @@ class GammaSpecApp(QMainWindow):
             return
         self.rate_page.history.add_gap()
         self._last_cpm = None
+        self._last_dose = None
         self._show_rate()
-        self.lbl_dose_value.setText("-- µSv/h")
 
     def stop_acquisition(self):
         if self.worker:
@@ -2246,11 +2249,11 @@ class GammaSpecApp(QMainWindow):
         self.last_counts = spectrum.counts
         self.last_duration_s = spectrum.live_time_s
         total = float(np.sum(spectrum.counts))
-        self.lbl_total_value.setText(f"{int(total):,}")
+        self.lbl_total_value.setText(number(int(total)))
         self.lbl_time_value.setText(_format_duration(self.last_duration_s))
         self._last_cpm = total * 60.0 / self.last_duration_s if self.last_duration_s else None
+        self._last_dose = None  # the files do not have it
         self._show_rate()
-        self.lbl_dose_value.setText("-- µSv/h")  # the files do not have it
         self.plot_stack.setCurrentWidget(self.plot_widget)
 
         self._choose_background_for(spectrum)
@@ -2685,7 +2688,7 @@ class GammaSpecApp(QMainWindow):
             parts = [
                 tr("measured on {date:%Y-%m-%d}", date=datetime.fromtimestamp(bg.measured_at)) if bg.measured_at else tr("unknown date"),
                 tr("duration {time}", time=_format_duration(bg.live_time_s)) if bg.live_time_s else tr("unknown duration"),
-                tr("{n} counts", n=f"{int(np.sum(bg.counts)):,}".replace(",", "." if self.settings["language"] == "es" else ",")),
+                tr("{n} counts", n=number(int(np.sum(bg.counts)))),
             ]
             if bg.source == SOURCE_SIMULATION:
                 parts.append(tr("Simulation"))
@@ -2925,18 +2928,18 @@ class GammaSpecApp(QMainWindow):
         return self.last_counts
 
     def update_metrics(self, cpm, dose_usv_h):
-        self._last_cpm = cpm
+        self._last_cpm, self._last_dose = cpm, dose_usv_h
         self._show_rate()
-        self.lbl_dose_value.setText(f"{dose_usv_h:.3f} µSv/h")
 
     def _show_rate(self):
+        self.lbl_dose_value.setText("-- µSv/h" if self._last_dose is None else f"{number(self._last_dose, 3)} µSv/h")
         if self._last_cpm is None:
             self.lbl_cpm_value.setText("--")
             return
         if self.settings["rate_unit"] == "cps":
-            self.lbl_cpm_value.setText(f"{self._last_cpm / 60.0:,.1f}")
+            self.lbl_cpm_value.setText(number(self._last_cpm / 60.0, 1))
         else:
-            self.lbl_cpm_value.setText(f"{self._last_cpm:,.0f}")
+            self.lbl_cpm_value.setText(number(self._last_cpm))
 
     def on_new_spectrum(self, energies, counts, duration_s=0.0):
         if self.opened_file:
@@ -2949,7 +2952,7 @@ class GammaSpecApp(QMainWindow):
         self.last_counts = counts
         self.last_duration_s = duration_s if duration_s > 0 else None
         self.measured_at = time.time()
-        self.lbl_total_value.setText(f"{int(np.sum(counts)):,}")
+        self.lbl_total_value.setText(number(int(np.sum(counts))))
         self.lbl_time_value.setText(_format_duration(self.last_duration_s))
         self.plot_stack.setCurrentWidget(self.plot_widget)
         if self.bg_run is not None:
@@ -3084,7 +3087,7 @@ class GammaSpecApp(QMainWindow):
             evidence = chain_evidence.get(label) or (tr("peak") if label in matched_iso_names else "-")
             self._set_cell(self.ai_table, r, 0, label_name(label))
             self.ai_table.item(r, 0).setData(self.KEY_ROLE, label)
-            self._set_cell(self.ai_table, r, 1, f"{pct:.1f}%", percent=pct)
+            self._set_cell(self.ai_table, r, 1, f"{number(pct, 1)}%", percent=pct)
             self._set_cell(self.ai_table, r, 2, evidence)
 
         excess = total_counts / max(float(np.sum(scaled_bg)), 1.0) - 1.0 if scaled_bg is not None else None
@@ -3141,10 +3144,10 @@ class GammaSpecApp(QMainWindow):
             match = matches[row]
             color = theme.C_MARK if marked[row] else theme.C_PEAK
 
-            self._set_cell(self.table, row, 0, f"{e_val:.1f}")
-            self._set_cell(self.table, row, 1, f"{c_val:,}")
+            self._set_cell(self.table, row, 0, number(e_val, 1))
+            self._set_cell(self.table, row, 1, number(c_val))
             area = areas[row]
-            self._set_cell(self.table, row, 2, f"{area.area:,.0f} ± {max(area.percent, 1):.0f}%" if area else "-")
+            self._set_cell(self.table, row, 2, f"{number(area.area)} ± {max(area.percent, 1):.0f}%" if area else "-")
             self.table.item(row, 2).setToolTip(
                 tr("Counts of the peak above the line under it, with their statistical error (1 sigma).")
                 if area else tr("The peak does not stand out enough to measure its area."))
@@ -3154,7 +3157,7 @@ class GammaSpecApp(QMainWindow):
                 iso, line_e, _, diff = match
                 iso = label_name(iso)
                 self._set_cell(self.table, row, 3, f"{iso} ({line_e:.0f})")
-                self._set_cell(self.table, row, 4, f"±{diff:.{1 if diff < 9.95 else 0}f}")
+                self._set_cell(self.table, row, 4, f"±{number(diff, 1 if diff < 9.95 else 0)}")
                 tag_html = f'<b>{iso}</b><br><span style="color:{theme.C_TEXT_DIM}">{e_val:.0f} keV</span>'
             else:
                 self._set_cell(self.table, row, 3, tr("Unknown"))
@@ -3449,7 +3452,7 @@ class GammaSpecApp(QMainWindow):
             wait = ""
             if self.worker is not None and self._last_cpm:
                 wait = f" (≈ {clock(verdict.missing_counts / self._last_cpm * 60)})"
-            n = self._number(verdict.missing_counts)
+            n = number(int(verdict.missing_counts))
             reasons.append(tr("{n} more counts are needed for a first result{wait}.", n=n, wait=wait)
                            if verdict.state == "few" else
                            tr("{n} more counts are needed for a reliable result{wait}.", n=n, wait=wait))
@@ -3468,9 +3471,6 @@ class GammaSpecApp(QMainWindow):
             self.lbl_level.setText({"high": tr("High confidence"), "medium": tr("Medium confidence"),
                                     "low": tr("Low confidence")}[level])
             self._set_state(self.lbl_level, level)
-
-    def _number(self, n):
-        return f"{int(n):,}".replace(",", "." if self.settings["language"] == "es" else ",")
 
     # --- Scheduled measurement ---
     def schedule_measurement(self):
@@ -3552,7 +3552,7 @@ class GammaSpecApp(QMainWindow):
             done = 0.0 if erase.isChecked() else seconds if by_time else total
             lines = [] if erase.isChecked() else [
                 tr("What is already measured counts: {time}, {n} counts.", time=_format_duration(seconds),
-                   n=self._number(total)) + (" " + tr("Choose more than that.") if reached else "")]
+                   n=number(int(total))) + (" " + tr("Choose more than that.") if reached else "")]
             lines.append(self._finish_time(done, target, by_time))
             note.setText("\n".join(filter(None, lines)))
             buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(erase.isChecked() or not reached)
@@ -3627,7 +3627,7 @@ class GammaSpecApp(QMainWindow):
             "<b>Measurement interrupted:</b> {time}, {n} counts.")
         measured = run["started"] and self.last_counts is not None
         text = text.format(time=_format_duration(self.last_duration_s) if measured else "0:00:00",
-                           n=self._number(np.sum(self.last_counts)) if measured else "0")
+                           n=number(int(np.sum(self.last_counts))) if measured else "0")
         state = "ok" if finished else "warn"
         if run["folder"] and measured:
             try:
@@ -3664,7 +3664,7 @@ class GammaSpecApp(QMainWindow):
             btn.setEnabled(self.timed_run is None and self.bg_run is None)
         if self.timed_run is not None:
             done, target = self._timed_progress()
-            show = clock if self.timed_run["seconds"] else self._number
+            show = clock if self.timed_run["seconds"] else lambda n: number(int(n))
             self.lbl_timed.setText(
                 tr("<b>Scheduled measurement:</b> {done} of {target}.", done=show(done), target=show(target))
                 if self.timed_run["seconds"] else
@@ -3721,7 +3721,7 @@ class GammaSpecApp(QMainWindow):
 
     def _alarm_values(self, values):
         per_cpm, unit = (1 / 60, "CPS") if self.settings["rate_unit"] == "cps" else (1.0, "CPM")
-        return ", ".join(f"{value:,.3f} µSv/h" if q == "dose" else f"{value * per_cpm:,.0f} {unit}" for q, value in values)
+        return ", ".join(f"{number(value, 3)} µSv/h" if q == "dose" else f"{number(value * per_cpm)} {unit}" for q, value in values)
 
     def _update_alarm_strip(self):
         alarm = self.alarm
@@ -3818,8 +3818,8 @@ class GammaSpecApp(QMainWindow):
             self.v_line.setPos(x)
             self.h_line.setPos(y)
             y_real = (10 ** y) if self.chk_log.isChecked() else y
-            counts_text = tr("{n} counts", n=f"{y_real:,.1f}")
-            self.cursor_label.setText(f" {x:.1f} keV   {counts_text} ")
+            counts_text = tr("{n} counts", n=number(y_real, 1))
+            self.cursor_label.setText(f" {number(x, 1)} keV   {counts_text} ")
             view_range = self.plot_widget.viewRange()
             self.cursor_label.setPos(view_range[0][1], view_range[1][1])
             self.v_line.show()

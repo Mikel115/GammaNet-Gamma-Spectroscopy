@@ -78,6 +78,7 @@ class Window(unittest.TestCase):
         self.addCleanup(i18n.set_language, "en")
         self.path = os.path.join(self.dir.name, "settings.json")
         for patch in (mock.patch.object(C.app, "SETTINGS_PATH", self.path),
+                      mock.patch.object(C.app, "user_data_dir", return_value=self.dir.name),  # nor the user's calibration
                       mock.patch.object(i18n, "ES", Strict(i18n.ES))):
             patch.start()
             self.addCleanup(patch.stop)
@@ -117,6 +118,11 @@ class Window(unittest.TestCase):
         self.assertEqual(window.table.horizontalHeaderItem(2).text(), "Área neta")
         self.assertIn("Espectro", window.lbl_legend.text())
         self.assertIn("Sin fondo", window.lbl_bg_info.text())
+        self.assertEqual(window.lbl_total_value.text(), i18n.number(window.last_counts.sum()))
+        self.assertIn(".", window.lbl_total_value.text())
+        window.update_metrics(12345.0, 0.123)
+        self.assertEqual((window.lbl_cpm_value.text(), window.lbl_dose_value.text()), ("12.345", "0,123 µSv/h"))
+        self.assertRegex(window.table.item(0, 0).text(), r"^1\.4\d\d,\d$")
         self.assertIn("pico", [window.ai_table.item(r, 2).text() for r in range(5)])
 
         window.settings_page.restore_defaults()  # keeps the language
@@ -124,6 +130,8 @@ class Window(unittest.TestCase):
         self.assertEqual(again.btn_reset.text(), "Limpiar")
         self.choose(again, "en")
         self.assertEqual(again.btn_reset.text(), "Clear")
+        self.choose(window, "en")
+        self.assertEqual((window.lbl_cpm_value.text(), window.lbl_dose_value.text()), ("12,345", "0.123 µSv/h"))
         self.assertEqual(again.table.horizontalHeaderItem(2).text(), "Net area")
 
 
