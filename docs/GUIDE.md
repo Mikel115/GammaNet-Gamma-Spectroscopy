@@ -47,6 +47,8 @@ It joins the neural network and the peaks. The network decides, because it makes
 - **Medium**: one of the two is missing, or there are fewer than 20,000 counts.
 - **Low**: both are missing.
 
+Cd-109 is only named if its 88 keV peak is detected, because the network can take the X-rays of a tube for it.
+
 The network receives your own background too, if it is loaded, so it can recognise a sample that adds little to it. Without a background it cannot know whether the potassium, uranium or thorium that it sees are in the sample or in the room, and the verdict says so. If the sample adds less than 10% to your background and it looks like radium, it is shown as background, because it may be just a change in the radon of the air.
 
 Below 1,000 counts it says nothing, so a weak sample takes a few minutes and a strong one takes seconds. It also says how many counts are missing for a reliable result.

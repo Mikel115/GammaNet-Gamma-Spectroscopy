@@ -44,6 +44,9 @@ CLASS_ISOTOPES = {
     "Activación / Material fisible": {"Co-60", "Mn-54", "Eu-152", "Eu-154", "U-235", "Am-241", "Pu-239"},
     POSITRON: {"Aniq. e+e-"},
 }
+# Without one of its peaks, these are not said. The network was not trained with X-ray tubes, and it takes the spectra
+# of some for Cd-109, whose own X-rays are at 22 keV; the 88 keV peak tells them apart
+NEED_A_PEAK = {"Cd-109"}
 LEVELS = ("low", "medium", "high")
 
 
@@ -79,6 +82,8 @@ def judge(predictions, candidates, total_counts, excess=None, beta=False) -> Ver
     missing = max(0, math.ceil(RELIABLE_COUNTS - total_counts))
     confident = {c["isotope"] for c in candidates if c["confidence"] >= PEAK_CONFIDENCE}
     seen = {label: pct for label, pct, *_ in predictions if pct >= MAYBE_PCT}
+    for label in NEED_A_PEAK - confident:
+        seen.pop(label, None)
     others = {name: pct if pct >= SEEN_PCT else 0.0 for name, pct in (("beta", seen.get(BETA, 0.0)), ("unknown", seen.get(UNKNOWN, 0.0)))}
     others["radon"] = False
     if seen.get(URANIUM, 0.0) >= min(seen.get(RADIUM, 0.0), SEEN_PCT):   # it contains the series of radium

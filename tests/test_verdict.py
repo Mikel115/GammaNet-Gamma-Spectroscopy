@@ -83,6 +83,15 @@ class VerdictTest(unittest.TestCase):
         self.assertIsNone(supported_isotopes(both))   # its peaks can be of anything
 
 
+    def test_cadmium_needs_its_peak(self):   # the network takes the X-rays of a tube for it
+        for pct in (99.0, 60.0):
+            verdict = judge([("Cd-109", pct)], peaks(Pb_X_ray=70), 50000)
+            self.assertEqual((verdict.state, verdict.findings, verdict.possible), ("nothing", [], []))
+        found = judge([("Cd-109", 99.0)], score_isotopes([88.0], [900]), 50000)
+        self.assertEqual([(f.label, f.level, f.peaks) for f in found.findings], [("Cd-109", "high", ["Cd-109"])])
+        both = judge([("Cd-109", 99.0), ("Cs-137", 99.0)], peaks(Cs_137=90), 50000)
+        self.assertEqual([f.label for f in both.findings], ["Cs-137"])
+
     def test_what_is_not_sure_is_only_possible(self):
         verdict = judge([("Am-241", 55.0), ("Cs-137", 99.0), ("Co-60", 70.0), ("Zn-65", 40.0), (BETA, 60.0)], [], 20000)
         self.assertEqual([f.label for f in verdict.findings], ["Cs-137"])
