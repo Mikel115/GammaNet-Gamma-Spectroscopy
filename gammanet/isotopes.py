@@ -519,6 +519,8 @@ def score_isotopes(peak_energies, peak_counts=None, tolerance_kev: float | None 
                     and not (_ISO_TO_CHAIN.get(r["isotope"]) and _ISO_TO_CHAIN.get(r["isotope"]) == _ISO_TO_CHAIN.get(o["isotope"]))):
                 r["confidence"] = min(r["confidence"], base[o["isotope"]] - 5.0)
     for r in results:
+        chain = _ISO_TO_CHAIN.get(r["isotope"])
+        r["alone"] = bool(chain) and len(r["matched_lines"]) == 1 and chain_hits.get(chain, 0) < 2
         del r["_peaks"], r["_match"]
         r["confidence"] = round(r["confidence"], 1)
 
@@ -528,6 +530,9 @@ def score_isotopes(peak_energies, peak_counts=None, tolerance_kev: float | None 
 
 # Confidence of score_isotopes from which an isotope counts as seen in the peaks
 PEAK_CONFIDENCE = 40.0
+# The photons that scatter in the sample and around it leave humps below this energy, and more so when a background
+# measured without the sample is subtracted. In a real spectrum of potassium, one at 94 keV looked like Th-234 (92.6 keV)
+SCATTER_MAX_KEV = 150.0
 # They can label a peak whatever the result says: the natural background is in every spectrum, and the artefacts
 # are not a source. Ra-224 is left out because its line is hidden under that of Pb-212, much stronger
 _NATURAL = {"K-40"}.union(*DECAY_CHAINS.values()) - {"Ra-224"}
@@ -542,6 +547,15 @@ SUPPORTED_MAX_KEV = 48.0
 # Peaks that a strong line leaves lower down, when one of the two 511 keV photons of a pair escapes from the
 # crystal. They only label peaks of an isotope of the result: they are not evidence for the rules
 _ESCAPE_LINES = (("Tl-208", 2614.5 - 511.0, "Talio-208 (escape simple de 2614.5 keV)"),)
+
+
+def label_scores(candidates, supported=None) -> dict:
+    """
+    {isotope: confidence} of the result of score_isotopes, to label the peaks. With a result (`supported`, see
+    identify_peak), an isotope of a natural series that is not in it needs more than one low line: that can be scatter.
+    """
+    return {c["isotope"]: c["confidence"] for c in candidates
+            if supported is None or c["isotope"] in supported or not c["alone"] or c["matched_lines"][0] >= SCATTER_MAX_KEV}
 
 
 def _closest_line(energy_kev, tol, isotopes, scores):

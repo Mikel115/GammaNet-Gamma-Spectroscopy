@@ -46,7 +46,7 @@ from gammanet.quality_page import QualityPage
 from gammanet.dose_page import DosePage
 from gammanet.composition_page import CompositionPage, Sample
 from gammanet.i18n import LANGUAGES, Texts, label_name, number, set_language, tr
-from gammanet.isotopes import identify_peak, score_isotopes
+from gammanet.isotopes import identify_peak, label_scores, score_isotopes
 from gammanet.network import Network
 from gammanet.open_dialog import OpenSpectrumDialog, dropped_file
 from gammanet.paths import ICON_LOGO_PATH, LOGO_PATH, NETWORK_PATH, SETTINGS_PATH, SIMULATION_PATH, user_data_dir, write_json
@@ -3072,16 +3072,20 @@ class GammaSpecApp(QMainWindow):
 
         raw_peak_e = energies[peaks]
         candidates = score_isotopes(raw_peak_e, net_peak_c) if len(peaks) else []
-        candidate_scores = {c["isotope"]: c["confidence"] for c in candidates}
+        predictions = self._predict(energies, raw_counts, scaled_bg)  # it receives the raw spectrum, and the background apart
+        excess = total_counts / max(float(np.sum(scaled_bg)), 1.0) - 1.0 if scaled_bg is not None else None
+        beta = scaled_bg is not None and beta_excess(energies, raw_counts, scaled_bg, bg_scale) is not None
+        verdict = judge(predictions, candidates, total_counts, excess, beta)
+        supported = supported_isotopes(verdict)
+        candidate_scores = label_scores(candidates, supported)
 
-        matched_iso_names = {c["isotope"] for c in candidates if c["confidence"] >= 20}
+        matched_iso_names = {iso for iso, confidence in candidate_scores.items() if confidence >= 20}
         chain_evidence = {}
         for chain_name, daughters in DECAY_CHAIN_MAP.items():
             hits = [d for d in daughters if d in matched_iso_names]
             if hits:
                 chain_evidence[chain_name] = ", ".join(hits)
 
-        predictions = self._predict(energies, raw_counts, scaled_bg)  # it receives the raw spectrum, and the background apart
         self.ai_table.setRowCount(len(predictions[:5]))
         for r, (label, pct, _) in enumerate(predictions[:5]):
             evidence = chain_evidence.get(label) or (tr("peak") if label in matched_iso_names else "-")
@@ -3090,11 +3094,7 @@ class GammaSpecApp(QMainWindow):
             self._set_cell(self.ai_table, r, 1, f"{number(pct, 1)}%", percent=pct)
             self._set_cell(self.ai_table, r, 2, evidence)
 
-        excess = total_counts / max(float(np.sum(scaled_bg)), 1.0) - 1.0 if scaled_bg is not None else None
-        beta = scaled_bg is not None and beta_excess(energies, raw_counts, scaled_bg, bg_scale) is not None
-        verdict = judge(predictions, candidates, total_counts, excess, beta)
         self._show_verdict(verdict, excess)
-        supported = supported_isotopes(verdict)
         self._peak_context = (candidate_scores, supported)
 
         matches = [identify_peak(e, candidate_scores=candidate_scores, supported=supported) for e in raw_peak_e]
@@ -3117,7 +3117,7 @@ class GammaSpecApp(QMainWindow):
                 rows = dict(zip(peaks.tolist(), zip(net_peak_c, areas, matches)))
                 peaks = np.sort(np.concatenate((peaks, small)))
                 raw_peak_e = energies[peaks]
-                scores = {c["isotope"]: c["confidence"] for c in score_isotopes(raw_peak_e)}
+                scores = label_scores(score_isotopes(raw_peak_e), supported)
                 all_areas = peak_areas(energies, raw_counts, peaks, scaled_bg if subtracted else None, bg_scale)
                 net_peak_c, areas, matches = zip(*(
                     rows.get(p) or (0.0, area, identify_peak(energies[p], candidate_scores=scores, supported=supported))

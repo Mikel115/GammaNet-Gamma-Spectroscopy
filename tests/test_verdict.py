@@ -5,7 +5,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from gammanet.isotopes import identify_peak, score_isotopes  # noqa: E402
+from gammanet.isotopes import identify_peak, label_scores, score_isotopes  # noqa: E402
 from gammanet.verdict import (  # noqa: E402
     BETA, MIN_COUNTS, UNKNOWN, judge, shown_candidates, supported_isotopes,
 )
@@ -105,7 +105,7 @@ class PeakLabels(unittest.TestCase):
     def labels(peaks, *classes, counts=20000):
         candidates = score_isotopes(list(peaks), list(peaks.values()))
         supported = supported_isotopes(judge([(c, 99.0) for c in classes], candidates, counts))
-        scores = {c["isotope"]: c["confidence"] for c in candidates}
+        scores = label_scores(candidates, supported)
         matches = [identify_peak(e, candidate_scores=scores, supported=supported) for e in peaks]
         return [m and m[0] for m in matches]
 
@@ -113,6 +113,12 @@ class PeakLabels(unittest.TestCase):
         labels = self.labels(self.THORIUM, "Serie Th-232")
         self.assertIsNone(labels[0])
         self.assertEqual(labels[1:], ["Pb-212", "Ac-228", "Tl-208", "Ac-228"])
+
+    def test_scatter_is_not_thorium_234(self):  # a hump that potassium leaves when the background is subtracted
+        peaks = {94.1: 230, 1463.9: 29}
+        self.assertEqual(self.labels(peaks, "K-40"), [None, "K-40"])
+        self.assertEqual(self.labels(peaks, "K-40", "Uranio purificado (sin Ra)"), ["Th-234", "K-40"])
+        self.assertEqual(self.labels({63.0: 200, 94.1: 230, 1463.9: 29}, "K-40")[1], "Th-234")   # two of its lines
 
     def test_high_energy_peaks_of_thorium(self):  # both were unknown in a real spectrum of 11 hours
         peaks = {234.4: 18700, 574.8: 3400, 909.7: 1450, 1549.8: 316, 2122.7: 167}

@@ -6,7 +6,7 @@ import numpy as np
 
 from gammanet import activity as act
 from gammanet.background import beta_excess, load_background, rebin, significant_peaks
-from gammanet.isotopes import identify_peak, score_isotopes
+from gammanet.isotopes import identify_peak, label_scores, score_isotopes
 from gammanet.spectra import Spectrum
 from gammanet.verdict import Verdict, judge, supported_isotopes
 
@@ -44,7 +44,7 @@ def analyse(spectrum, path, network, min_snr=3.5, geometry=None) -> Result:
     beta = scaled is not None and beta_excess(energies, counts, scaled, scale) is not None
     verdict = judge(predictions, candidates, total, excess, beta)
     supported = supported_isotopes(verdict)
-    scores = {c["isotope"]: c["confidence"] for c in candidates}
+    scores = label_scores(candidates, supported)
     out = Result(spectrum, path, verdict, total, excess)
     if verdict.state != "few":
         for energy in energies[peaks]:
