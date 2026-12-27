@@ -459,6 +459,32 @@ class UpdateDownload(QThread):
             self.progress.emit(percent)
 
 
+class MeanRate:
+    """
+    Mean of the last readings of the rate. When the rate really changes, the old ones are forgotten at once: that is when
+    several readings in a row are far from the mean, to the same side. A single one is noise.
+    """
+    READINGS, IN_A_ROW = 25, 4
+
+    def __init__(self):
+        self._last = deque(maxlen=self.READINGS)   # (cpm, µSv/h)
+        self._far = 0      # how many of the last ones are far in a row: above 0 if higher, below if lower
+        self.values = None
+
+    def add(self, cpm, dose):
+        side = 0
+        if self.values is not None and self.values[1] > 0.05:
+            side = 1 if dose > 3.5 * self.values[1] else -1 if dose < 0.25 * self.values[1] else 0
+        self._far = self._far + side if side * self._far > 0 else side
+        self._last.append((cpm, dose))
+        if abs(self._far) >= self.IN_A_ROW:
+            recent = list(self._last)[-self.IN_A_ROW:]
+            self._last.clear()
+            self._last.extend(recent)
+            self._far = 0
+        self.values = tuple(sum(column) / len(self._last) for column in zip(*self._last))
+
+
 class RadiaCodeWorker(QThread):
     # energies, counts, duration_s (0.0 if unavailable)
     spectrum_updated = Signal(np.ndarray, np.ndarray, float)
@@ -565,10 +591,7 @@ class RadiaCodeWorker(QThread):
 
     def _read_device(self, serial):
         last_metrics_time = 0.0
-        cpm_history = deque(maxlen=25)
-        dose_history = deque(maxlen=25)
-        smooth_cpm = None
-        smooth_dose = None
+        mean = MeanRate()
 
         shown = None  # last spectrum emitted
         lost_at = None  # time.monotonic() of the first failure, until there is a reading again
@@ -609,27 +632,16 @@ class RadiaCodeWorker(QThread):
                             self._emit_rates(data_buf)
                             for record in data_buf:
                                 if hasattr(record, "count_rate") and hasattr(record, "dose_rate"):
-                                    raw_cpm = float(record.count_rate) * 60.0
-                                    raw_dose = float(record.dose_rate) * 10000.0
-                                    if smooth_dose is not None and smooth_dose > 0.05:
-                                        if raw_dose > smooth_dose * 3.5 or raw_dose < smooth_dose * 0.25:
-                                            cpm_history.clear()
-                                            dose_history.clear()
-                                    cpm_history.append(raw_cpm)
-                                    dose_history.append(raw_dose)
-                                    smooth_cpm = sum(cpm_history) / len(cpm_history)
-                                    smooth_dose = sum(dose_history) / len(dose_history)
+                                    mean.add(float(record.count_rate) * 60.0, float(record.dose_rate) * 10000.0)
                     except Exception:
                         pass
-                    if smooth_cpm is not None and smooth_dose is not None:
-                        self.metrics_updated.emit(smooth_cpm, smooth_dose)
+                    if mean.values is not None:
+                        self.metrics_updated.emit(*mean.values)
             except Exception as e:
                 # The Radiacode goes on accumulating by itself: with the connection back, nothing is missing
                 first = lost_at is None
                 if first:
-                    lost_at, smooth_cpm, smooth_dose = time.monotonic(), None, None
-                    cpm_history.clear()
-                    dose_history.clear()
+                    lost_at, mean = time.monotonic(), MeanRate()
                     self.connection_lost.emit()
                     self.status_changed.emit("● Connection lost. Reconnecting…")
                 problem = self._connect_again(serial, lost_at + self.GIVE_UP_S, at_once=first)

@@ -106,6 +106,21 @@ class Model(unittest.TestCase):
         self.assertEqual(len(history.rows), 4)
         self.assertEqual(history.since(11.5)[0, 1], 12.0)
 
+    def test_mean_rate(self):
+        mean = C.app.MeanRate()
+        for _ in range(25):
+            mean.add(1400.0, 0.2)
+        mean.add(1400.0, 0.9)   # a single far reading, up or down, hardly moves it
+        self.assertAlmostEqual(mean.values[1], 0.228)
+        mean.add(1400.0, 0.01)
+        self.assertAlmostEqual(mean.values[1], 0.2204)
+        for _ in range(4):      # but a source that arrives is seen at once
+            mean.add(9000.0, 5.0)
+        self.assertEqual(mean.values, (9000.0, 5.0))
+        for _ in range(4):
+            mean.add(1200.0, 0.1)
+        self.assertAlmostEqual(mean.values[1], 0.1)
+
     def test_readings_of_the_device(self):
         class RealTimeData(SimpleNamespace):
             pass
