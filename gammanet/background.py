@@ -23,6 +23,7 @@ MIN_BACKGROUND_S = 600         # shorter backgrounds are too noisy to be saved b
 MAX_CAL_SHIFT_KEV = 5.0        # largest tolerated energy difference below 1500 keV
 FORMAT_VERSION = 1
 MIN_AREA_SIGMA = 3.0           # a peak with a smaller area, in units of its error, is taken as noise
+MIN_SEPARATION = 0.85          # of the width of a peak: two equal ones that are closer have no valley between them
 
 
 @dataclass
@@ -132,7 +133,14 @@ def detect_peaks(energies, counts, min_snr=3.5, scaled_bg=None, bg_scale=1.0):
         if net_c / np.sqrt(max(variance, 1.0)) >= min_snr and net_c >= 6.0:
             kept.append(p)
             net.append(net_c)
-    return np.array(kept, dtype=int), np.array(net, dtype=float)
+    # With few counts, noise splits the top of a wide peak in two. The highest one stays
+    apart = []
+    for i in sorted(range(len(kept)), key=lambda i: -net[i]):
+        if all(abs(energies[kept[i]] - energies[kept[j]]) >= MIN_SEPARATION * fwhm_kev(max(energies[kept[i]], energies[kept[j]]))
+               for j in apart):
+            apart.append(i)
+    apart.sort()
+    return np.array([kept[i] for i in apart], dtype=int), np.array([net[i] for i in apart], dtype=float)
 
 
 @dataclass

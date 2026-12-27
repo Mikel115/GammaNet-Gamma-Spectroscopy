@@ -56,6 +56,22 @@ class Areas(unittest.TestCase):
         self.assertEqual(peak_areas(E, CONTINUUM, []), [])
 
 
+class OnePeak(unittest.TestCase):
+    def test_noise_does_not_split_a_wide_peak(self):
+        """As the K-40 peak in one hour of potassium, which was seen as two."""
+        rng = np.random.default_rng(1)
+        spectrum = 0.3 * CONTINUUM + peak(1461.0, 1000.0)
+        for _ in range(200):
+            peaks, _, _ = significant_peaks(E, rng.poisson(spectrum))
+            self.assertEqual(sum(1380.0 < e < 1540.0 for e in E[peaks]), 1)
+
+    def test_neighbours_are_still_two(self):
+        spectrum = CONTINUUM + peak(295.0, 40000.0) + peak(352.0, 80000.0) + peak(1173.0, 40000.0) + peak(1332.0, 40000.0)
+        found = E[significant_peaks(E, spectrum)[0]]
+        for energy in (295.0, 352.0, 1173.0, 1332.0):
+            self.assertLess(np.min(np.abs(found - energy)), 8.0)
+
+
 class Noise(unittest.TestCase):
     def test_noise_of_a_continuum_is_not_a_peak(self):
         rng = np.random.default_rng(2)
