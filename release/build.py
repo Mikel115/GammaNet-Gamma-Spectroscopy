@@ -1,7 +1,7 @@
 """
 Build the Windows version: dist/GammaNet/GammaNet.exe and the .zip to publish.
 
-Run from a clean environment, without PyTorch (see README.md):
+Run from a clean environment, without PyTorch (see docs/DEVELOPMENT.md):
     build\\venv\\Scripts\\python.exe release\\build.py
 """
 import hashlib

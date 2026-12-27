@@ -19,6 +19,31 @@ python bench/weak_sources.py
 
 Class names appear in Spanish, as in the training ("Serie" means series).
 
+## Results
+
+What the verdict says of real spectra, none of which was used to train the network:
+
+| Test | Counts | Names the source | Names something that is not there |
+|---|---|---|---|
+| 33 spectra published by others, not looked at until the network was finished | 1,000 | 50% | 2% |
+| | 3,000 | 87% | 4% |
+| | 10,000 or more | 90% | 10% |
+| The same ones, with the previous network | 10,000 or more | 90% | 11% |
+| 69 others, ours and published, that showed what the simulator lacked | 10,000 or more | 93% | 0.6% |
+
+The first group is the one to trust. Most of its wrong names come from five spectra, and one of them was published as Sr-90 but also has the lines of thorium and Co-60. With your own background, weak samples can also be recognised: thorium or uranium glass that adds 10% to the background is named after an hour in 99% of the repetitions or more, and thorium in 97% of those of 10 minutes. Radium needs to add about 25%, because less could be the radon of the air.
+
+It still makes mistakes, and these came up again and again in those spectra:
+
+- Some thoriated tungsten rods are named together with Am-241, because the X-rays of the tungsten have almost the same energy.
+- A weak radium source was named together with thorium when it was compared with the background, and weak contamination with Cs-137, in soil or mushrooms, sometimes with purified uranium.
+- A strong Cs-137 source in a Radiacode 101 was named together with other fission products.
+- Sr-90 behind 1 cm of plastic is not recognised.
+
+Many classes, such as most medical isotopes, have only been tested with simulated spectra.
+
+Details: [real spectra](results/real_spectra.md) and [weak samples](results/weak_sources.md).
+
 ## The real spectra
 
 None of them has been used to train the network, which only learns from simulations. There are three groups:
