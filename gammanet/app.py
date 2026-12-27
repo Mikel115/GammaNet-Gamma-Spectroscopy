@@ -3122,18 +3122,18 @@ class GammaSpecApp(QMainWindow):
             self._set_cell(self.cand_table, r, 1, f'{cand["confidence"]:.0f}%', percent=cand["confidence"])
             self._set_cell(self.cand_table, r, 2, f'{len(cand["matched_lines"])}/{cand["total_lines"]}')
 
-        if is_log:  # only shown: the result has to be the same in both scales
-            small = small_peaks(energies[:-4], raw_counts[:-4], peaks, self.settings["min_snr"],
-                                scaled_bg[:-4] if subtracted else None, bg_scale)
-            if len(small):
-                rows = dict(zip(peaks.tolist(), zip(net_peak_c, areas, matches)))
-                peaks = np.sort(np.concatenate((peaks, small)))
-                raw_peak_e = energies[peaks]
-                scores = label_scores(score_isotopes(raw_peak_e), supported)
-                all_areas = peak_areas(energies, raw_counts, peaks, scaled_bg if subtracted else None, bg_scale)
-                net_peak_c, areas, matches = zip(*(
-                    rows.get(p) or (0.0, area, identify_peak(energies[p], candidate_scores=scores, supported=supported))
-                    for p, area in zip(peaks.tolist(), all_areas)))
+        # Only shown: they do not count for the result
+        small = small_peaks(energies[:-4], raw_counts[:-4], peaks, self.settings["min_snr"],
+                            scaled_bg[:-4] if subtracted else None, bg_scale)
+        if len(small):
+            rows = dict(zip(peaks.tolist(), zip(net_peak_c, areas, matches)))
+            peaks = np.sort(np.concatenate((peaks, small)))
+            raw_peak_e = energies[peaks]
+            scores = label_scores(score_isotopes(raw_peak_e), supported)
+            all_areas = peak_areas(energies, raw_counts, peaks, scaled_bg if subtracted else None, bg_scale)
+            net_peak_c, areas, matches = zip(*(
+                rows.get(p) or (0.0, area, identify_peak(energies[p], candidate_scores=scores, supported=supported))
+                for p, area in zip(peaks.tolist(), all_areas)))
         peak_e = energies[peaks]
         peak_c = np.log10(display_counts[peaks]) if is_log else display_counts[peaks]
 

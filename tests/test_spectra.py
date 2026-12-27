@@ -358,7 +358,7 @@ class Window(Files):
         w.refresh_display(force_peaks=True)
         self.assertEqual((dashed(), w._expected), ([], []))
 
-    def test_small_peaks_only_in_log_scale(self):
+    def test_small_peaks_in_both_scales(self):
         w = self.window
         w.show()
         gauss = lambda energy, sigma: np.exp(-0.5 * ((ENERGIES - energy) / sigma) ** 2)
@@ -366,14 +366,15 @@ class Window(Files):
         w.on_new_spectrum(ENERGIES, counts, 600.0)
         energies = lambda: [spot.pos().x() for spot in w.peak_scatter.points()]
         linear, result, listed = energies(), w.lbl_verdict.text(), list(w._peaks)
-        self.assertFalse([e for e in linear if e > 1000])
-        w.chk_log.setChecked(True)
-        small, = [e for e in energies() if e not in linear]
+        small, = [e for e in linear if e > 1000]
         self.assertAlmostEqual(small, 1460.8, delta=20)
-        self.assertEqual(w.table.rowCount(), len(linear) + 1)
+        self.assertEqual(w.table.rowCount(), len(linear))
+        self.assertFalse([e for e, *_ in listed if e > 1000])   # it is only shown
+        w.chk_log.setChecked(True)
+        self.assertEqual((energies(), w.lbl_verdict.text(), w._peaks), (linear, result, listed))
+        with mock.patch.object(C.app, "small_peaks", return_value=np.array([], dtype=int)):
+            w.refresh_display(force_peaks=True)
         self.assertEqual((w.lbl_verdict.text(), w._peaks), (result, listed))
-        w.chk_log.setChecked(False)
-        self.assertEqual(energies(), linear)
 
     def test_the_button_hides_the_labels_and_agrees_with_the_settings(self):
         w = self.window

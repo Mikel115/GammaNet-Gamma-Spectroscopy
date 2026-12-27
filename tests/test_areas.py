@@ -104,6 +104,17 @@ class SmallPeaks(unittest.TestCase):
         for times in (1.0, 30.0, 1000.0):
             self.assertLess(np.mean([len(self.found(rng.poisson(times * CONTINUUM))) for _ in range(50)]), 0.05)
 
+    def test_few_counts(self):
+        """A clear peak of a short spectrum, with too few counts in each channel for detect_peaks."""
+        rng = np.random.default_rng(7)
+        steep = np.exp(-E.clip(0) / 200.0) * WIDTH   # as that of a natural background
+        shape = 1500.0 * steep / steep.sum() + peak(662.0, 120.0)
+        for _ in range(50):   # with the lowest minimum significance of the settings
+            spectrum = rng.poisson(shape)
+            peaks, _, _ = significant_peaks(E, spectrum, min_snr=2.0)
+            self.assertFalse(np.any(E[peaks] > 500.0))
+            self.assertTrue(np.any(np.abs(E[small_peaks(E, spectrum, peaks, min_snr=2.0)] - 662.0) < 40.0))
+
     def test_a_peak_already_found_is_not_repeated(self):
         spectrum = np.random.default_rng(6).poisson(CONTINUUM + peak(662.0, 30000.0))
         self.assertEqual(len(self.found(spectrum)), 0)

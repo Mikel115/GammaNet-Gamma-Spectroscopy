@@ -230,8 +230,8 @@ def small_peaks(energies, counts, peaks, min_snr=3.5, scaled_bg=None, bg_scale=1
     Peaks that detect_peaks leaves out because they are tiny next to the highest one: channel indices.
 
     Each one is compared only with what it has around: the counts in the width of a peak, against those at
-    both sides. `peaks` are the ones already found, and nothing is looked for next to them. They are for the
-    plot in log scale, where they can be seen: they do not count for the result.
+    both sides. `peaks` are the ones already found, and nothing is looked for next to them. They are only
+    shown, in the plot and in the table of peaks: they do not count for the result.
     """
     energies, counts = np.asarray(energies, dtype=float), np.asarray(counts, dtype=float)
     if len(energies) < 20:
