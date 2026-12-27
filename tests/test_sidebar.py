@@ -62,8 +62,14 @@ class SidebarTest(unittest.TestCase):
         self.assertEqual((more.geometry().bottom(), more.width()), (view.bottom(), view.width()))
         bar.setValue(bar.maximum())
         self.assertFalse(more.isVisible())
+        bar.setValue(bar.maximum() - more.END)   # a few pixels before the end
+        self.assertFalse(more.isVisible())
+        bar.setValue(bar.maximum() - more.HEIGHT // 2)
+        self.assertTrue(more.isVisible())
+        self.assertTrue(0 < more._opacity < 1)
         bar.setValue(0)
         self.assertTrue(more.isVisible())
+        self.assertEqual(more._opacity, 1)
         window.resize(1300, 1600)   # everything fits
         self.qt.processEvents()
         self.assertEqual((bar.maximum(), more.isVisible()), (0, False))

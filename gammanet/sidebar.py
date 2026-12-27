@@ -70,12 +70,17 @@ def line_icon(name: str, color: str, off_color: str, dpr: float = 1.0, size: int
 
 
 class MoreBelow(QWidget):
-    """Over the lower edge of a scroll area: the list fades out, with an arrow, while it goes on further down."""
+    """
+    Over the lower edge of a scroll area: the list fades out, with an arrow, while it goes on further down. It vanishes little by little near the end, so that it does not cover the last option
+    when only a few pixels are left.
+    """
     HEIGHT = 44
+    END = 8  # pixels left to scroll that already count as the end of the list
 
     def __init__(self, area: QScrollArea):
         super().__init__(area)
         self._area = area
+        self._opacity = 0.0
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)  # the options under it still work
         self.hide()
         area.viewport().installEventFilter(self)
@@ -85,8 +90,11 @@ class MoreBelow(QWidget):
     def _update(self):
         view, bar = self._area.viewport().geometry(), self._area.verticalScrollBar()
         self.setGeometry(view.x(), view.bottom() + 1 - self.HEIGHT, view.width(), self.HEIGHT)
-        self.setVisible(bar.value() < bar.maximum())
+        left = bar.maximum() - bar.value()
+        self._opacity = min(max((left - self.END) / (self.HEIGHT - self.END), 0.0), 1.0)
+        self.setVisible(self._opacity > 0)
         self.raise_()
+        self.update()
 
     def eventFilter(self, watched, event):
         if event.type() == QEvent.Type.Resize:
@@ -95,6 +103,7 @@ class MoreBelow(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
+        painter.setOpacity(self._opacity)
         fade = QLinearGradient(0, 0, 0, self.height())
         for at, alpha in ((0.0, 0), (0.6, 235), (1.0, 255)):
             color = QColor(theme.C_SIDEBAR)
