@@ -169,6 +169,8 @@ class PeakLabels(unittest.TestCase):
         self.assertEqual(compton_edges([1000.0, 1300.0, 1456.0], [100, 100, 900], [None, None, k]), [False] * 3)
         self.assertEqual(compton_edges([1173.0, 1332.0, 1456.0], [100, 90, 900], [co, co, k]), [False] * 3)   # already named
         self.assertEqual(compton_edges([1167.0], [100], [None]), [False])
+        # The photons that come back from the surroundings, not the edge of the 303 keV line
+        self.assertEqual(compton_edges([148.0, 303.0, 356.0], [500, 700, 2000], [None, ("Ba-133", 302.9, "", 1.0), ("Ba-133", 356.0, "", 1.0)]), [False] * 3)
         # The chains have so many lines that there would be an edge anywhere
         self.assertEqual(compton_edges([700.0, 911.0], [100, 900], [None, ("Ac-228", 911.2, "", 1.0)]), [False, False])
 

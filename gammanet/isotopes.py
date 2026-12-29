@@ -551,6 +551,9 @@ _ESCAPE_LINES = (("Tl-208", 2614.5 - 511.0, "Talio-208 (escape simple de 2614.5 
 # The photons of a line that scatter once in the crystal and escape leave a hump that ends at the Compton edge. Its top is
 # below the edge: between these limits, in widths of a peak, in simulated spectra of the three crystals
 COMPTON_WIDTHS = (-0.1, 1.9)
+# Edges below this are not named: the photons that come back from what is around the detector leave a hump at up to half of
+# 511 keV, and in simulated spectra of Ba-133, I-131 and Ir-192 it is what was found there
+COMPTON_MIN_KEV = 255.5
 
 
 def compton_edges(energies, heights, matches) -> list:
@@ -567,7 +570,7 @@ def compton_edges(energies, heights, matches) -> list:
         for line, line_height in lines if match is None else ():
             edge = line * (1.0 - 1.0 / (1.0 + 2.0 * line / 511.0))
             low, high = COMPTON_WIDTHS
-            near |= edge > SCATTER_MAX_KEV and line_height >= height and low <= (edge - energy) / fwhm_kev(edge) <= high
+            near |= edge > COMPTON_MIN_KEV and line_height >= height and low <= (edge - energy) / fwhm_kev(edge) <= high
         found.append(bool(near))
     return found
 
