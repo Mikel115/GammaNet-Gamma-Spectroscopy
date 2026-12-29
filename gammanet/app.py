@@ -40,6 +40,7 @@ from gammanet.background import (
 from gammanet.calibration_dialog import CalibrationDialog
 from gammanet.activity_page import ActivityPage
 from gammanet.batch_page import BatchPage
+from gammanet.hover_tip import PlotTips, closes
 from gammanet.nuclides_page import NuclidesPage
 from gammanet.plots import paint_plot
 from gammanet.quality_page import QualityPage
@@ -147,6 +148,8 @@ QToolTip {{
     border: 1px solid {theme.C_BORDER};
     padding: 4px;
 }}
+QFrame#hoverTip {{ background-color: {theme.C_RAISED}; border: 1px solid {theme.C_BORDER}; }}
+QFrame#hoverTip QLabel {{ background: transparent; }}
 QFrame#card {{
     background-color: {theme.C_SURFACE};
     border: 1px solid {theme.C_BORDER};
@@ -1646,6 +1649,9 @@ class GammaSpecApp(QMainWindow):
             self.plot_widget.scene().sigMouseMoved, rateLimit=60, slot=self.on_mouse_moved
         )
 
+        self.plot_tips = PlotTips(self.plot_widget, lambda: self.peak_labels)
+        self.plot_widget.viewport().installEventFilter(self)
+
         # Plot card: title + legend, and a notice while there is no data
         plot_card = QFrame()
         plot_card.setObjectName("card")
@@ -2922,6 +2928,7 @@ class GammaSpecApp(QMainWindow):
             fill.curves[0].setData(x, top)
             fill.curves[1].setData(x, base)
         self._declutter_labels()
+        self.plot_tips.update()
 
     def _fade_labels(self):
         """The labels that have just been given a place appear little by little."""
@@ -3258,7 +3265,7 @@ class GammaSpecApp(QMainWindow):
                 text_item.html = tag_html
             about = what or phenomena.of_line(match)
             tip = self._phenomenon_tip(about) if about and not marked[row] else ""
-            text_item.setToolTip(tip)
+            text_item.tip = tip     # see PlotTips
             if tip:
                 self.table.item(row, 3).setToolTip(tip)
             text_item.setFont(self._label_font)
@@ -3300,6 +3307,7 @@ class GammaSpecApp(QMainWindow):
         new_labels.sort(key=lambda item: (*item[:2], item[2] * (1.5 if item[3].isVisible() else 1.0)), reverse=True)
         self.peak_labels = [item[3] for item in new_labels]
         self._declutter_labels()
+        self.plot_tips.update()
         self._update_analysis_page()
 
     def _explain(self, energies, heights, matches, supported):
@@ -3924,8 +3932,14 @@ class GammaSpecApp(QMainWindow):
         self._show_spectrum(Spectrum(self.spectrogram_page.calibrated(spectrogram), counts, seconds, name,
                                      spectrogram.serial, ended_at))
 
+    def eventFilter(self, watched, event):
+        if watched is self.plot_widget.viewport() and closes(event):
+            self.plot_tips.move(None)
+        return super().eventFilter(watched, event)
+
     def on_mouse_moved(self, evt):
         pos = evt[0]
+        self.plot_tips.move(pos if self.plot_widget.underMouse() else None)   # it may arrive after leaving
         if self.plot_widget.sceneBoundingRect().contains(pos):
             mouse_point = self.plot_widget.plotItem.vb.mapSceneToView(pos)
             x, y = mouse_point.x(), mouse_point.y()
@@ -3946,6 +3960,7 @@ class GammaSpecApp(QMainWindow):
 
     def closeEvent(self, event):
         self.stop_acquisition()
+        self.plot_tips.tip.close_now()
         self.hide()  # what follows may take a few seconds
         if self._update_download is not None:
             self._update_download.cancelled = True

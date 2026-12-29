@@ -4,9 +4,7 @@ import sys
 import unittest
 
 import numpy as np
-from PySide6.QtCore import QEvent
-from PySide6.QtGui import QHelpEvent
-from PySide6.QtWidgets import QToolTip
+from PySide6.QtTest import QTest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -84,17 +82,26 @@ class InTheWindow(RegionsCase):
         self.open([(1167.0, 3000), (1460.8, 6000)])
         self.qt.processEvents()
         label = next(item for item in self.window.peak_labels if "Compton" in item.textItem.toPlainText())
-        for tip in (label.toolTip(), self.window.table.item(0, 3).toolTip()):
+        for tip in (label.tip, self.window.table.item(0, 3).toolTip()):
             self.assertIn("1,461 keV", tip)
             self.assertIn("1,243 keV", tip)
         view = self.window.plot_widget
         self.window.grab()      # the labels take their place when they are painted
         at = view.mapFromScene(label.textItem.sceneBoundingRect().center())
         self.assertTrue(label.isVisible())
-        event = QHelpEvent(QEvent.Type.ToolTip, at, view.viewport().mapToGlobal(at))
-        self.qt.sendEvent(view.viewport(), event)
-        self.assertIn("1,461 keV", QToolTip.text())
-        QToolTip.hideText()
+        tips = self.window.plot_tips
+        at = view.mapToScene(at)
+        tips.move(at)
+        self.assertTrue(tips.tip._wait.isActive() and not tips.tip.is_open)     # not yet: the mouse may only go past
+        tips.tip._open()
+        QTest.qWait(300)
+        self.assertTrue(tips.tip.isVisible() and tips.tip.is_open)
+        self.assertEqual((tips.tip.text, tips.tip.windowOpacity(), tips.tip.size()), (label.tip, 1.0, tips.tip.label.size()))
+        tips.update()       # a reading with the mouse still
+        self.assertTrue(tips.tip.is_open)
+        tips.move(None)
+        QTest.qWait(250)
+        self.assertFalse(tips.tip.isVisible())
         self.window._update_regions()
         self.assertIn("1,461 keV", self.page.table.item(0, 1).toolTip())
 
