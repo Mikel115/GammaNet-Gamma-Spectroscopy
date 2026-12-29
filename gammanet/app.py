@@ -1988,11 +1988,12 @@ class GammaSpecApp(QMainWindow):
 
     def _paint_spectrum(self):
         paint_plot(self.plot_widget)
-        self.bg_curve.setPen(pg.mkPen(color=self._alpha(theme.C_BACKGROUND, 150), width=1.1))
+        # 1 px: Qt takes about six times longer to draw a wider line
+        self.bg_curve.setPen(pg.mkPen(color=self._alpha(theme.C_BACKGROUND, 150), width=1))
         self.bg_curve.setBrush(pg.mkBrush(self._alpha(theme.C_BACKGROUND, 25)))
-        self.curve.setPen(pg.mkPen(color=theme.C_ACCENT, width=1.5))
+        self.curve.setPen(pg.mkPen(color=theme.C_ACCENT, width=1))
         self.curve.setBrush(pg.mkBrush(self._alpha(theme.C_ACCENT, 45)))
-        self.compare_curve.setPen(pg.mkPen(color=theme.C_COMPARE, width=1.3))
+        self.compare_curve.setPen(pg.mkPen(color=theme.C_COMPARE, width=1))
         self.peak_scatter.setBrush(pg.mkBrush(theme.C_PEAK))
         self.peak_scatter.setPen(pg.mkPen(theme.C_SURFACE, width=1.5))
         for line in (self.v_line, self.h_line):
@@ -3090,7 +3091,6 @@ class GammaSpecApp(QMainWindow):
             self._update_legend(show_bg=False)
 
         if smooth_level == 1:
-            self.curve.setPen(pg.mkPen(color=theme.C_ACCENT, width=1.5))
             self.curve.setBrush(pg.mkBrush(self._alpha(theme.C_ACCENT, 45)))
             if len(energies) > 1:
                 de = np.diff(energies)
@@ -3099,10 +3099,8 @@ class GammaSpecApp(QMainWindow):
             else:
                 self.curve.setData(energies, display_counts, stepMode=None)
         else:
-            width_map = {2: 1.6, 3: 1.8, 4: 2.0, 5: 2.2}
             smooth_counts = gaussian_filter1d(vis_counts, sigma=sigma_map[smooth_level], mode="nearest")
             smooth_display = np.clip(smooth_counts, 0.1, None) if is_log else smooth_counts
-            self.curve.setPen(pg.mkPen(color=theme.C_ACCENT, width=width_map[smooth_level]))
             self.curve.setBrush(pg.mkBrush(self._alpha(theme.C_ACCENT, 45)))
             self.curve.setData(energies, smooth_display, stepMode=None)
         shown = display_counts if smooth_level == 1 else smooth_display
