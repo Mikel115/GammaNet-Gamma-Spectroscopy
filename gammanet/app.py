@@ -1018,6 +1018,10 @@ class GammaSpecApp(QMainWindow):
         self.network = self._load_network()
         self._identified = []          # classes of the last verdict
         self._verdict, self._peaks = None, []   # for the page of the analysis: see Result
+        self._drawn_peaks = None    # (channels of the peaks, areas, channels of the spectrum) on the plot, to move them with it
+        self._label_fade = QTimer(self)
+        self._label_fade.setInterval(40)
+        self._label_fade.timeout.connect(self._fade_labels)
         self._explained = []    # (keV, Phenomenon) of the peaks that are not a line of an isotope
         self._peak_context = ({}, None)  # (confidence of each isotope, isotopes of the result): they name the peaks
         self.custom_cal_coeffs = None  # (a0, a1, a2) if there is a custom calibration
@@ -2113,7 +2117,12 @@ class GammaSpecApp(QMainWindow):
                 lbl.pos().x() / px_w - size.width() / 2, -lbl.pos().y() / px_h - 1.25 * size.height(),
                 size.width(), size.height(),
             )
-            free = not any(rect.intersects(other) for other in placed)
+            # One that is shown stays until it overlaps clearly, so that it does not come and go with the noise
+            room = rect.adjusted(3, 3, -3, -3) if lbl.isVisible() else rect
+            free = not any(room.intersects(other) for other in placed)
+            if free and not lbl.isVisible():
+                lbl.setOpacity(0.25)
+                self._label_fade.start()
             lbl.setVisible(free)
             if free:
                 placed.append(rect)
@@ -2890,14 +2899,50 @@ class GammaSpecApp(QMainWindow):
             self.plot_widget.removeItem(item)
         self.peak_fills.clear()
 
-    def _mark_area(self, energies, shown, area, weight, is_log, color):
-        """Fill the counts of the net area: between the spectrum, as it is `shown`, and the line under the peak."""
+    @staticmethod
+    def _place_label(label, energy, y):
+        """Over the peak. It goes up with it at once, and down little by little, so that the noise does not shake it."""
+        before = label.pos()
+        if label.isVisible() and y < before.y() and abs(before.x() - energy) < 0.5 * fwhm_kev(energy):
+            y += 0.5 * (before.y() - y)
+        label.setPos(energy, y)
+
+    def _follow_spectrum(self, energies, shown, display_counts, weight, is_log):
+        """Move what marks the peaks to the new height of the spectrum. They are only searched once every few readings."""
+        peaks, filled, channels = self._drawn_peaks
+        if len(energies) != channels:
+            return
+        heights = np.log10(display_counts) if is_log else display_counts
+        data = self.peak_scatter.data
+        self.peak_scatter.setData(energies[peaks], heights[peaks], brush=list(data["brush"]), pen=list(data["pen"]), size=data["size"].copy())
+        for label in self.peak_labels:
+            self._place_label(label, float(energies[label.channel]), float(heights[label.channel]))
+        for fill, area in zip(self.peak_fills, filled):
+            x, top, base = self._area_edges(energies, shown, area, weight, is_log)
+            fill.curves[0].setData(x, top)
+            fill.curves[1].setData(x, base)
+        self._declutter_labels()
+
+    def _fade_labels(self):
+        """The labels that have just been given a place appear little by little."""
+        rising = [label for label in self.peak_labels if label.opacity() < 1.0]
+        for label in rising:
+            label.setOpacity(min(1.0, label.opacity() + 0.25))
+        if not rising:
+            self._label_fade.stop()
+
+    @staticmethod
+    def _area_edges(energies, shown, area, weight, is_log):
         region = slice(area.first, area.last + 1)
         top, base = shown[region], area.base * weight[region]
         if is_log:
             top, base = np.log10(np.maximum(top, 0.1)), np.log10(np.maximum(base, 0.1))
-        x = energies[region]
-        fill = pg.FillBetweenItem(pg.PlotCurveItem(x, np.maximum(top, base)), pg.PlotCurveItem(x, base),
+        return energies[region], np.maximum(top, base), base
+
+    def _mark_area(self, energies, shown, area, weight, is_log, color):
+        """Fill the counts of the net area: between the spectrum, as it is `shown`, and the line under the peak."""
+        x, top, base = self._area_edges(energies, shown, area, weight, is_log)
+        fill = pg.FillBetweenItem(pg.PlotCurveItem(x, top), pg.PlotCurveItem(x, base),
                                   brush=pg.mkBrush(self._alpha(color, 80)))
         fill.setZValue(1)
         self.plot_widget.addItem(fill, ignoreBounds=True)
@@ -3061,12 +3106,16 @@ class GammaSpecApp(QMainWindow):
 
         self._frame_count += 1
         if not force_peaks and (self._frame_count % 3 != 0) and self.peak_labels:
+            self._follow_spectrum(energies, shown, display_counts, weight, is_log)
             return
 
+        old_labels, self.peak_labels = self.peak_labels, []
         self._clear_peak_labels()
 
         total_counts = float(np.sum(raw_counts))
         if total_counts < MIN_COUNTS:  # until then, everything would be mostly noise
+            for label in old_labels:
+                self.plot_widget.removeItem(label)
             self.peak_scatter.setData([], [])
             self.table.setRowCount(0)
             self.cand_table.setRowCount(0)
@@ -3152,6 +3201,7 @@ class GammaSpecApp(QMainWindow):
         self._update_legend(show_bg=self.bg_curve.isVisible())
 
         new_labels = []  # (marked, identified, net counts, label)
+        filled = []      # areas that are coloured
         peak_brushes = []
         self.table.clearSpans()
         self.table.setRowCount(len(peaks))
@@ -3171,6 +3221,7 @@ class GammaSpecApp(QMainWindow):
                 if area else tr("The peak does not stand out enough to measure its area."))
             if area and self.settings["show_peak_areas"]:
                 self._mark_area(energies, shown, area, weight, is_log, color)
+                filled.append(area)
             if match:
                 iso, line_e, _, diff = match
                 iso = label_name(iso)
@@ -3190,20 +3241,29 @@ class GammaSpecApp(QMainWindow):
                 tag_html = f'<b>{iso}</b><br><span style="color:{theme.C_TEXT_DIM}">{e_val:.0f} keV</span>'
             peak_brushes.append(pg.mkBrush(color if match or what or marked[row] else theme.C_SURFACE))
 
-            text_item = pg.TextItem(
-                html=f'<div style="text-align:center; color:{color if marked[row] else theme.C_TEXT}">{tag_html}</div>',
-                anchor=(0.5, 1.25),
-                fill=pg.mkBrush(self._alpha(theme.C_SURFACE, 215)),
-            )
+            # The label of the last time, if there is one: a new one in each reading would flicker
+            text_item = min(old_labels, key=lambda label: abs(label.pos().x() - e_val), default=None)
+            if text_item is not None and abs(text_item.pos().x() - e_val) < 0.5 * fwhm_kev(e_val):
+                old_labels.remove(text_item)
+            else:
+                text_item = pg.TextItem(anchor=(0.5, 1.25))
+                text_item.html = ""
+                text_item.hide()    # until it has a place
+                text_item.setZValue(2.5)
+                self.plot_widget.addItem(text_item, ignoreBounds=True)
+            text_item.fill = pg.mkBrush(self._alpha(theme.C_SURFACE, 215))
+            tag_html = f'<div style="text-align:center; color:{color if marked[row] else theme.C_TEXT}">{tag_html}</div>'
+            if text_item.html != tag_html:
+                text_item.setHtml(tag_html)
+                text_item.html = tag_html
             about = what or phenomena.of_line(match)
-            if about and not marked[row]:
-                tip = self._phenomenon_tip(about)
-                text_item.setToolTip(tip)
+            tip = self._phenomenon_tip(about) if about and not marked[row] else ""
+            text_item.setToolTip(tip)
+            if tip:
                 self.table.item(row, 3).setToolTip(tip)
             text_item.setFont(self._label_font)
-            text_item.setPos(e_val, y_pos)
-            text_item.setZValue(2.5)
-            self.plot_widget.addItem(text_item, ignoreBounds=True)
+            text_item.channel = int(idx)
+            self._place_label(text_item, e_val, y_pos)
             new_labels.append((marked[row], match is not None, net_peak_c[row], text_item))
 
             if match and self.settings["show_ref_lines"]:
@@ -3232,7 +3292,12 @@ class GammaSpecApp(QMainWindow):
             peak_e, peak_c, brush=peak_brushes,
             pen=[pg.mkPen(theme.C_MARK if m else theme.C_PEAK, width=1.5) for m in marked], size=[13 if m else 9 for m in marked],
         )
-        new_labels.sort(key=lambda item: item[:3], reverse=True)
+        for label in old_labels:
+            self.plot_widget.removeItem(label)
+        self._drawn_peaks = (peaks, filled, len(energies))
+        # One that is already shown keeps its place unless the other is clearly higher: otherwise, two that are close and
+        # alike would take turns
+        new_labels.sort(key=lambda item: (*item[:2], item[2] * (1.5 if item[3].isVisible() else 1.0)), reverse=True)
         self.peak_labels = [item[3] for item in new_labels]
         self._declutter_labels()
         self._update_analysis_page()

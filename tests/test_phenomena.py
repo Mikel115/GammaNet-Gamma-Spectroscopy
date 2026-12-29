@@ -3,6 +3,7 @@ import os
 import sys
 import unittest
 
+import numpy as np
 from PySide6.QtCore import QEvent
 from PySide6.QtGui import QHelpEvent
 from PySide6.QtWidgets import QToolTip
@@ -96,6 +97,30 @@ class InTheWindow(RegionsCase):
         QToolTip.hideText()
         self.window._update_regions()
         self.assertIn("1,461 keV", self.page.table.item(0, 1).toolTip())
+
+    def test_the_labels_move_with_the_spectrum(self):
+        w = self.window
+        w._predict = lambda *_: [("K-40", 99.0, 0.3)]
+        w.resize(1500, 950)
+        w.show()
+        self.open([(1167.0, 3000), (1460.8, 6000)])
+        w.opened_file = None
+        energies, counts = w.last_energies, w.last_counts.copy()
+        first = list(w.peak_labels)
+        self.assertEqual(len(first), 2)
+        for times in (1.5, 2, 2.5, 3, 3.5, 4, 4.5):     # some readings search the peaks again, and others do not
+            w.on_new_spectrum(energies, np.round(counts * times), 100.0 * times)
+            self.assertLessEqual({id(label) for label in first}, {id(label) for label in w.peak_labels})   # not made again
+            x, y = w.peak_scatter.getData()
+            for label in w.peak_labels:
+                self.assertAlmostEqual(label.pos().y(), y[np.abs(x - label.pos().x()).argmin()])
+                self.assertAlmostEqual(label.pos().y(), w.last_counts[label.channel])
+        for _ in range(5):
+            w._fade_labels()
+        self.assertTrue(all(label.opacity() == 1.0 for label in w.peak_labels) and not w._label_fade.isActive())
+        self.open([(661.7, 6000)])
+        self.assertTrue(all(label.scene() is None for label in first))
+        self.assertEqual(len(w.peak_labels), 1)
 
 
 if __name__ == "__main__":
