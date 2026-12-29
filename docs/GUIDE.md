@@ -72,7 +72,7 @@ Some peaks do not come from a line of an isotope, but from what the photons do i
 | Name | What it is | Where |
 | --- | --- | --- |
 | **Compton edge** | Photons that hit an electron of the crystal and escape leave only part of their energy. The most that they can leave is the edge, and just below it there is a hump. | Cs-137: 477 keV. K-40: 1243 keV, although the hump is seen at about 1170 |
-| **Backscatter** | Photons that hit the table, the walls or the sample and turn back into the crystal. The more material around, the higher. | Always below 256 keV. Cs-137: 184 keV. K-40: 218 keV |
+| **Backscatter** | Photons that hit the table, the walls or the sample and turn back into the crystal. The more material around, the higher. | Always below 256 keV. Cs-137: 184 keV. K-40: 217 keV |
 | **X-ray escape** | An atom of the crystal gives an X-ray that gets out and takes its energy with it. Only with lines of low energy. | 29 keV below the line in CsI, 43 keV in the GAGG of the Radiacode 103G |
 | **X-rays** of Ba, Cs or W | Ba and Cs: from the atom left after the decay of Cs-137 and Ba-133. W: tungsten hit by the radiation of thorium, as in a welding rod. | Ba: 32 keV. Cs: 31 keV. W: 59 and 67 keV |
 | **Sum peak** | Two or more photons of the same decay that arrive together. Only with the source next to the detector and many counts. | Na-22: 1022 and 1786 keV. Co-60: 2506 keV. Cs-134: 1401 keV. Lu-176: 290, 395, 509 and 597 keV |
