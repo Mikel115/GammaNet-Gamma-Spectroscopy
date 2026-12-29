@@ -31,7 +31,7 @@ from PySide6.QtGui import (
 from PySide6.QtSvg import QSvgRenderer
 import pyqtgraph as pg
 
-from gammanet import alarm_sound, nuclides, theme, updater
+from gammanet import alarm_sound, nuclides, phenomena, theme, updater
 from gammanet.about import APP_VERSION, DONATE_URL, FEEDBACK_URL, SPECTRUM_URL, AboutDialog, open_page
 from gammanet.background import (
     MAX_AGE_DAYS, MIN_BACKGROUND_S, Background, beta_excess, delete_background, fwhm_kev, load_background,
@@ -46,7 +46,7 @@ from gammanet.quality_page import QualityPage
 from gammanet.dose_page import DosePage
 from gammanet.composition_page import CompositionPage, Sample
 from gammanet.i18n import LANGUAGES, Texts, label_name, number, set_language, tr
-from gammanet.isotopes import compton_edges, identify_peak, label_scores, score_isotopes
+from gammanet.isotopes import identify_peak, label_scores, score_isotopes
 from gammanet.network import Network
 from gammanet.open_dialog import OpenSpectrumDialog, dropped_file
 from gammanet.paths import ICON_LOGO_PATH, LOGO_PATH, NETWORK_PATH, SETTINGS_PATH, SIMULATION_PATH, user_data_dir, write_json
@@ -1018,7 +1018,7 @@ class GammaSpecApp(QMainWindow):
         self.network = self._load_network()
         self._identified = []          # classes of the last verdict
         self._verdict, self._peaks = None, []   # for the page of the analysis: see Result
-        self._edges = []    # keV of the peaks that are the Compton edge of a line
+        self._explained = []    # (keV, Phenomenon) of the peaks that are not a line of an isotope
         self._peak_context = ({}, None)  # (confidence of each isotope, isotopes of the result): they name the peaks
         self.custom_cal_coeffs = None  # (a0, a1, a2) if there is a custom calibration
         self._load_custom_calibration()
@@ -3072,7 +3072,7 @@ class GammaSpecApp(QMainWindow):
             self.cand_table.setRowCount(0)
             self.ai_table.setRowCount(0)
             self._show_verdict(judge([], [], total_counts))
-            self._peak_context, self._peaks, self._edges, self._marked = ({}, None), [], [], None
+            self._peak_context, self._peaks, self._explained, self._marked = ({}, None), [], [], None
             self._update_analysis_page()
             return
 
@@ -3111,9 +3111,9 @@ class GammaSpecApp(QMainWindow):
         self._peak_context = (candidate_scores, supported)
 
         matches = [identify_peak(e, candidate_scores=candidate_scores, supported=supported) for e in raw_peak_e]
-        edges = compton_edges(raw_peak_e, net_peak_c, matches)
-        self._peaks = [(float(e), float(net), label_name(match[0]) if match else tr("Compton edge") if edge else "")
-                       for e, net, match, edge in zip(raw_peak_e, net_peak_c, matches, edges)]
+        explained, matches = self._explain(raw_peak_e, net_peak_c, matches, supported)
+        self._peaks = [(float(e), float(net), label_name(match[0]) if match else phenomena.name(what) if what else "")
+                       for e, net, match, what in zip(raw_peak_e, net_peak_c, matches, explained)]
         top_candidates = shown_candidates(candidates, matches, supported)[:5]
         self.cand_table.setRowCount(len(top_candidates))
         for r, cand in enumerate(top_candidates):
@@ -3137,8 +3137,8 @@ class GammaSpecApp(QMainWindow):
             net_peak_c, areas, matches = zip(*(
                 rows.get(p) or (0.0, area, identify_peak(energies[p], candidate_scores=scores, supported=supported))
                 for p, area in zip(peaks.tolist(), all_areas)))
-            edges = compton_edges(raw_peak_e, net_peak_c, matches)
-        self._edges = [float(e) for e, edge in zip(raw_peak_e, edges) if edge]
+            explained, matches = self._explain(raw_peak_e, net_peak_c, matches, supported)
+        self._explained = [(float(e), what) for e, what in zip(raw_peak_e, explained) if what]
         peak_e = energies[peaks]
         peak_c = np.log10(display_counts[peaks]) if is_log else display_counts[peaks]
 
@@ -3159,7 +3159,7 @@ class GammaSpecApp(QMainWindow):
             e_val = energies[idx]
             c_val = int(counts[idx])
             y_pos = np.log10(display_counts[idx]) if is_log else display_counts[idx]
-            match = matches[row]
+            match, what = matches[row], explained[row]
             color = theme.C_MARK if marked[row] else theme.C_PEAK
 
             self._set_cell(self.table, row, 0, number(e_val, 1))
@@ -3178,23 +3178,28 @@ class GammaSpecApp(QMainWindow):
                 self._set_cell(self.table, row, 4, f"±{number(diff, 1 if diff < 9.95 else 0)}")
                 tag_html = f'<b>{iso}</b><br><span style="color:{theme.C_TEXT_DIM}">{e_val:.0f} keV</span>'
             else:
-                self._set_cell(self.table, row, 3, tr("Compton edge") if edges[row] else tr("Unknown"))
+                self._set_cell(self.table, row, 3, phenomena.name(what) if what else tr("Unknown"))
                 self._set_cell(self.table, row, 4, "-")
                 tag_html = f'<span style="color:{theme.C_TEXT_DIM}">{e_val:.0f} keV</span>'
-                if edges[row]:
-                    self.table.setSpan(row, 3, 1, 2)    # the name does not fit in one column in Spanish
-                    self.table.item(row, 3).setToolTip(tr("Hump that a line of higher energy leaves in the detector. It is not another isotope."))
-                    tag_html = f"Compton<br>{tag_html}"   # short: the line itself is close
+                if what:
+                    self.table.setSpan(row, 3, 1, 2)    # some names do not fit in one column
+                    short = "Compton" if what.kind == phenomena.COMPTON else phenomena.name(what)   # the line itself is close
+                    tag_html = f"{short}<br>{tag_html}"
             if marked[row]:   # in the plot, the line of the chosen source, which may be at the same place as that of another
                 iso, line_e = label_name(of_chosen[row][0]), of_chosen[row][1]
                 tag_html = f'<b>{iso}</b><br><span style="color:{theme.C_TEXT_DIM}">{e_val:.0f} keV</span>'
-            peak_brushes.append(pg.mkBrush(color if match or edges[row] or marked[row] else theme.C_SURFACE))
+            peak_brushes.append(pg.mkBrush(color if match or what or marked[row] else theme.C_SURFACE))
 
             text_item = pg.TextItem(
                 html=f'<div style="text-align:center; color:{color if marked[row] else theme.C_TEXT}">{tag_html}</div>',
                 anchor=(0.5, 1.25),
                 fill=pg.mkBrush(self._alpha(theme.C_SURFACE, 215)),
             )
+            about = what or phenomena.of_line(match)
+            if about and not marked[row]:
+                tip = self._phenomenon_tip(about)
+                text_item.setToolTip(tip)
+                self.table.item(row, 3).setToolTip(tip)
             text_item.setFont(self._label_font)
             text_item.setPos(e_val, y_pos)
             text_item.setZValue(2.5)
@@ -3231,6 +3236,16 @@ class GammaSpecApp(QMainWindow):
         self.peak_labels = [item[3] for item in new_labels]
         self._declutter_labels()
         self._update_analysis_page()
+
+    def _explain(self, energies, heights, matches, supported):
+        """The phenomenon of each peak, or None, and `matches` without the names that it replaces."""
+        found = phenomena.explain(energies, heights, matches, supported, self.spectrum_origin[0])
+        return found, [None if what else match for what, match in zip(found, matches)]
+
+    @staticmethod
+    def _phenomenon_tip(what):
+        title = f"<b>{phenomena.name(what)}</b><br>" if what.kind in phenomena.MISTAKEN else ""
+        return f"<p>{title}{phenomena.describe(what)}</p>"    # as a paragraph, it is split into lines
 
     # --- Regions of interest, composition and activity ---
     def _update_analysis_page(self):
@@ -3323,18 +3338,25 @@ class GammaSpecApp(QMainWindow):
         background = self._get_scaled_background() if self.chk_sub_bg.isChecked() else None
         scores, supported = self._peak_context
 
+        def explained(energy):
+            return next((what for e, what in self._explained if abs(energy - e) < 0.5 * fwhm_kev(e)), None)
+
         def line(energy):
+            if explained(energy):
+                return phenomena.name(explained(energy))
             match = identify_peak(energy, candidate_scores=scores, supported=supported)
-            if match:
-                return f"{label_name(match[0])} ({match[1]:.0f})"
-            return tr("Compton edge") if any(abs(energy - e) < 0.5 * fwhm_kev(e) for e in self._edges) else ""
+            return f"{label_name(match[0])} ({match[1]:.0f})" if match else ""
+
+        def about(energy):
+            what = explained(energy)
+            return self._phenomenon_tip(what) if what else ""
 
         level = self.lbl_level.isVisibleTo(self.verdict_card)
         self.regions_page.show_analysis(Analysis(
             self.last_energies[:-4], self.last_counts[:-4], None if background is None else background[:-4],
             float(self.spin_bg_scale.value()), self.last_duration_s, self.settings["min_snr"], line,
             tr("Measuring the background") if self.bg_run is not None else self.lbl_verdict.text(),
-            self.lbl_level.text() if level else "", self.lbl_level.property("state") or "" if level else "",
+            self.lbl_level.text() if level else "", self.lbl_level.property("state") or "" if level else "", about,
         ))
 
     def save_regions(self):

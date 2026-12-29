@@ -2,7 +2,7 @@
 
 What each part of GammaNet does and how to use it. For a summary, the download and the license, see the [README](../README.md).
 
-**Contents:** [First steps](#first-steps) · [Side bar](#side-bar) · [Analysis](#analysis) · [Verdict](#verdict) · [Unknown gamma source](#unknown-gamma-source) · [Possible pure β emitter](#possible-pure-β-emitter) · [Area of the peaks](#area-of-the-peaks) · [Regions of interest](#regions-of-interest) · [Composition](#composition) · [Activity](#activity) · [Nuclides](#nuclides) · [Isotope ratios](#isotope-ratios) · [Shielding and dose](#shielding-and-dose) · [Batch analysis](#batch-analysis) · [Quality control](#quality-control) · [Scheduled measurement](#scheduled-measurement) · [Time plot and alarm](#time-plot-and-alarm) · [Spectrogram](#spectrogram) · [Saved spectra](#saved-spectra) · [Settings](#settings) · [Welcome window and help](#welcome-window-and-help) · [Your own background](#your-own-background) · [Energy calibration](#energy-calibration) · [Updates](#updates) · [USB driver on Windows](#usb-driver-on-windows)
+**Contents:** [First steps](#first-steps) · [Side bar](#side-bar) · [Analysis](#analysis) · [Verdict](#verdict) · [Unknown gamma source](#unknown-gamma-source) · [Possible pure β emitter](#possible-pure-β-emitter) · [Area of the peaks](#area-of-the-peaks) · [Peaks that are not an isotope](#peaks-that-are-not-an-isotope) · [Regions of interest](#regions-of-interest) · [Composition](#composition) · [Activity](#activity) · [Nuclides](#nuclides) · [Isotope ratios](#isotope-ratios) · [Shielding and dose](#shielding-and-dose) · [Batch analysis](#batch-analysis) · [Quality control](#quality-control) · [Scheduled measurement](#scheduled-measurement) · [Time plot and alarm](#time-plot-and-alarm) · [Spectrogram](#spectrogram) · [Saved spectra](#saved-spectra) · [Settings](#settings) · [Welcome window and help](#welcome-window-and-help) · [Your own background](#your-own-background) · [Energy calibration](#energy-calibration) · [Updates](#updates) · [USB driver on Windows](#usb-driver-on-windows)
 
 *All the screenshots show simulated spectra, not real measurements.*
 
@@ -65,7 +65,21 @@ Emitters such as Sr-90/Y-90 give no useful gamma peaks, only a continuous excess
 
 The table of detected peaks gives the net area of each one with its statistical error (1 sigma), as in `5,240 ± 2%`, and the plot colours the part that has been added up (it can be turned off in the settings). It is what stands above a straight line under the peak, so with peaks that overlap it is only approximate. Peaks whose area is less than 3 times its error are taken as noise: they are not shown and do not count as evidence of any isotope. The plot and the table also show peaks with few counts, as in a short measurement, or tiny next to the highest one, such as the 2614 keV line of Tl-208, if they stand out clearly from what is around them. They do not change the result, and some can only be seen well with **Log scale**. The area is not an activity: that would need the efficiency of the detector.
 
-A strong line, such as the 1461 keV one of K-40, also leaves a hump some way below it: its photons that scatter once in the crystal and escape. If that hump is taken as a peak, it is labelled **Compton edge** instead of **Unknown**, because it is not another isotope. It is not done with the lines of the uranium and thorium series, which are too many.
+## Peaks that are not an isotope
+
+Some peaks do not come from a line of an isotope, but from what the photons do in the crystal and around it. If one of the strong lines of the spectrum explains a peak, GammaNet gives it that name instead of **Unknown**. Put the mouse on its label in the plot, or on its name in the table, to read what it is, with the energies of your spectrum. They do not change the result.
+
+| Name | What it is | Where |
+| --- | --- | --- |
+| **Compton edge** | Photons that hit an electron of the crystal and escape leave only part of their energy. The most that they can leave is the edge, and just below it there is a hump. | Cs-137: 477 keV. K-40: 1243 keV, although the hump is seen at about 1170 |
+| **Backscatter** | Photons that hit the table, the walls or the sample and turn back into the crystal. The more material around, the higher. | Always below 256 keV. Cs-137: 184 keV. K-40: 218 keV |
+| **X-ray escape** | An atom of the crystal gives an X-ray that gets out and takes its energy with it. Only with lines of low energy. | 29 keV below the line in CsI, 43 keV in the GAGG of the Radiacode 103G |
+| **X-rays** of Ba, Cs or W | Ba and Cs: from the atom left after the decay of Cs-137 and Ba-133. W: tungsten hit by the radiation of thorium, as in a welding rod. | Ba: 32 keV. Cs: 31 keV. W: 59 and 67 keV |
+| **Sum peak** | Two or more photons of the same decay that arrive together. Only with the source next to the detector and many counts. | Na-22: 1022 and 1786 keV. Co-60: 2506 keV. Cs-134: 1401 keV. Lu-176: 290, 395, 509 and 597 keV |
+
+The label of the annihilation peak (511 keV), of the X-rays of lead (75 and 85 keV) and of the escape peak of Tl-208 (2104 keV) has its explanation too.
+
+An explanation is not a proof: another isotope may have a line at the same place. The X-ray escape needs the model of the detector, so it is not named in files without the serial number. The lines of the uranium and thorium series are left out as a cause, because with so many there would be an edge or a backscatter peak almost anywhere.
 
 ## Regions of interest
 

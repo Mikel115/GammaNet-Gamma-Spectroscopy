@@ -34,6 +34,7 @@ class Analysis:
     title: str                         # the verdict...
     level: str                         # ...and how sure it is, in words
     state: str                         # "high", "medium", "low", or empty
+    about: Callable[[float], str] = lambda energy: ""    # explanation of what is at an energy, or empty
 
 
 class RegionsPage(QWidget):
@@ -312,7 +313,9 @@ class RegionsPage(QWidget):
                          "–" if not time or not p.reliable else number(p.area / time, 2) if p.detected else f"< {number(p.limit / time, 2)}"]
             for col, text in enumerate([str(row + 1)] + cells):
                 item = QTableWidgetItem(text)
-                item.setToolTip(tr(UNRELIABLE) if col == 1 and j is not None and not self.fits[i].peaks[j].reliable else text)
+                peak = self.fits[i].peaks[j] if col == 1 and j is not None else None
+                item.setToolTip(text if peak is None else tr(UNRELIABLE) if not peak.reliable else
+                                peak.detected and self.analysis.about(peak.center) or text)
                 self.table.setItem(row, col, item)
         if self.rows:
             self.table.selectRow(self.current)

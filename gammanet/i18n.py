@@ -453,8 +453,28 @@ ES = {
     "peak": "pico",
     "Unknown": "Desconocido",
     "Compton edge": "Borde Compton",
-    "Hump that a line of higher energy leaves in the detector. It is not another isotope.":
-        "Joroba que deja en el detector una línea de más energía. No es otro isótopo.",
+    "Backscatter": "Retrodispersión",
+    "X-ray escape": "Escape de rayos X",
+    "{element} X-rays": "Rayos X de {element}",
+    "Sum peak": "Pico suma",
+    "A photon of the {line} keV line can hit an electron of the crystal, give it part of its energy and escape. The most that it can leave is {expected} keV, when it turns straight back: there the counts drop, and just below there is a hump. Every strong line has one. It is not another isotope.":
+        "Un fotón de la línea de {line} keV puede chocar con un electrón del cristal, darle parte de su energía y escapar. Lo máximo que puede dejar son {expected} keV, cuando rebota justo hacia atrás: ahí caen las cuentas, y un poco antes queda una joroba. Todas las líneas intensas la tienen. No es otro isótopo.",
+    "Photons of the {line} keV line that go past the detector, hit the table, the walls or the sample itself, and turn back into the crystal with less energy: about {expected} keV. The peak is wide because they do not all turn by the same angle, and it grows with more material around. It is not another isotope, although U-235 and Ra-226 have a line at 186 keV.":
+        "Fotones de la línea de {line} keV que pasan de largo, chocan con la mesa, las paredes o la propia muestra y vuelven al cristal con menos energía: unos {expected} keV. El pico es ancho porque no todos rebotan con el mismo ángulo, y crece cuanto más material hay alrededor. No es otro isótopo, aunque el U-235 y el Ra-226 tienen una línea a 186 keV.",
+    "When the crystal absorbs a photon of the {line} keV line, one of its atoms ({element}) gives an X-ray. If it is near the surface, the X-ray gets out and takes its energy with it, about {lost} keV, so the count appears at {expected} keV instead of {line}. It is only seen with lines of low energy, which are absorbed near the surface. It is not another isotope.":
+        "Cuando el cristal absorbe un fotón de la línea de {line} keV, uno de sus átomos ({element}) emite un rayo X. Si está cerca de la superficie, el rayo X se escapa y se lleva su energía, unos {lost} keV, así que la cuenta aparece a {expected} keV en vez de a {line}. Solo se ve con líneas de poca energía, que se absorben cerca de la superficie. No es otro isótopo.",
+    "X-rays of tungsten, at 59 and 67 keV. They are usual in thoriated welding rods: the radiation of the thorium knocks electrons out of the tungsten atoms, which give these X-rays when they fill the gap. In a sample of thorium without tungsten, this peak has another origin.":
+        "Rayos X del wolframio, a 59 y 67 keV. Son habituales en las varillas de soldar con torio: la radiación del torio arranca electrones de los átomos de wolframio, que emiten estos rayos X al rellenar el hueco. En una muestra de torio sin wolframio, este pico tiene otro origen.",
+    "X-rays of {element}, at about {expected} keV. They come from the source itself: its nucleus becomes one of {element}, which often loses an inner electron and gives an X-ray when the gap is filled. They are easily absorbed, so they are only seen with little material between the source and the detector.":
+        "Rayos X de {element}, a unos {expected} keV. Vienen de la propia fuente: su núcleo se convierte en uno de {element}, que a menudo pierde un electrón interno y emite un rayo X al rellenarse el hueco. Se absorben con facilidad, así que solo se ven con poco material entre la fuente y el detector.",
+    "One decay of this source gives several photons at once. When they reach the crystal together, the detector takes them for a single one with all their energy: {lines} = {expected} keV. It grows quickly as the source gets closer, and almost disappears a few centimetres away. It is not another isotope.":
+        "Una desintegración de esta fuente emite varios fotones a la vez. Cuando llegan juntos al cristal, el detector los toma por uno solo con toda su energía: {lines} = {expected} keV. Crece deprisa al acercar la fuente y casi desaparece a unos centímetros. No es otro isótopo.",
+    "A positron and an electron annihilate and give two photons of 511 keV. The positrons come from sources such as Na-22 or F-18, or from photons of more than 1022 keV that turn into a pair in the material around the detector.":
+        "Un positrón y un electrón se aniquilan y dan dos fotones de 511 keV. Los positrones vienen de fuentes como el Na-22 o el F-18, o de fotones de más de 1022 keV que se convierten en un par en el material que rodea al detector.",
+    "X-rays of lead, at 75 and 85 keV. Lead gives them when other radiation hits it, as in a shield, and so do the natural sources that contain it. They do not tell which isotope is there.":
+        "Rayos X del plomo, a 75 y 85 keV. El plomo los emite cuando le llega otra radiación, como en un blindaje, y también los dan las fuentes naturales que lo contienen. No dicen qué isótopo hay.",
+    "A photon of the {line} keV line can turn into an electron and a positron inside the crystal. The positron gives two photons of 511 keV, and if one of them escapes the count appears 511 keV lower, at {expected} keV.":
+        "Un fotón de la línea de {line} keV puede convertirse en un electrón y un positrón dentro del cristal. El positrón da dos fotones de 511 keV, y si uno de ellos se escapa la cuenta aparece 511 keV más abajo, a {expected} keV.",
     "USB connection error: {e}": "Error de conexión USB: {e}",
     "USB driver": "Controlador USB",
     "Windows found the Radiacode, but GammaNet cannot open it: it needs the WinUSB driver.\n\nInstall it now? GammaNet installs it as Zadig does, and Windows will ask for administrator permission. The driver changes for every program on this computer: the official Radiacode app may stop seeing it over USB (Bluetooth keeps working) until you roll the driver back in Device Manager.":
