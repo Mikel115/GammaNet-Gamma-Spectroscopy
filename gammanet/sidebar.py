@@ -1,5 +1,5 @@
 """Side bar with the options of the app, which slides in and out, and its line icons."""
-from PySide6.QtCore import QByteArray, QEasingCurve, QEvent, QPointF, QRectF, Qt, QVariantAnimation
+from PySide6.QtCore import QByteArray, QCoreApplication, QEasingCurve, QEvent, QPointF, QRectF, Qt, QVariantAnimation
 from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QFrame, QPushButton, QScrollArea, QStyle, QVBoxLayout, QWidget
@@ -144,6 +144,11 @@ class Sidebar(QWidget):
         self._scroll.setFrameShape(QFrame.Shape.NoFrame)
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._scroll.setWidget(content)
+        # The place of the scroll bar is always kept: if not, the buttons would change width from one function to another
+        self._scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+        bar = self._scroll.verticalScrollBar()
+        bar.rangeChanged.connect(lambda low, high: bar.setEnabled(high > low))     # disabled, its handle is not seen
+        bar.setEnabled(bar.maximum() > bar.minimum())
         top.layout().addWidget(self._scroll)
         self.more_below = MoreBelow(self._scroll)
         self._functions = QVBoxLayout()
@@ -177,6 +182,19 @@ class Sidebar(QWidget):
                 self._add_button(layout, btn)
         self._options.addWidget(options)
         return options
+
+    def show_options(self, options: QWidget):
+        """Show the `options` of a function, given by add_function, instead of those of the others."""
+        self.setUpdatesEnabled(False)   # nothing is painted until each button is in its place
+        try:
+            others = [self._options.itemAt(i).widget() for i in range(self._options.count())]
+            for other in others:
+                if other is not options:
+                    other.hide()
+            options.show()
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+        finally:
+            self.setUpdatesEnabled(True)
 
     def add_bottom_button(self, button: QPushButton):
         self._add_button(self._bottom_layout, button)
