@@ -2,7 +2,7 @@
 from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPointF, QRect, QRectF, Qt, QTimer, QVariantAnimation
 from PySide6.QtWidgets import QFrame, QLabel, QStyle
 
-OPEN_MS, CLOSE_MS = 180, 110
+OPEN_MS, CLOSE_MS = 220, 130
 WAIT_MS = 120          # so that they do not open when the mouse only goes past
 GAP = 6                # to what it explains
 START = 0.35           # share of the height with which it starts to open

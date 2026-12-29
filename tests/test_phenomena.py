@@ -94,13 +94,13 @@ class InTheWindow(RegionsCase):
         tips.move(at)
         self.assertTrue(tips.tip._wait.isActive() and not tips.tip.is_open)     # not yet: the mouse may only go past
         tips.tip._open()
-        QTest.qWait(300)
+        QTest.qWait(500)
         self.assertTrue(tips.tip.isVisible() and tips.tip.is_open)
         self.assertEqual((tips.tip.text, tips.tip.windowOpacity(), tips.tip.size()), (label.tip, 1.0, tips.tip.label.size()))
         tips.update()       # a reading with the mouse still
         self.assertTrue(tips.tip.is_open)
         tips.move(None)
-        QTest.qWait(250)
+        QTest.qWait(400)
         self.assertFalse(tips.tip.isVisible())
         self.window._update_regions()
         self.assertIn("1,461 keV", self.page.table.item(0, 1).toolTip())
