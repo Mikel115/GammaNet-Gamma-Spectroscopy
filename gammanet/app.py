@@ -313,6 +313,7 @@ QScrollBar::handle:vertical {{
     min-height: 24px;
 }}
 QScrollBar::handle:vertical:hover {{ background: {theme.C_AXIS}; }}
+QScrollBar::handle:vertical:disabled {{ background: transparent; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
 QSplitter::handle {{ background: transparent; }}
@@ -1147,7 +1148,8 @@ class GammaSpecApp(QMainWindow):
         self.pages.setCurrentWidget(self.settings_page if in_settings else self.current_function)
         for button, page, options in self.functions:
             button.setChecked(page is self.current_function and not in_settings)
-            options.setVisible(page is self.current_function)
+            if page is self.current_function:
+                self.sidebar.show_options(options)
 
     def toggle_sidebar(self):
         self._show_sidebar(not self.sidebar.is_open)

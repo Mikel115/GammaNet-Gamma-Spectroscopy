@@ -68,6 +68,26 @@ class SidebarTest(unittest.TestCase):
         self.qt.processEvents()
         self.assertEqual((bar.maximum(), more.isVisible()), (0, False))
 
+    def test_the_buttons_stay_still_from_one_function_to_another(self):
+        window = self.window()
+        for widget in window.sidebar.findChildren(C.app.QPushButton) + window.sidebar.findChildren(C.app.QLabel):
+            widget.setText("x")     # without the fonts of Windows, the texts do not fit in the width of the bar
+        window.resize(1300, 868)    # the options of some functions fit, and those of others do not
+        window.show()
+        self.qt.processEvents()
+        buttons = [button for button, _, _ in window.functions]
+        bar = window.sidebar._scroll.verticalScrollBar()
+        places = lambda: [button.mapTo(window, button.rect().topLeft()).toTuple() + button.size().toTuple() for button in buttons]
+        before, scrolls = places(), set()
+        for button in buttons + buttons[::-1]:
+            button.click()
+            self.assertEqual(places(), before)      # at once, before anything is painted
+            self.qt.processEvents()
+            self.assertEqual(places(), before)
+            self.assertEqual(bar.isEnabled(), bar.maximum() > 0)
+            scrolls.add(bar.isEnabled())
+        self.assertEqual(scrolls, {False, True})
+
     def test_the_active_button_can_be_read_under_the_mouse(self):
         window = self.window()
         window.show()
