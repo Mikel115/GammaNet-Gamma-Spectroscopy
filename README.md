@@ -22,6 +22,7 @@ GammaNet is a complement to the official Radiacode apps, not a replacement for t
 
 - **Identifies** single isotopes, natural series, purified uranium, fission and activation products and more, with a confidence and the reasons for it.
 - **Measures**: fits of the peaks, composition of the spectrum, activity in becquerels, age of thorium and enrichment of uranium.
+- **Separates peaks that overlap**, with a calculation that uses the resolution of your detector and with a second neural network that looks for peaks.
 - **Subtracts your own background**, which it remembers for each Radiacode, and recalibrates the energy with known sources.
 - **Opens** the files of the Radiacode apps (`.xml`, `.csv`, `.rcspg`) without a detector, one by one or many at once, and **saves** `.xml`, `.n42`, `.spe`, `.csv` and PDF reports.
 - **Watches** the count rate and the dose, with an alarm, a spectrogram and scheduled measurements.

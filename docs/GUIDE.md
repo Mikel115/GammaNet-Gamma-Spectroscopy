@@ -2,7 +2,7 @@
 
 What each part of GammaNet does and how to use it. For a summary, the download and the license, see the [README](../README.md).
 
-**Contents:** [First steps](#first-steps) · [Side bar](#side-bar) · [Analysis](#analysis) · [Verdict](#verdict) · [Unknown gamma source](#unknown-gamma-source) · [Possible pure β emitter](#possible-pure-β-emitter) · [Area of the peaks](#area-of-the-peaks) · [Peaks that are not an isotope](#peaks-that-are-not-an-isotope) · [Regions of interest](#regions-of-interest) · [Composition](#composition) · [Activity](#activity) · [Nuclides](#nuclides) · [Isotope ratios](#isotope-ratios) · [Shielding and dose](#shielding-and-dose) · [Batch analysis](#batch-analysis) · [Quality control](#quality-control) · [Scheduled measurement](#scheduled-measurement) · [Time plot and alarm](#time-plot-and-alarm) · [Spectrogram](#spectrogram) · [Saved spectra](#saved-spectra) · [Settings](#settings) · [Welcome window and help](#welcome-window-and-help) · [Your own background](#your-own-background) · [Energy calibration](#energy-calibration) · [Updates](#updates) · [USB driver on Windows](#usb-driver-on-windows)
+**Contents:** [First steps](#first-steps) · [Side bar](#side-bar) · [Analysis](#analysis) · [Verdict](#verdict) · [Unknown gamma source](#unknown-gamma-source) · [Possible pure β emitter](#possible-pure-β-emitter) · [Area of the peaks](#area-of-the-peaks) · [Peaks that are not an isotope](#peaks-that-are-not-an-isotope) · [Regions of interest](#regions-of-interest) · [Refined peaks](#refined-peaks) · [Composition](#composition) · [Activity](#activity) · [Nuclides](#nuclides) · [Isotope ratios](#isotope-ratios) · [Shielding and dose](#shielding-and-dose) · [Batch analysis](#batch-analysis) · [Quality control](#quality-control) · [Scheduled measurement](#scheduled-measurement) · [Time plot and alarm](#time-plot-and-alarm) · [Spectrogram](#spectrogram) · [Saved spectra](#saved-spectra) · [Settings](#settings) · [Welcome window and help](#welcome-window-and-help) · [Your own background](#your-own-background) · [Energy calibration](#energy-calibration) · [Updates](#updates) · [USB driver on Windows](#usb-driver-on-windows)
 
 *All the screenshots show simulated spectra, not real measurements.*
 
@@ -94,6 +94,17 @@ An explanation is not a proof: another isotope may have a line at the same place
 - **PDF report…** makes a report with the result, the data of the measurement, the spectrum, the table and the fit of each region. It also has what the other pages say of the same spectrum, if they can say it: the [composition](#composition), the [activity](#activity) in the geometry in use, and which [lines](#nuclides) of each isotope of the result are there. You can leave parts out, and give it a title and notes. The serial number of your Radiacode is only written if you ask for it.
 
 If your background is being subtracted, it is subtracted from the areas too, with its error. χ²/ν tells how good the fit is: around 1 is good, and above 2 the peak has another shape or hides more peaks, so its errors are larger than those shown. This is usual below 100 keV and in the thorium series. The area is not an activity.
+
+## Refined peaks
+
+**Refined peaks** looks for the lines behind the spectrum, also when two of them overlap and look like one. It does it in two ways, and shows both:
+
+- **The first table is a calculation.** It takes the spectrum as a sum of peaks, each with the width that your detector gives at its energy, over a smooth continuum. A peak is only split in two if that explains the counts clearly better. Each line has its error, and those that share counts with a neighbour are marked as **Overlapped**.
+- **The second table comes from a neural network**, other than the one that identifies the sources. It finds more weak peaks, but it can also see some that do not exist, or split a wide one. **Also in the fit** means that the calculation found the peak too, **In the background** that it is in your background, and **Only the network** that only it sees it: be careful with these. Its peaks are the triangles at the top of the plot.
+
+How close two peaks can be depends on the resolution of the detector. At first, GammaNet uses the usual one of its model. **Measure the resolution…** measures yours with the spectrum of a known source; Cs-137 is the best one, with a single clean peak. It is kept for each Radiacode.
+
+This page does not change the result of the identification. **Save as .csv** keeps both tables.
 
 ## Composition
 

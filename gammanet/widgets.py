@@ -9,13 +9,13 @@ def make_table(columns, texts=None):
     """`columns`: (title, width or 0 to take the space left). With `texts` the titles follow the language."""
     table = QTableWidget(0, len(columns))
     table.setObjectName("regionsTable")
-    table.setHorizontalHeaderLabels([tr(title) for title, _ in columns])
+    table.setHorizontalHeaderLabels([tr(title) if title else "" for title, _ in columns])
     head = table.horizontalHeader()
     head.setHighlightSections(False)
     for col, (title, width) in enumerate(columns):
         item = table.horizontalHeaderItem(col)
         item.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        if texts:
+        if texts and title:
             texts.bind(item.setText, title)
         head.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed if width else QHeaderView.ResizeMode.Stretch)
         if width:

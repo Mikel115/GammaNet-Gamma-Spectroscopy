@@ -7,6 +7,7 @@ network (`gammanet/model/network.npz`), the same peaks and the same verdict.
 |---|---|
 | `real_spectra.py` | Real spectra, whole and with fewer counts, with and without the background. Writes `results/real_spectra.md` |
 | `weak_sources.py` | Samples that add between 5% and 100% to the background, mixed from our own spectra. Writes `results/weak_sources.md` |
+| `refined_peaks.py` | Refined peaks in simulated spectra: false lines, pairs that are separated and size of the errors. Prints `results/refined_peaks.md` |
 | `simulated.py` | How weak each source can be, with spectra of the simulator of the training. Needs PyTorch |
 | `public_spectra.py` | Downloads the spectra that other people have published, and says what each one contains |
 
@@ -15,6 +16,7 @@ pip install -r requirements.txt
 python bench/public_spectra.py
 python bench/real_spectra.py
 python bench/weak_sources.py
+python bench/refined_peaks.py 5 > bench/results/refined_peaks.md
 ```
 
 Class names appear in Spanish, as in the training ("Serie" means series).
