@@ -114,6 +114,21 @@ class Page(RegionsCase):
         self.assertEqual(len(self.names()), 3)
         self.comp.chk_log.setChecked(False)
 
+    def test_it_says_the_same_as_the_page_analysis(self):
+        self.open({RA: 20000})
+        summary = self.window.summary_page
+        for sources, left in (({RA: 20000}, False), ({RA: 20000, "Cs-137": 1500}, True)):
+            self.open(sources)
+            self.window._predict = lambda *_: [(RA, 99.0, 0.3)]     # the caesium is not among the sources
+            self.window.refresh_display(force_peaks=True)
+            self.comp.show_sample(self.window._sample())
+            self.window._update_summary()
+            summary.refresh()
+            self.assertGreater(self.comp.result.explained, 0.97)      # a small excess is also told
+            self.assertEqual(self.comp.lbl_fit.text(), "Significant residuals" if left else "Acceptable fit")
+            self.assertEqual(summary.lbl_state.text() == "Significant residuals", left)
+        self.assertEqual(self.comp.lbl_fit.property("state"), "medium")
+
     def test_a_measurement_is_not_fitted_all_the_time(self):
         self.open({RA: 20000})
         sample = self.comp.sample

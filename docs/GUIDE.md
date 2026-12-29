@@ -65,6 +65,8 @@ Emitters such as Sr-90/Y-90 give no useful gamma peaks, only a continuous excess
 
 The table of detected peaks gives the net area of each one with its statistical error (1 sigma), as in `5,240 ± 2%`, and the plot colours the part that has been added up (it can be turned off in the settings). It is what stands above a straight line under the peak, so with peaks that overlap it is only approximate. Peaks whose area is less than 3 times its error are taken as noise: they are not shown and do not count as evidence of any isotope. The plot and the table also show peaks with few counts, as in a short measurement, or tiny next to the highest one, such as the 2614 keV line of Tl-208, if they stand out clearly from what is around them. They do not change the result, and some can only be seen well with **Log scale**. The area is not an activity: that would need the efficiency of the detector.
 
+A strong line, such as the 1461 keV one of K-40, also leaves a hump some way below it: its photons that scatter once in the crystal and escape. If that hump is taken as a peak, it is labelled **Compton edge** instead of **Unknown**, because it is not another isotope. It is not done with the lines of the uranium and thorium series, which are too many.
+
 ## Regions of interest
 
 ![Fit of the Cs-137 peak in simulation mode, with its residuals](regions.png)
@@ -85,7 +87,7 @@ If your background is being subtracted, it is subtracted from the areas too, wit
 
 **Composition** fits the whole spectrum, from 45 keV up, as the sum of your background and of each source that the neural network has identified. It gives the fraction of the counts and the counts per second of each component, with their errors, and the residuals.
 
-- **Counts explained** is the percentage of the counts that the model reproduces at their energy. If counts are left over at some energy, the page says where: that is how a source that is missing is noticed.
+- **Counts explained** is the percentage of the counts that the model reproduces at their energy. If counts are left over at some energy, the page says where, and the label next to the title is **Significant residuals**, as in [Analysis](#analysis): that is how a source that is missing is noticed.
 - **Add radionuclide** and **Remove** let you try other sources. If one that you add is not there, only an upper limit is shown. **Identified ones** goes back to the sources of the neural network.
 - **Save as .csv** keeps the table.
 

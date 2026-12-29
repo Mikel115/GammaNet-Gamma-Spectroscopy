@@ -16,12 +16,13 @@ from gammanet.composition import Shapes
 from gammanet.i18n import Texts, label_name, number, tr
 from gammanet.paths import SHAPES_PATH
 from gammanet.plots import faded, graph_plot, residual_plot
+from gammanet.summary import good_fit
 from gammanet import theme
 
 MAX_SOURCES = len(theme.C_SOURCES)     # each one has its colour
 LIMIT_SIGMA = 1.645   # below this many times its error, only the most that there can be is shown
 LIVE_S = 2.0          # at least, between two fits of a measurement
-GOOD, FAIR = 0.97, 0.93   # explained counts
+FAIR = 0.93           # with fewer counts explained than this, the fit is shown as bad
 
 
 @dataclass
@@ -36,6 +37,12 @@ class Sample:
     labels: list                     # sources of the result
     live: bool                       # it is still being measured
     measured_at: float | None = None
+    overflow: float = 0.0            # counts of the overflow channels
+
+    @property
+    def total(self):
+        """All the counts, as in the main page."""
+        return float(self.counts.sum()) + self.overflow
 
     def spectrum(self):
         """Arguments of nuclides.evidence()."""
@@ -279,9 +286,10 @@ class CompositionPage(QWidget):
             self.lbl_empty_title.setText(title)
             self.lbl_empty.setText(text)
             return
-        state = "high" if c.explained >= GOOD else "medium" if c.explained >= FAIR else "low"
-        self.lbl_fit.setText({"high": tr("Acceptable fit"), "medium": tr("Minor residuals"),
-                              "low": tr("Significant residuals")}[state])
+        left = c.unexplained()
+        good = good_fit(c, left)
+        state = "high" if good else "medium" if c.explained >= FAIR else "low"
+        self.lbl_fit.setText(tr("Acceptable fit") if good else tr("Significant residuals"))
         if self.lbl_fit.property("state") != state:
             self.lbl_fit.setProperty("state", state)
             self.lbl_fit.style().unpolish(self.lbl_fit)
@@ -290,7 +298,6 @@ class CompositionPage(QWidget):
         self._fill_table()
         self.values["explained"].setText(f"{number(100 * c.explained, 1)}%")
         self.values["resolution"].setText(f"{number(c.resolution, 1)}%" if c.parts else "–")
-        left = c.unexplained()
         if left:
             places = ", ".join(tr("{energy} keV ({percent}%)", energy=number(energy), percent=number(100 * counts / c.total, 1))
                                for energy, counts in left)

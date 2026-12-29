@@ -452,6 +452,9 @@ ES = {
     "Error": "Error",
     "peak": "pico",
     "Unknown": "Desconocido",
+    "Compton edge": "Borde Compton",
+    "Hump that a line of higher energy leaves in the detector. It is not another isotope.":
+        "Joroba que deja en el detector una línea de más energía. No es otro isótopo.",
     "USB connection error: {e}": "Error de conexión USB: {e}",
     "USB driver": "Controlador USB",
     "Windows found the Radiacode, but GammaNet cannot open it: it needs the WinUSB driver.\n\nInstall it now? GammaNet installs it as Zadig does, and Windows will ask for administrator permission. The driver changes for every program on this computer: the official Radiacode app may stop seeing it over USB (Bluetooth keeps working) until you roll the driver back in Device Manager.":
@@ -598,7 +601,6 @@ ES = {
     "Fractions of the counts above 45 keV. They are not activities.": "Fracciones de las cuentas por encima de 45 keV. No son actividades.",
     "To know what the sample adds, measure your background or load it from a file, in Analysis.": "Para saber qué añade la muestra, mide tu fondo o cárgalo de un archivo, en Análisis.",
     "The composition appears when there are some more.": "La composición aparece cuando haya algunas más.",
-    "Minor residuals": "Residuos leves",
     "{energy} keV ({percent}%)": "{energy} keV ({percent}%)",
     "No significant residuals.": "Sin residuos significativos.",
     "Save the composition": "Guardar la composición",

@@ -548,6 +548,29 @@ SUPPORTED_MAX_KEV = 48.0
 # crystal. They only label peaks of an isotope of the result: they are not evidence for the rules
 _ESCAPE_LINES = (("Tl-208", 2614.5 - 511.0, "Talio-208 (escape simple de 2614.5 keV)"),)
 
+# The photons of a line that scatter once in the crystal and escape leave a hump that ends at the Compton edge. Its top is
+# below the edge: between these limits, in widths of a peak, in simulated spectra of the three crystals
+COMPTON_WIDTHS = (-0.1, 1.9)
+
+
+def compton_edges(energies, heights, matches) -> list:
+    """
+    For each peak, True if nothing names it and it is where a line of the spectrum leaves its Compton edge. `matches`: what
+    identify_peak gives for each one. The line has to be at least as high as the hump. The decay chains do not count:
+    with so many lines, there would be an edge almost anywhere.
+    """
+    chains = set().union(*DECAY_CHAINS.values())
+    lines = [(m[1], height) for m, height in zip(matches, heights) if m and m[0] not in chains and height > 0]
+    found = []
+    for energy, height, match in zip(energies, heights, matches):
+        near = False
+        for line, line_height in lines if match is None else ():
+            edge = line * (1.0 - 1.0 / (1.0 + 2.0 * line / 511.0))
+            low, high = COMPTON_WIDTHS
+            near |= edge > SCATTER_MAX_KEV and line_height >= height and low <= (edge - energy) / fwhm_kev(edge) <= high
+        found.append(bool(near))
+    return found
+
 
 def label_scores(candidates, supported=None) -> dict:
     """

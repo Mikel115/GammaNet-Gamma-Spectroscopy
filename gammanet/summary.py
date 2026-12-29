@@ -14,6 +14,11 @@ class Conclusion:
     names: tuple = ()   # classes that are in doubt
 
 
+def good_fit(composition, left) -> bool:
+    """`left`: the result of composition.unexplained()."""
+    return not left and composition.explained >= GOOD_FIT
+
+
 def conclude(verdict, composition) -> Conclusion:
     """`composition` is None without a background. The first problem that has to be solved is the one that is told."""
     if verdict.state == "few":
@@ -23,7 +28,7 @@ def conclude(verdict, composition) -> Conclusion:
     if verdict.state in ("unknown", "beta"):
         return Conclusion(WARN, "unidentified", "nuclides")
     left = composition.unexplained()
-    if left or composition.explained < GOOD_FIT:
+    if not good_fit(composition, left):
         return Conclusion(WARN, "residuals", "composition", places=tuple(energy for energy, _ in left))
     if verdict.missing_counts:
         return Conclusion(WARN, "counts", "timed")

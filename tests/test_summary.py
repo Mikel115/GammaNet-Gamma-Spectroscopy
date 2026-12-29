@@ -75,6 +75,14 @@ class Page(RegionsCase):
         self.page.btn_action.click()
         self.assertIs(self.window.current_function, self.window.regions_page)
 
+    def test_all_the_counts_are_told(self):   # also those of the overflow channels, as in the main page
+        self.window.btn_summary.click()
+        spectrum = file_spectrum({"Cs-137": 5.0})
+        spectrum.counts[-1] = 11000
+        self.window._show_spectrum(spectrum)
+        self.assertEqual(dict(self.page.quality.texts())["Total counts"], self.window.lbl_total_value.text())
+        self.assertLess(self.page.sample.counts.sum(), spectrum.counts.sum() - 10999)
+
     def test_activity_and_dose(self):
         geometry = act.Geometry("jar", SERIAL)
         geometry.add(act.calibrate("Cs-137", 1000.0, 20.0, lines("Cs-137", 1000.0)))

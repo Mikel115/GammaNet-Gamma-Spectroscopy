@@ -5,7 +5,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from gammanet.isotopes import identify_peak, label_scores, score_isotopes  # noqa: E402
+from gammanet.isotopes import compton_edges, identify_peak, label_scores, score_isotopes  # noqa: E402
 from gammanet.verdict import (  # noqa: E402
     BETA, MIN_COUNTS, UNKNOWN, judge, shown_candidates, supported_isotopes,
 )
@@ -159,6 +159,18 @@ class PeakLabels(unittest.TestCase):
         self.assertEqual(self.labels({661.0: 900}), ["Cs-137"])
         self.assertEqual(self.labels({661.0: 900}, "Cs-137", counts=1000), ["Cs-137"])
         self.assertNotIn("Ir-192", self.labels(self.THORIUM))  # 9% of confidence
+
+    def test_compton_edge(self):   # potassium leaves one at 1167 keV, that was unknown in a real spectrum of 56 hours
+        k, cs, co = ("K-40", 1460.8, "", 1.0), ("Cs-137", 661.7, "", 1.0), ("Co-60", 1332.5, "", 1.0)
+        self.assertEqual(compton_edges([95.0, 230.0, 1167.0, 1456.0], [9788, 5122, 1249, 1419], [None, None, None, k]),
+                         [False, False, True, False])
+        self.assertEqual(compton_edges([430.0, 661.0], [300, 1200], [None, cs]), [True, False])
+        self.assertEqual(compton_edges([1167.0, 1456.0], [1249, 400], [None, k]), [False, False])     # too high for that line
+        self.assertEqual(compton_edges([1000.0, 1300.0, 1456.0], [100, 100, 900], [None, None, k]), [False] * 3)
+        self.assertEqual(compton_edges([1173.0, 1332.0, 1456.0], [100, 90, 900], [co, co, k]), [False] * 3)   # already named
+        self.assertEqual(compton_edges([1167.0], [100], [None]), [False])
+        # The chains have so many lines that there would be an edge anywhere
+        self.assertEqual(compton_edges([700.0, 911.0], [100, 900], [None, ("Ac-228", 911.2, "", 1.0)]), [False, False])
 
     def test_the_table_agrees_with_the_labels(self):
         candidates = peaks(Ra_224=99, Ac_228=88, Pb_212=75, La_140=51, K_40=60)

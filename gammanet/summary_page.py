@@ -287,10 +287,10 @@ class SummaryPage(QWidget):
 
     def _draw_values(self):
         s = self.sample
-        total, seconds = float(s.counts.sum()), s.live_time_s
+        total, seconds = s.total, s.live_time_s
         self.values["time"].setText(clock(seconds) if seconds else "–")
         self.values["rate"].setText(f"{number(total / seconds * 60)} cpm" if seconds else "–")
-        self.values["ratio"].setText(number(total / s.background.sum(), 2) if s.background is not None and s.background.sum() > 0 else "–")
+        self.values["ratio"].setText(number(s.counts.sum() / s.background.sum(), 2) if s.background is not None and s.background.sum() > 0 else "–")
 
     def _data_of_the_isotope(self):
         """Origin, half-life and main line, if the result is a single isotope."""
@@ -395,7 +395,7 @@ class SummaryPage(QWidget):
                 rows.append((tr("Net area at {energy} keV", energy=number(main.energy, 1)), f"{number(main.area)} ± {number(main.error)}", ""))
         rows.append((tr("Unassigned peaks"), number(sum(1 for *_, name in r.peaks if not name)), ""))
         self.proof.show_rows(rows[:4])
-        rows = [(tr("Total counts"), number(s.counts.sum()), "warn" if r.verdict.missing_counts else "ok")]
+        rows = [(tr("Total counts"), number(s.total), "warn" if r.verdict.missing_counts else "ok")]
         if s.background is None:
             rows.append((tr("Background"), tr("not available"), "warn"))
         else:

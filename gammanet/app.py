@@ -34,7 +34,7 @@ import pyqtgraph as pg
 from gammanet import alarm_sound, nuclides, theme, updater
 from gammanet.about import APP_VERSION, DONATE_URL, FEEDBACK_URL, SPECTRUM_URL, AboutDialog, open_page
 from gammanet.background import (
-    MAX_AGE_DAYS, MIN_BACKGROUND_S, Background, beta_excess, delete_background, load_background,
+    MAX_AGE_DAYS, MIN_BACKGROUND_S, Background, beta_excess, delete_background, fwhm_kev, load_background,
     peak_areas, rebin, save_background, significant_peaks, small_peaks,
 )
 from gammanet.calibration_dialog import CalibrationDialog
@@ -46,7 +46,7 @@ from gammanet.quality_page import QualityPage
 from gammanet.dose_page import DosePage
 from gammanet.composition_page import CompositionPage, Sample
 from gammanet.i18n import LANGUAGES, Texts, label_name, number, set_language, tr
-from gammanet.isotopes import identify_peak, label_scores, score_isotopes
+from gammanet.isotopes import compton_edges, identify_peak, label_scores, score_isotopes
 from gammanet.network import Network
 from gammanet.open_dialog import OpenSpectrumDialog, dropped_file
 from gammanet.paths import ICON_LOGO_PATH, LOGO_PATH, NETWORK_PATH, SETTINGS_PATH, SIMULATION_PATH, user_data_dir, write_json
@@ -1018,6 +1018,7 @@ class GammaSpecApp(QMainWindow):
         self.network = self._load_network()
         self._identified = []          # classes of the last verdict
         self._verdict, self._peaks = None, []   # for the page of the analysis: see Result
+        self._edges = []    # keV of the peaks that are the Compton edge of a line
         self._peak_context = ({}, None)  # (confidence of each isotope, isotopes of the result): they name the peaks
         self.custom_cal_coeffs = None  # (a0, a1, a2) if there is a custom calibration
         self._load_custom_calibration()
@@ -1778,7 +1779,7 @@ class GammaSpecApp(QMainWindow):
         )
         self.ai_table = self._make_table(["Source", "Probability", "Evidence"], {1: 120, 2: 110}, bar_col=1, rows=5)
         self.cand_table = self._make_table(["Isotope", "Confidence", "Lines"], {1: 120, 2: 56}, bar_col=1, rows=5)
-        self.table = self._make_table(["keV", "Height", "Net area", "Isotope", "ΔE"], {0: 56, 1: 56, 2: 108, 4: 46})
+        self.table = self._make_table(["keV", "Height", "Net area", "Isotope", "ΔE"], {0: 60, 1: 56, 2: 104, 4: 46})
         for tbl in (self.ai_table, self.cand_table):
             tbl.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
             tbl.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
@@ -3071,7 +3072,7 @@ class GammaSpecApp(QMainWindow):
             self.cand_table.setRowCount(0)
             self.ai_table.setRowCount(0)
             self._show_verdict(judge([], [], total_counts))
-            self._peak_context, self._peaks, self._marked = ({}, None), [], None
+            self._peak_context, self._peaks, self._edges, self._marked = ({}, None), [], [], None
             self._update_analysis_page()
             return
 
@@ -3110,7 +3111,9 @@ class GammaSpecApp(QMainWindow):
         self._peak_context = (candidate_scores, supported)
 
         matches = [identify_peak(e, candidate_scores=candidate_scores, supported=supported) for e in raw_peak_e]
-        self._peaks = [(float(e), float(net), label_name(match[0]) if match else "") for e, net, match in zip(raw_peak_e, net_peak_c, matches)]
+        edges = compton_edges(raw_peak_e, net_peak_c, matches)
+        self._peaks = [(float(e), float(net), label_name(match[0]) if match else tr("Compton edge") if edge else "")
+                       for e, net, match, edge in zip(raw_peak_e, net_peak_c, matches, edges)]
         top_candidates = shown_candidates(candidates, matches, supported)[:5]
         self.cand_table.setRowCount(len(top_candidates))
         for r, cand in enumerate(top_candidates):
@@ -3134,6 +3137,8 @@ class GammaSpecApp(QMainWindow):
             net_peak_c, areas, matches = zip(*(
                 rows.get(p) or (0.0, area, identify_peak(energies[p], candidate_scores=scores, supported=supported))
                 for p, area in zip(peaks.tolist(), all_areas)))
+            edges = compton_edges(raw_peak_e, net_peak_c, matches)
+        self._edges = [float(e) for e, edge in zip(raw_peak_e, edges) if edge]
         peak_e = energies[peaks]
         peak_c = np.log10(display_counts[peaks]) if is_log else display_counts[peaks]
 
@@ -3148,6 +3153,7 @@ class GammaSpecApp(QMainWindow):
 
         new_labels = []  # (marked, identified, net counts, label)
         peak_brushes = []
+        self.table.clearSpans()
         self.table.setRowCount(len(peaks))
         for row, idx in enumerate(peaks):
             e_val = energies[idx]
@@ -3172,13 +3178,17 @@ class GammaSpecApp(QMainWindow):
                 self._set_cell(self.table, row, 4, f"±{number(diff, 1 if diff < 9.95 else 0)}")
                 tag_html = f'<b>{iso}</b><br><span style="color:{theme.C_TEXT_DIM}">{e_val:.0f} keV</span>'
             else:
-                self._set_cell(self.table, row, 3, tr("Unknown"))
+                self._set_cell(self.table, row, 3, tr("Compton edge") if edges[row] else tr("Unknown"))
                 self._set_cell(self.table, row, 4, "-")
                 tag_html = f'<span style="color:{theme.C_TEXT_DIM}">{e_val:.0f} keV</span>'
+                if edges[row]:
+                    self.table.setSpan(row, 3, 1, 2)    # the name does not fit in one column in Spanish
+                    self.table.item(row, 3).setToolTip(tr("Hump that a line of higher energy leaves in the detector. It is not another isotope."))
+                    tag_html = f"Compton<br>{tag_html}"   # short: the line itself is close
             if marked[row]:   # in the plot, the line of the chosen source, which may be at the same place as that of another
                 iso, line_e = label_name(of_chosen[row][0]), of_chosen[row][1]
                 tag_html = f'<b>{iso}</b><br><span style="color:{theme.C_TEXT_DIM}">{e_val:.0f} keV</span>'
-            peak_brushes.append(pg.mkBrush(color if match or marked[row] else theme.C_SURFACE))
+            peak_brushes.append(pg.mkBrush(color if match or edges[row] or marked[row] else theme.C_SURFACE))
 
             text_item = pg.TextItem(
                 html=f'<div style="text-align:center; color:{color if marked[row] else theme.C_TEXT}">{tag_html}</div>',
@@ -3245,7 +3255,7 @@ class GammaSpecApp(QMainWindow):
         return Sample(
             self.last_energies[:-4], self.last_counts[:-4], None if background is None else background[:-4],
             float(self.spin_bg_scale.value()), self.last_duration_s, self.spectrum_origin[0], list(self._identified),
-            self.worker is not None, self.measured_at,
+            self.worker is not None, self.measured_at, float(np.sum(self.last_counts[-4:])),
         )
 
     def _save_table(self, page, title, name):
@@ -3315,7 +3325,9 @@ class GammaSpecApp(QMainWindow):
 
         def line(energy):
             match = identify_peak(energy, candidate_scores=scores, supported=supported)
-            return f"{label_name(match[0])} ({match[1]:.0f})" if match else ""
+            if match:
+                return f"{label_name(match[0])} ({match[1]:.0f})"
+            return tr("Compton edge") if any(abs(energy - e) < 0.5 * fwhm_kev(e) for e in self._edges) else ""
 
         level = self.lbl_level.isVisibleTo(self.verdict_card)
         self.regions_page.show_analysis(Analysis(

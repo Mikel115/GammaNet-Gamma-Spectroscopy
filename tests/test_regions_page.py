@@ -42,6 +42,17 @@ class RegionsCase(unittest.TestCase):
 
 
 class Page(RegionsCase):
+    def test_the_compton_edge_has_the_same_name_everywhere(self):
+        self.window._predict = lambda *_: [("K-40", 99.0, 0.3)]
+        self.window.btn_regions.click()
+        self.open([(1167.0, 3000), (1460.8, 6000)])
+        for language, name in (("en", "Compton edge"), ("es", "Borde Compton")):
+            self.window._on_setting_changed("language", language)
+            self.assertEqual([self.window.table.item(r, 3).text() for r in range(self.window.table.rowCount())], [name, "K-40 (1461)"])
+            self.assertEqual([peak[2] for peak in self.window._peaks], [name, "K-40"])
+            self.window._update_regions()
+            self.assertEqual(self.lines(), [name, "K-40 (1461)"])
+
     def test_a_region_for_each_peak_while_the_user_changes_none(self):
         self.window.btn_regions.click()
         self.assertIsNone(self.page.analysis)
