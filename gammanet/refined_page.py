@@ -80,6 +80,7 @@ class RefinedPage(QWidget):
         self.marks.setZValue(6)
         self.plot.addItem(self.marks, ignoreBounds=True)
         self.residuals = residual_plot(self.plot, self.texts)
+        self.residuals.setFixedHeight(122)      # for its title to fit
         self.points = pg.ScatterPlotItem(size=4, pen=None)
         self.residuals.addItem(self.points)
         self.texts.paint(self._paint)
@@ -94,7 +95,7 @@ class RefinedPage(QWidget):
                          "peaks 5 times better would see it."))
 
         right = QWidget()
-        right.setFixedWidth(500)
+        right.setFixedWidth(540)
         side = QVBoxLayout(right)
         side.setContentsMargins(0, 0, 0, 0)
         side.setSpacing(10)
@@ -107,7 +108,7 @@ class RefinedPage(QWidget):
         self.lbl_network = QLabel()
         self.lbl_network.setObjectName("panelTitle")
         side.addWidget(self.lbl_network)
-        self.network_table = make_table((("Line", 0), ("Energy (keV)", 100), ("Net counts", 104), ("Score", 54), ("", 138)), self.texts)
+        self.network_table = make_table((("Line", 0), ("Energy (keV)", 106), ("Net counts", 110), ("Score", 56), ("", 138)), self.texts)
         self.network_table.itemSelectionChanged.connect(self._on_network_row)
         side.addWidget(self.network_table, stretch=1)
         side.addWidget(self.texts.label(
