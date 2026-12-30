@@ -122,6 +122,14 @@ class InTheWindow(RegionsCase):
             for label in w.peak_labels:
                 self.assertAlmostEqual(label.pos().y(), y[np.abs(x - label.pos().x()).argmin()])
                 self.assertAlmostEqual(label.pos().y(), w.last_counts[label.channel])
+        w.on_new_spectrum(energies, np.round(counts * 4), 500.0)
+        self.assertGreater(w.peak_labels[0].pos().y(), w.last_counts[w.peak_labels[0].channel])     # down little by little
+        for change in (lambda: w.chk_log.setChecked(True), lambda: w.slider_log_mult.setValue(3), lambda: w.slider_log_mult.setValue(1),
+                       lambda: w.chk_log.setChecked(False), lambda: w.chk_log.setChecked(True)):
+            change()        # without any reading after it
+            x, y = w.peak_scatter.getData()
+            for label in w.peak_labels:
+                self.assertAlmostEqual(label.pos().y(), y[np.abs(x - label.pos().x()).argmin()])
         for _ in range(5):
             w._fade_labels()
         self.assertTrue(all(label.opacity() == 1.0 for label in w.peak_labels) and not w._label_fade.isActive())

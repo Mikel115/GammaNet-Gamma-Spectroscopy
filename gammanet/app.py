@@ -2927,10 +2927,13 @@ class GammaSpecApp(QMainWindow):
         self.peak_fills.clear()
 
     @staticmethod
-    def _place_label(label, energy, y):
-        """Over the peak. It goes up with it at once, and down little by little, so that the noise does not shake it."""
+    def _place_label(label, energy, y, at_once=False):
+        """
+        Over the peak. It goes up with it at once, and down little by little, so that the noise does not shake it.
+        `at_once`: down too. For what is not a reading, such as another scale: with a saved spectrum no reading would come.
+        """
         before = label.pos()
-        if label.isVisible() and y < before.y() and abs(before.x() - energy) < 0.5 * fwhm_kev(energy):
+        if not at_once and label.isVisible() and y < before.y() and abs(before.x() - energy) < 0.5 * fwhm_kev(energy):
             y += 0.5 * (before.y() - y)
         label.setPos(energy, y)
 
@@ -3289,7 +3292,7 @@ class GammaSpecApp(QMainWindow):
                 self.table.item(row, 3).setToolTip(tip)
             text_item.setFont(self._label_font)
             text_item.channel = int(idx)
-            self._place_label(text_item, e_val, y_pos)
+            self._place_label(text_item, e_val, y_pos, at_once=force_peaks)
             new_labels.append((marked[row], match is not None, net_peak_c[row], text_item))
 
             if match and self.settings["show_ref_lines"]:
