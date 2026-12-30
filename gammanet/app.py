@@ -65,7 +65,7 @@ from gammanet.spectrogram import Recorder
 from gammanet.spectrogram_page import SpectrogramPage, clock
 from gammanet.summary_page import Result, SummaryPage
 from gammanet.theme_switch import ThemeSwitch
-from gammanet.verdict import CLASS_ISOTOPES, MIN_COUNTS, RADIUM, SEEN_PCT, judge, shown_candidates, supported_isotopes
+from gammanet.verdict import CLASS_ISOTOPES, MIN_COUNTS, RADIUM, SEEN_PCT, SURE_PCT, judge, shown_candidates, supported_isotopes
 from gammanet.welcome import WelcomeDialog
 
 # Values of Background.source. They are stored in the user's files: do not translate or change them
@@ -1024,6 +1024,7 @@ class GammaSpecApp(QMainWindow):
         self._label_font = QFont("Segoe UI", 9)
         self.network = self._load_network()
         self._identified = []          # classes of the last verdict
+        self._sure = []                # those with a high probability, for the peaks that could be one
         self._verdict, self._peaks = None, []   # for the page of the analysis: see Result
         self._drawn_peaks = None    # (channels of the peaks, areas, channels of the spectrum) on the plot, to move them with it
         self._label_fade = QTimer(self)
@@ -1875,7 +1876,7 @@ class GammaSpecApp(QMainWindow):
         ))
 
     def _build_refined_page(self):
-        self.refined_page = RefinedPage(self._line_at)
+        self.refined_page = RefinedPage(self._line_at, lambda: self._sure)
         self.refined_page.btn_measure.clicked.connect(self.measure_resolution)
         self.btn_refined = self.texts.label(self._side_button("refined", leaves_settings=False), "Refined peaks")
         self.btn_refined_open = self.texts.label(self._side_button("open"), "Open spectrum…")
@@ -3172,6 +3173,7 @@ class GammaSpecApp(QMainWindow):
             if hits:
                 chain_evidence[chain_name] = ", ".join(hits)
 
+        self._sure = [label for label, pct, _ in predictions if pct >= SURE_PCT]
         self.ai_table.setRowCount(len(predictions[:5]))
         for r, (label, pct, _) in enumerate(predictions[:5]):
             evidence = chain_evidence.get(label) or (tr("peak") if label in matched_iso_names else "-")

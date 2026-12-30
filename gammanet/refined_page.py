@@ -9,7 +9,7 @@ import pyqtgraph as pg
 from PySide6.QtCore import QSignalBlocker, Qt, QTimer, Signal
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
-from gammanet import resolution as res, theme
+from gammanet import resolution as res, single_peak, theme
 from gammanet.i18n import Texts, label_name, number, tr
 from gammanet.paths import PEAKS_PATH, TAILS_PATH
 from gammanet.peak_network import PeakNetwork
@@ -36,13 +36,14 @@ def describe(serial, measured):
 
 
 class RefinedPage(QWidget):
-    """`line`: function that gives the name of the gamma line at an energy, or an empty text."""
+    """`line`: function that gives the name of the gamma line at an energy, or an empty text.
+    `sure`: function that gives the sources that are identified with a high probability."""
     calculated = Signal(int, object)      # number of the calculation, and what it gave: it comes from another thread
 
-    def __init__(self, line):
+    def __init__(self, line, sure=lambda: ()):
         super().__init__()
         self.texts = Texts()
-        self.line = line
+        self.line, self.sure = line, sure
         self.sample = self.result = self.tails = self.network = None
         self.measured = self.resolution = None
         self.found = []          # lines of the network
@@ -113,6 +114,9 @@ class RefinedPage(QWidget):
             dim_label(), "The triangles at the top of the plot are the peaks of a second network, which can also see some that do not exist: "
                          "be careful with those that only it sees. Its counts are approximate, and its score is not a measured probability."))
         side.addWidget(self.texts.label(
+            dim_label(), "Possible single peak: the identified sources have only one line there, and one peak explains the counts as "
+                         "well as two. A weak line hidden beside a known one can look the same."))
+        side.addWidget(self.texts.label(
             dim_label(), "The errors are one sigma, and include what is not known of the resolution, but not the calibration of the "
                          "energies. The peaks marked as overlapped share their counts with a neighbour."))
         side.addWidget(self.texts.label(
@@ -156,7 +160,7 @@ class RefinedPage(QWidget):
         if first and self.result is not None:
             self.plot.setXRange(0, min(3000.0, last_kev(sample.energies, sample.counts)), padding=0)
 
-    def _calculate(self, s, measured):
+    def _calculate(self, s, measured, labels):
         """(resolution of the detector, refined peaks, lines of the network). It does not touch the window."""
         resolution = measured.resolution if measured else res.usual(s.serial)
         crystal = res.crystal_of(s.serial)
@@ -168,25 +172,26 @@ class RefinedPage(QWidget):
                 return resolution, None, []
             if self.network is None:
                 self.network = PeakNetwork(PEAKS_PATH)
-            return resolution, result, self.network.find_in(s.energies, s.counts, resolution, crystal, s.background, s.bg_scale)
+            found = self.network.find_in(s.energies, s.counts, resolution, crystal, s.background, s.bg_scale)
+            return resolution, result, single_peak.mark(self.tails, found, labels, s.energies, s.counts, resolution, crystal)
 
     def refresh(self):
         """Calculate now, for a spectrum that has just been opened or a change that has to be seen at once."""
         self._timer.stop()
         self._asked += 1
         self.measured = res.load(self.sample.serial) if self.sample else None
-        self._show(self._calculate(self.sample, self.measured) if self.sample else (None, None, []))
+        self._show(self._calculate(self.sample, self.measured, list(self.sure())) if self.sample else (None, None, []))
 
     def _refresh_apart(self):
         """The same in another thread, so that the window does not stop while it measures."""
         if self.sample is None or self._thread is not None:
             return
         self._asked += 1
-        asked, sample, measured = self._asked, self.sample, res.load(self.sample.serial)
+        asked, sample, measured, labels = self._asked, self.sample, res.load(self.sample.serial), list(self.sure())
 
         def work():
             try:
-                done = (measured, *self._calculate(sample, measured))
+                done = (measured, *self._calculate(sample, measured, labels))
             except Exception as e:
                 done = e
             try:
@@ -258,6 +263,8 @@ class RefinedPage(QWidget):
 
     def _state(self, found):
         """What the fit says of a line of the network."""
+        if found.maybe_one:
+            return tr("Possible single peak")
         near = any(abs(l.energy - found.energy) < 0.3 * l.fwhm for l in self.result.lines)
         return tr("In the background") if found.in_background else tr("Also in the fit") if near else tr("Only the network")
 
@@ -343,14 +350,14 @@ class RefinedPage(QWidget):
         with open(path, "w", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)
             writer.writerow(["Line", "Energy (keV)", "Energy error", "Net counts", "Counts error", "Net cps", "Significance (sigma)",
-                             "Detector FWHM (keV)", "Overlapped", "Method", "Score", "In the background"])
+                             "Detector FWHM (keV)", "Overlapped", "Method", "Score", "In the background", "Possible single peak"])
             for line in self.result.lines:
                 writer.writerow([self.line(line.energy), f"{line.energy:.2f}", f"{line.energy_error:.2f}", f"{line.area:.1f}",
                                  f"{line.area_error:.1f}", f"{line.area / seconds:.5f}" if seconds else "", f"{line.sigma:.1f}",
-                                 f"{line.fwhm:.2f}", "yes" if line.overlapped else "no", "fit", "", ""])
+                                 f"{line.fwhm:.2f}", "yes" if line.overlapped else "no", "fit", "", "", ""])
             for l in self.found:      # without errors: they are not known
                 writer.writerow([self.line(l.energy), f"{l.energy:.2f}", "", f"{l.area:.1f}", "", f"{l.area / seconds:.5f}" if seconds else "", "",
-                                 f"{self.resolution.fwhm(l.energy):.2f}", "", "network", f"{100 * l.chance:.0f}", "yes" if l.in_background else "no"])
+                                 f"{self.resolution.fwhm(l.energy):.2f}", "", "network", f"{100 * l.chance:.0f}", "yes" if l.in_background else "no", "yes" if l.maybe_one else "no"])
 
     def retranslate(self):
         self.texts.refresh()

@@ -17,6 +17,7 @@ from gammanet import resolution as res  # noqa: E402
 from gammanet.composition import Shapes  # noqa: E402
 from gammanet.network import edges_of  # noqa: E402
 from gammanet.paths import SHAPES_PATH, TAILS_PATH  # noqa: E402
+from gammanet.peak_network import Found  # noqa: E402
 from gammanet.resolution_dialog import ResolutionDialog  # noqa: E402
 from gammanet.sharpen import Resolution, Tails, sharpen  # noqa: E402
 from gammanet.spectra import Spectrum  # noqa: E402
@@ -167,6 +168,22 @@ class Page(RegionsCase):
         self.wait()
         self.assertIsNot(self.page.result, before)
         self.assertAlmostEqual(self.page._network_energy(), 1460.8, delta=15)
+
+    def test_a_possible_single_peak_is_shown_and_saved(self):
+        self.show_spectrum(lines([(661.7, 9000)]))
+        self.page.sure = lambda: ["Cs-137"]
+        found = [Found(640.0, 0.9, 4000.0), Found(684.0, 0.9, 5000.0)]
+        with mock.patch.object(self.page.network, "find_in", return_value=found):
+            self.page.refresh()
+        self.assertEqual([self.page.network_table.item(r, 4).text() for r in range(2)], ["Possible single peak"] * 2)
+        path = os.path.join(self.folder, "s.csv")
+        self.page.save_csv(path)
+        with open(path, newline="", encoding="utf-8") as f:
+            self.assertEqual([r["Possible single peak"] for r in csv.DictReader(f) if r["Method"] == "network"], ["yes"] * 2)
+
+    def test_the_sources_come_from_the_identification(self):
+        self.show_spectrum(source("Cs-137", 9.0, 3e5))
+        self.assertEqual(self.page.sure(), ["Cs-137"])
 
     def test_an_old_calculation_does_not_replace_another_spectrum(self):
         self.show_spectrum(lines([(661.7, 9000)]))

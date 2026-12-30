@@ -8,10 +8,12 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from test_refined import ENERGIES, KNOWN, lines  # noqa: E402
-from gammanet.paths import PEAKS_PATH  # noqa: E402
-from gammanet.peak_network import PeakNetwork  # noqa: E402
+from gammanet.paths import PEAKS_PATH, TAILS_PATH  # noqa: E402
+from gammanet.peak_network import Found, PeakNetwork  # noqa: E402
+from gammanet.sharpen import Tails  # noqa: E402
+from gammanet.single_peak import mark  # noqa: E402
 
-NETWORK = PeakNetwork(PEAKS_PATH)
+NETWORK, TAILS = PeakNetwork(PEAKS_PATH), Tails(TAILS_PATH)
 
 
 class Peaks(unittest.TestCase):
@@ -35,6 +37,26 @@ class Peaks(unittest.TestCase):
         marked = {round(l.energy / 100): l.in_background for l in found}
         self.assertTrue(marked[15])
         self.assertFalse(marked[7])
+
+
+class SinglePeak(unittest.TestCase):
+    """Two lines given as if the network had drawn them."""
+
+    def marked(self, true, drawn, labels):
+        found = [Found(e, 0.9, a) for e, a in drawn]
+        return [l.maybe_one for l in mark(TAILS, found, labels, ENERGIES, lines(true), KNOWN, 0)]
+
+    def test_a_peak_drawn_as_two_is_marked(self):
+        self.assertEqual(self.marked([(1332.5, 5000)], [(1300, 1500), (1345, 3500)], ["Co-60"]), [True, True])
+
+    def test_nothing_is_marked_without_a_source(self):
+        self.assertEqual(self.marked([(1332.5, 5000)], [(1300, 1500), (1345, 3500)], []), [False, False])
+
+    def test_two_lines_of_the_source_are_not_marked(self):
+        self.assertEqual(self.marked([(911.2, 6000), (969.0, 3800)], [(911, 6000), (969, 3800)], ["Serie Th-232"]), [False, False])
+
+    def test_another_line_that_is_needed_is_not_marked(self):
+        self.assertEqual(self.marked([(661.7, 9000), (727.0, 5000)], [(661.7, 9000), (727.0, 5000)], ["Cs-137"]), [False, False])
 
 
 if __name__ == "__main__":

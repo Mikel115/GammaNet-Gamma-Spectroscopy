@@ -885,6 +885,9 @@ ES = {
     "Score": "Nota",
     "Also in the fit": "También en el ajuste",
     "Only the network": "Solo la red",
+    "Possible single peak": "Posible pico único",
+    "Possible single peak: the identified sources have only one line there, and one peak explains the counts as well as two. A weak line hidden beside a known one can look the same.":
+        "Posible pico único: las fuentes identificadas solo tienen una línea ahí, y un pico explica las cuentas igual de bien que dos. Una línea débil escondida junto a una conocida puede verse igual.",
     "In the background": "En el fondo",
     "The triangles at the top of the plot are the peaks of a second network, which can also see some that do not exist: be careful with those that only it sees. Its counts are approximate, and its score is not a measured probability.":
         "Los triángulos de arriba de la gráfica son los picos de una segunda red, que también puede ver algunos que no existen: desconfía de los que solo ve ella. Sus cuentas son aproximadas y su nota no es una probabilidad medida.",

@@ -102,6 +102,8 @@ If your background is being subtracted, it is subtracted from the areas too, wit
 - **The first table is a calculation.** It takes the spectrum as a sum of peaks, each with the width that your detector gives at its energy, over a smooth continuum. A peak is only split in two if that explains the counts clearly better. Each line has its error, and those that share counts with a neighbour are marked as **Overlapped**.
 - **The second table comes from a neural network**, other than the one that identifies the sources. It finds more weak peaks, but it can also see some that do not exist, or split a wide one. **Also in the fit** means that the calculation found the peak too, **In the background** that it is in your background, and **Only the network** that only it sees it: be careful with these. Its peaks are the triangles at the top of the plot.
 
+**Possible single peak** marks two peaks of the second table that could be one: the identified sources have only one line there, and one peak explains the counts as well as two. It does not see every split peak, and a weak line hidden beside a known one can be marked too, so nothing is removed.
+
 How close two peaks can be depends on the resolution of the detector. At first, GammaNet uses the usual one of its model. **Measure the resolution…** measures yours with the spectrum of a known source; Cs-137 is the best one, with a single clean peak. It is kept for each Radiacode.
 
 This page does not change the result of the identification. **Save as .csv** keeps both tables.

@@ -25,6 +25,7 @@ class Found:
     chance: float          # given by the network: it is not a measured probability
     area: float            # counts, approximate
     in_background: bool = False
+    maybe_one: bool = False     # with another one, a single peak: see single_peak.py
 
 
 def _silu(x):
