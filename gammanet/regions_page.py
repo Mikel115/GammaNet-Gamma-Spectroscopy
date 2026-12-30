@@ -106,6 +106,7 @@ class RegionsPage(QWidget):
         fit_layout.addWidget(self.lbl_fit)
         self.fit_plot = graph_plot(self.texts)
         self.residual_plot = residual_plot(self.fit_plot, self.texts)
+        self.residual_plot.setFixedHeight(104)      # for its title to fit
         self.fit_plot.getAxis("bottom").setStyle(showValues=False)
         for plot in (self.fit_plot, self.residual_plot):
             plot.setMouseEnabled(x=False, y=False)
